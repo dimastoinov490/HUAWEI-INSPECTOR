@@ -25,12 +25,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-36.1
-            build-tools;36.0.0
+          packages: 'platform-tools'
 
-      - name: Verify Android SDK components
+      - name: Install Android SDK Platform and Build Tools
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           echo "Using Android SDK root: $SDK_ROOT"
@@ -38,6 +35,28 @@ jobs:
             echo "::error::Android SDK root directory was not configured."
             exit 1
           fi
+
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          else
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | sort -V | tail -n 1)"
+          fi
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager binary not found inside $SDK_ROOT"
+            exit 1
+          fi
+
+          echo "Using sdkmanager: $SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+
+      - name: Verify Android SDK components
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           for required in "platform-tools" "platforms/android-36.1" "build-tools/36.0.0"; do
             if [ ! -d "$SDK_ROOT/$required" ]; then
               echo "::error::Missing required Android SDK component: $required"
