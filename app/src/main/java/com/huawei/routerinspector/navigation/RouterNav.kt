@@ -1,0 +1,270 @@
+package com.huawei.routerinspector.navigation
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DeveloperBoard
+import androidx.compose.material.icons.outlined.Lan
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.huawei.routerinspector.R
+import com.huawei.routerinspector.ui.RouterInspectorViewModel
+import com.huawei.routerinspector.ui.connection.ConnectionScreen
+import com.huawei.routerinspector.ui.dashboard.DashboardScreen
+import com.huawei.routerinspector.ui.device.DeviceScreen
+import com.huawei.routerinspector.ui.theme.CardSurface
+import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.CyanMuted
+import com.huawei.routerinspector.ui.theme.PrimaryBackground
+import com.huawei.routerinspector.ui.theme.TextPrimary
+import com.huawei.routerinspector.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
+
+const val ROUTE_DASHBOARD = "dashboard"
+const val ROUTE_CONNECTION = "connection"
+const val ROUTE_DEVICE = "device"
+
+private data class NavDestinationItem(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+private val navDestinations = listOf(
+    NavDestinationItem(
+        route = ROUTE_DASHBOARD,
+        labelRes = R.string.nav_dashboard,
+        selectedIcon = Icons.Filled.Dashboard,
+        unselectedIcon = Icons.Outlined.Dashboard,
+        testTag = "nav_dashboard"
+    ),
+    NavDestinationItem(
+        route = ROUTE_CONNECTION,
+        labelRes = R.string.nav_connection,
+        selectedIcon = Icons.Filled.Lan,
+        unselectedIcon = Icons.Outlined.Lan,
+        testTag = "nav_connection"
+    ),
+    NavDestinationItem(
+        route = ROUTE_DEVICE,
+        labelRes = R.string.nav_device,
+        selectedIcon = Icons.Filled.DeveloperBoard,
+        unselectedIcon = Icons.Outlined.DeveloperBoard,
+        testTag = "nav_device"
+    )
+)
+
+@Composable
+fun RouterInspectorApp(
+    viewModel: RouterInspectorViewModel = viewModel()
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: ROUTE_DASHBOARD
+
+    val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
+    val hostInput by viewModel.hostInput.collectAsStateWithLifecycle()
+    val hostError by viewModel.hostError.collectAsStateWithLifecycle()
+    val selectedProtocol by viewModel.selectedProtocol.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.msg_copied)
+
+    fun copyToClipboard(label: String, text: String) {
+        if (text.isBlank()) return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(copiedMessage)
+        }
+    }
+
+    fun navigateTo(route: String) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PrimaryBackground)
+    ) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = PrimaryBackground,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            contentWindowInsets = WindowInsets.statusBars,
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar(
+                        containerColor = CardSurface,
+                        contentColor = TextPrimary,
+                        windowInsets = WindowInsets.navigationBars
+                    ) {
+                        navDestinations.forEach { item ->
+                            val selected = currentRoute == item.route
+                            val label = stringResource(item.labelRes)
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { navigateTo(item.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = CyanAccent,
+                                    selectedTextColor = CyanAccent,
+                                    indicatorColor = CyanMuted,
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary
+                                ),
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useRail) {
+                    NavigationRail(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.navigationBars),
+                        containerColor = CardSurface
+                    ) {
+                        navDestinations.forEach { item ->
+                            val selected = currentRoute == item.route
+                            val label = stringResource(item.labelRes)
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTo(item.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = CyanAccent,
+                                    selectedTextColor = CyanAccent,
+                                    indicatorColor = CyanMuted,
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary
+                                ),
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = ROUTE_DASHBOARD,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .widthIn(max = 760.dp)
+                    ) {
+                        composable(ROUTE_DASHBOARD) {
+                            DashboardScreen(
+                                snapshot = snapshot,
+                                onRunDiagnostics = { viewModel.runDiagnostics() },
+                                onOpenConnection = { navigateTo(ROUTE_CONNECTION) },
+                                onOpenDevice = { navigateTo(ROUTE_DEVICE) },
+                                onCopySummary = {
+                                    copyToClipboard("Router Summary", viewModel.buildSummaryText())
+                                }
+                            )
+                        }
+                        composable(ROUTE_CONNECTION) {
+                            ConnectionScreen(
+                                snapshot = snapshot,
+                                hostInput = hostInput,
+                                hostError = hostError,
+                                selectedProtocol = selectedProtocol,
+                                onHostInputChanged = viewModel::onHostInputChanged,
+                                onApplyPreset = viewModel::applyHostPreset,
+                                onProtocolSelected = viewModel::onProtocolSelected,
+                                onRefreshGateway = viewModel::refreshGateway,
+                                onCheckConnection = viewModel::runDiagnostics,
+                                onCopyHeaders = {
+                                    copyToClipboard("HTTP Headers", viewModel.buildHeadersText())
+                                }
+                            )
+                        }
+                        composable(ROUTE_DEVICE) {
+                            DeviceScreen(snapshot = snapshot)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

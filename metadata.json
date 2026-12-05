@@ -1,0 +1,6 @@
+{
+  "name": "Huawei Router Inspector",
+  "description": "Инструмент технической read-only диагностики маршрутизаторов Huawei (E5576-322 и др.) по HTTP/HTTPS, анализа WebUI и подготовки к исследованию прошивок.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
