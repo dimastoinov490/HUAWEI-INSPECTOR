@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,7 +40,6 @@ import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.ConnectionState
-import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CardSurface
@@ -56,28 +58,52 @@ import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
 
+enum class CheckIndicatorState {
+    PASS,
+    WARN,
+    FAIL,
+    NEUTRAL
+}
+
 @Composable
 fun InspectorCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     containerColor: Color = CardSurface,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
-    val bg = if (highlighted) ElevatedSurface.copy(alpha = 0.72f) else containerColor
+    val shape = RoundedCornerShape(18.dp)
+    val bg = if (highlighted) ElevatedSurface.copy(alpha = 0.78f) else containerColor
     val borderColor = if (highlighted) CyanAccent.copy(alpha = 0.35f) else BorderSubtle
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = bg,
-        shape = shape,
-        border = BorderStroke(1.dp, borderColor),
-        tonalElevation = if (highlighted) 2.dp else 0.dp
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            content = content
-        )
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            color = bg,
+            shape = shape,
+            border = BorderStroke(1.dp, borderColor),
+            tonalElevation = if (highlighted) 2.dp else 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                content = content
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            color = bg,
+            shape = shape,
+            border = BorderStroke(1.dp, borderColor),
+            tonalElevation = if (highlighted) 2.dp else 0.dp
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                content = content
+            )
+        }
     }
 }
 
@@ -132,25 +158,40 @@ fun StatusPill(
     color: Color,
     containerColor: Color,
     modifier: Modifier = Modifier,
-    showDot: Boolean = true
+    leadingCheck: Boolean = false
 ) {
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(containerColor)
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showDot) {
+        if (leadingCheck) {
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(color),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = Color(0xFF06150E),
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        } else {
             Box(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
                     .background(color)
             )
-            Spacer(modifier = Modifier.width(6.dp))
         }
+        Spacer(modifier = Modifier.width(7.dp))
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
@@ -174,7 +215,13 @@ fun ConnectionStatusBadge(
         ConnectionState.UNREACHABLE -> StatusErrorContainer to StatusError
         ConnectionState.IDLE -> SecondarySurface to TextSecondary
     }
-    StatusPill(text = state.labelRu, color = fg, containerColor = bg, modifier = modifier)
+    StatusPill(
+        text = state.labelRu,
+        color = fg,
+        containerColor = bg,
+        leadingCheck = state == ConnectionState.CONNECTED,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -189,7 +236,13 @@ fun AuthStatusBadge(
         AuthSessionState.ERROR -> StatusErrorContainer to StatusError
         AuthSessionState.LOGGED_OUT -> SecondarySurface to TextSecondary
     }
-    StatusPill(text = state.labelRu, color = fg, containerColor = bg, modifier = modifier)
+    StatusPill(
+        text = state.labelRu,
+        color = fg,
+        containerColor = bg,
+        leadingCheck = state == AuthSessionState.AUTHENTICATED,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -251,6 +304,69 @@ fun ConfidenceBadge(
 }
 
 @Composable
+fun DiagnosticCheckRow(
+    label: String,
+    resultText: String,
+    state: CheckIndicatorState,
+    modifier: Modifier = Modifier
+) {
+    val (circleBg, iconTint, iconVec) = when (state) {
+        CheckIndicatorState.PASS -> Triple(StatusSuccess, Color(0xFF06150E), Icons.Filled.Check)
+        CheckIndicatorState.WARN -> Triple(StatusWarning, Color(0xFF1F1403), Icons.Filled.PriorityHigh)
+        CheckIndicatorState.FAIL -> Triple(StatusError, Color(0xFF1E050A), Icons.Filled.Close)
+        CheckIndicatorState.NEUTRAL -> Triple(SecondarySurface, TextSecondary, Icons.Filled.PriorityHigh)
+    }
+    val valueColor = when (state) {
+        CheckIndicatorState.PASS -> TextPrimary
+        CheckIndicatorState.WARN -> StatusWarning
+        CheckIndicatorState.FAIL -> StatusError
+        CheckIndicatorState.NEUTRAL -> TextSecondary
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(circleBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = iconVec,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = resultText,
+            style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor
+        )
+    }
+}
+
+@Composable
 fun KeyValueRow(
     label: String,
     value: String,
@@ -270,7 +386,7 @@ fun KeyValueRow(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
-            modifier = Modifier.weight(0.42f)
+            modifier = Modifier.weight(0.44f)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
@@ -279,7 +395,7 @@ fun KeyValueRow(
             color = valueColor,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.58f)
+            modifier = Modifier.weight(0.56f)
         )
         if (onCopy != null) {
             Spacer(modifier = Modifier.width(4.dp))
@@ -336,8 +452,9 @@ fun CompactMetricBox(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(SecondarySurface)
+            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
@@ -355,59 +472,5 @@ fun CompactMetricBox(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@Composable
-fun SignalQualityBar(
-    label: String,
-    displayValue: String,
-    progress: Float,
-    qualityLabel: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextPrimary,
-                fontWeight = FontWeight.Medium
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = displayValue,
-                    style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                    color = accentColor
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = qualityLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(SecondarySurface)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress.coerceIn(0.05f, 1f))
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(accentColor)
-            )
-        }
     }
 }

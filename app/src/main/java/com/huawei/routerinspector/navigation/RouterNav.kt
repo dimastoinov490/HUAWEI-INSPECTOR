@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,14 +17,15 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CellTower
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeveloperBoard
-import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.CellTower
-import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.DeveloperBoard
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -37,8 +39,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -60,9 +65,10 @@ import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
-import com.huawei.routerinspector.ui.theme.CardSurface
+import com.huawei.routerinspector.ui.theme.BlueMuted
+import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CyanAccent
-import com.huawei.routerinspector.ui.theme.CyanMuted
+import com.huawei.routerinspector.ui.theme.NavSurface
 import com.huawei.routerinspector.ui.theme.PrimaryBackground
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
@@ -85,15 +91,15 @@ private val navDestinations = listOf(
     NavDestinationItem(
         route = ROUTE_OVERVIEW,
         labelRes = R.string.nav_overview,
-        selectedIcon = Icons.Filled.Dashboard,
-        unselectedIcon = Icons.Outlined.Dashboard,
+        selectedIcon = Icons.Filled.Home,
+        unselectedIcon = Icons.Outlined.Home,
         testTag = "nav_overview"
     ),
     NavDestinationItem(
         route = ROUTE_NETWORK,
         labelRes = R.string.nav_network,
-        selectedIcon = Icons.Filled.CellTower,
-        unselectedIcon = Icons.Outlined.CellTower,
+        selectedIcon = Icons.Filled.Wifi,
+        unselectedIcon = Icons.Outlined.Wifi,
         testTag = "nav_network"
     ),
     NavDestinationItem(
@@ -106,8 +112,8 @@ private val navDestinations = listOf(
     NavDestinationItem(
         route = ROUTE_DIAGNOSTICS,
         labelRes = R.string.nav_diagnostics,
-        selectedIcon = Icons.Filled.Build,
-        unselectedIcon = Icons.Outlined.Build,
+        selectedIcon = Icons.Filled.MonitorHeart,
+        unselectedIcon = Icons.Outlined.MonitorHeart,
         testTag = "nav_diagnostics"
     )
 )
@@ -119,6 +125,7 @@ fun RouterInspectorApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_OVERVIEW
+    var networkSubTab by rememberSaveable { mutableIntStateOf(0) }
 
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val hostInput by viewModel.hostInput.collectAsStateWithLifecycle()
@@ -188,33 +195,36 @@ fun RouterInspectorApp(
             contentWindowInsets = WindowInsets.statusBars,
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar(
-                        containerColor = CardSurface,
-                        contentColor = TextPrimary,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        navDestinations.forEach { item ->
-                            val selected = currentRoute == item.route
-                            val label = stringResource(item.labelRes)
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTo(item.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = { Text(label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CyanAccent,
-                                    selectedTextColor = CyanAccent,
-                                    indicatorColor = CyanMuted,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag(item.testTag)
-                            )
+                    Column {
+                        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+                        NavigationBar(
+                            containerColor = NavSurface,
+                            contentColor = TextPrimary,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            navDestinations.forEach { item ->
+                                val selected = currentRoute == item.route
+                                val label = stringResource(item.labelRes)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTo(item.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = label
+                                        )
+                                    },
+                                    label = { Text(label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = CyanAccent,
+                                        selectedTextColor = CyanAccent,
+                                        indicatorColor = BlueMuted,
+                                        unselectedIconColor = TextSecondary,
+                                        unselectedTextColor = TextSecondary
+                                    ),
+                                    modifier = Modifier.testTag(item.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -230,7 +240,7 @@ fun RouterInspectorApp(
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.navigationBars),
-                        containerColor = CardSurface
+                        containerColor = NavSurface
                     ) {
                         navDestinations.forEach { item ->
                             val selected = currentRoute == item.route
@@ -248,7 +258,7 @@ fun RouterInspectorApp(
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = CyanAccent,
                                     selectedTextColor = CyanAccent,
-                                    indicatorColor = CyanMuted,
+                                    indicatorColor = BlueMuted,
                                     unselectedIconColor = TextSecondary,
                                     unselectedTextColor = TextSecondary
                                 ),
@@ -274,11 +284,23 @@ fun RouterInspectorApp(
                                 snapshot = snapshot,
                                 onRefresh = viewModel::runDiagnostics,
                                 onOpenLogin = viewModel::openLoginDialog,
+                                onOpenNetworkMobile = {
+                                    networkSubTab = 0
+                                    navigateTo(ROUTE_NETWORK)
+                                },
+                                onOpenNetworkWifi = {
+                                    networkSubTab = 1
+                                    navigateTo(ROUTE_NETWORK)
+                                },
                                 onOpenDiagnostics = { navigateTo(ROUTE_DIAGNOSTICS) }
                             )
                         }
                         composable(ROUTE_NETWORK) {
-                            NetworkScreen(snapshot = snapshot)
+                            NetworkScreen(
+                                snapshot = snapshot,
+                                selectedSubTab = networkSubTab,
+                                onSelectSubTab = { networkSubTab = it }
+                            )
                         }
                         composable(ROUTE_DEVICE) {
                             DeviceScreen(

@@ -8,13 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val InspectorDarkColorScheme = darkColorScheme(
-    primary = CyanAccent,
-    onPrimary = PrimaryBackground,
-    primaryContainer = CyanMuted,
+    primary = BlueAccent,
+    onPrimary = TextPrimary,
+    primaryContainer = BlueMuted,
     onPrimaryContainer = TextPrimary,
-    secondary = BlueAccent,
-    onSecondary = TextPrimary,
-    secondaryContainer = BlueMuted,
+    secondary = CyanAccent,
+    onSecondary = PrimaryBackground,
+    secondaryContainer = CyanMuted,
     onSecondaryContainer = TextPrimary,
     tertiary = StatusSuccess,
     onTertiary = PrimaryBackground,
@@ -27,9 +27,9 @@ private val InspectorDarkColorScheme = darkColorScheme(
     surfaceVariant = SecondarySurface,
     onSurfaceVariant = TextSecondary,
     surfaceContainerLowest = PrimaryBackground,
-    surfaceContainerLow = CardSurface,
-    surfaceContainer = SecondarySurface,
-    surfaceContainerHigh = ElevatedSurface,
+    surfaceContainerLow = NavSurface,
+    surfaceContainer = CardSurface,
+    surfaceContainerHigh = SecondarySurface,
     outline = BorderSubtle,
     outlineVariant = SecondarySurface,
     error = StatusError,
@@ -39,10 +39,10 @@ private val InspectorDarkColorScheme = darkColorScheme(
 )
 
 private val InspectorShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable

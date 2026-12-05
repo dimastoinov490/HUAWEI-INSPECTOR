@@ -19,19 +19,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FactCheck
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -50,20 +56,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.R
+import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProtocolScheme
 import com.huawei.routerinspector.ui.components.ApiStatusBadge
-import com.huawei.routerinspector.ui.components.AuthStatusBadge
-import com.huawei.routerinspector.ui.components.ConnectionStatusBadge
+import com.huawei.routerinspector.ui.components.CheckIndicatorState
+import com.huawei.routerinspector.ui.components.DiagnosticCheckRow
 import com.huawei.routerinspector.ui.components.InspectorCard
-import com.huawei.routerinspector.ui.components.KeyValueRow
 import com.huawei.routerinspector.ui.components.RouterLoginFormContent
 import com.huawei.routerinspector.ui.components.SectionHeader
 import com.huawei.routerinspector.ui.theme.BlueAccent
@@ -76,6 +84,9 @@ import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.StatusSuccessContainer
+import com.huawei.routerinspector.ui.theme.StatusWarning
+import com.huawei.routerinspector.ui.theme.StatusWarningContainer
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.utils.NetworkUtils
@@ -107,19 +118,368 @@ fun DiagnosticsScreen(
     modifier: Modifier = Modifier
 ) {
     val isProbing = snapshot.connectionState == ConnectionState.PROBING
+    val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     var showTechnicalDetails by remember { mutableStateOf(false) }
 
+    val primaryLatency = snapshot.httpProbe?.takeIf { it.reachable }?.latencyMs
+        ?: snapshot.httpsProbe?.takeIf { it.reachable }?.latencyMs
+    val httpOk = snapshot.httpProbe?.reachable == true || snapshot.httpsProbe?.reachable == true
+    val webUiOk = snapshot.httpProbe?.webUiAccessible == true ||
+        snapshot.httpsProbe?.webUiAccessible == true ||
+        snapshot.htmlInspection?.isHuaweiWebUi == true
+    val availableApisCount = snapshot.discoveredApis.count { it.status == ApiAvailabilityStatus.AVAILABLE }
+
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("diagnostics_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Authorization & Connection Settings Card
+        // 1. Header matching mockup
         item {
-            InspectorCard(highlighted = snapshot.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Диагностика",
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary
+                )
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(BlueMuted),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.BarChart,
+                        contentDescription = null,
+                        tint = BlueAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+
+        // 2. Hero Status Card ("Всё в порядке!" / Connection Status)
+        item {
+            val (badgeColor, badgeBg, iconVec, headline, subline) = when {
+                isProbing -> StatusHeroData(
+                    CyanAccent, CyanMuted, Icons.Filled.Refresh,
+                    "Выполняется проверка…",
+                    "Опрашиваем ${snapshot.targetHost}"
+                )
+                snapshot.connectionState == ConnectionState.UNREACHABLE -> StatusHeroData(
+                    StatusError, StatusErrorContainer, Icons.Filled.Close,
+                    "Роутер недоступен",
+                    snapshot.diagnosticErrors.firstOrNull()?.explanation
+                        ?: "Проверьте подключение к Wi-Fi роутера и IP-адрес"
+                )
+                snapshot.timestampMillis == null -> StatusHeroData(
+                    CyanAccent, BlueMuted, Icons.Filled.PriorityHigh,
+                    "Диагностика не запускалась",
+                    "Нажмите «Обновить» для проверки ${snapshot.targetHost}"
+                )
+                !isAuthenticated -> StatusHeroData(
+                    StatusWarning, StatusWarningContainer, Icons.Filled.PriorityHigh,
+                    "Требуется авторизация",
+                    "Роутер доступен, но для полного опроса API нужен вход"
+                )
+                snapshot.connectionState == ConnectionState.PARTIAL -> StatusHeroData(
+                    StatusWarning, StatusWarningContainer, Icons.Filled.PriorityHigh,
+                    "Частичный отклик",
+                    snapshot.summaryMessage
+                )
+                else -> StatusHeroData(
+                    StatusSuccess, StatusSuccessContainer, Icons.Filled.Check,
+                    "Всё в порядке!",
+                    "Роутер отвечает стабильно"
+                )
+            }
+
+            InspectorCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(badgeBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(badgeColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconVec,
+                                contentDescription = null,
+                                tint = Color(0xFF06131C),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = headline,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = badgeColor
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subline,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. "Проверки" Checklist Card matching mockup
+        item {
+            InspectorCard {
+                Text(
+                    text = "Проверки",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                DiagnosticCheckRow(
+                    label = "Доступность роутера",
+                    resultText = when {
+                        snapshot.timestampMillis == null -> "Не проверено"
+                        snapshot.connectionState == ConnectionState.UNREACHABLE -> "Недоступен"
+                        primaryLatency != null -> "$primaryLatency мс"
+                        else -> "OK"
+                    },
+                    state = when {
+                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
+                        snapshot.connectionState == ConnectionState.UNREACHABLE -> CheckIndicatorState.FAIL
+                        else -> CheckIndicatorState.PASS
+                    }
+                )
+                DiagnosticCheckRow(
+                    label = "HTTP / HTTPS",
+                    resultText = when {
+                        snapshot.timestampMillis == null -> "Не проверено"
+                        httpOk -> "OK"
+                        else -> "Ошибка"
+                    },
+                    state = when {
+                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
+                        httpOk -> CheckIndicatorState.PASS
+                        else -> CheckIndicatorState.FAIL
+                    }
+                )
+                DiagnosticCheckRow(
+                    label = "WebUI доступен",
+                    resultText = when {
+                        snapshot.timestampMillis == null -> "Не проверено"
+                        webUiOk -> "OK"
+                        httpOk -> "Ограничен"
+                        else -> "Недоступен"
+                    },
+                    state = when {
+                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
+                        webUiOk -> CheckIndicatorState.PASS
+                        httpOk -> CheckIndicatorState.WARN
+                        else -> CheckIndicatorState.FAIL
+                    }
+                )
+                DiagnosticCheckRow(
+                    label = "Авторизация",
+                    resultText = when (snapshot.sessionInfo.state) {
+                        AuthSessionState.AUTHENTICATED -> "OK"
+                        AuthSessionState.AUTHENTICATING -> "Вход…"
+                        AuthSessionState.EXPIRED -> "Истекла"
+                        AuthSessionState.ERROR -> "Ошибка"
+                        AuthSessionState.LOGGED_OUT -> "Не выполнена"
+                    },
+                    state = when (snapshot.sessionInfo.state) {
+                        AuthSessionState.AUTHENTICATED -> CheckIndicatorState.PASS
+                        AuthSessionState.AUTHENTICATING -> CheckIndicatorState.NEUTRAL
+                        AuthSessionState.EXPIRED -> CheckIndicatorState.WARN
+                        AuthSessionState.ERROR -> CheckIndicatorState.FAIL
+                        AuthSessionState.LOGGED_OUT -> CheckIndicatorState.WARN
+                    }
+                )
+                DiagnosticCheckRow(
+                    label = "API обнаружены",
+                    resultText = if (snapshot.discoveredApis.isEmpty()) "0" else "$availableApisCount / ${snapshot.discoveredApis.size}",
+                    state = when {
+                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
+                        availableApisCount > 0 -> CheckIndicatorState.PASS
+                        httpOk -> CheckIndicatorState.WARN
+                        else -> CheckIndicatorState.FAIL
+                    }
+                )
+            }
+        }
+
+        // 4. "Сведения о системе" + Prominent Blue Refresh Button matching mockup
+        item {
+            InspectorCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(BlueMuted),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = CyanAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Сведения о системе",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Последнее обновление: ${NetworkUtils.formatTimestamp(snapshot.timestampMillis)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Button(
+                    onClick = onRunDiagnostics,
+                    enabled = !isProbing,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("run_diagnostics_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.Transparent,
+                        contentColor = TextPrimary,
+                        disabledContainerColor = SecondarySurface,
+                        disabledContentColor = TextSecondary
+                    ),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (isProbing) {
+                                    Brush.horizontalGradient(listOf(SecondarySurface, SecondarySurface))
+                                } else {
+                                    Brush.horizontalGradient(listOf(Color(0xFF1F54C7), BlueAccent))
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isProbing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = CyanAccent
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text("Обновление…", style = MaterialTheme.typography.labelLarge)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Обновить", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. "Полезная информация" / Connection Errors Card matching mockup
+        item {
+            val hasErrors = snapshot.diagnosticErrors.isNotEmpty()
+            InspectorCard(
+                containerColor = if (hasErrors) StatusErrorContainer.copy(alpha = 0.55f) else SecondarySurface
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (hasErrors) StatusErrorContainer else BlueMuted),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lightbulb,
+                            contentDescription = null,
+                            tint = if (hasErrors) StatusError else StatusWarning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (hasErrors) "Обнаружены проблемы" else "Полезная информация",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val tip = when {
+                            hasErrors -> snapshot.diagnosticErrors.joinToString("\n") { "• ${it.title}: ${it.explanation}" }
+                            isAuthenticated && availableApisCount > 0 -> "Основные сервисы доступны. Приложение получает актуальные данные с роутера."
+                            !isAuthenticated && httpOk -> "Роутер отвечает, но для получения IMEI, LTE-сигнала и списка Wi-Fi клиентов выполните вход ниже."
+                            else -> "Подключитесь к Wi-Fi роутера Huawei (обычно 192.168.8.1) и запустите проверку."
+                        }
+                        Text(
+                            text = tip,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    if (!hasErrors && isAuthenticated) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = BlueAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6. Router Address & Login Form Card
+        item {
+            InspectorCard(highlighted = !isAuthenticated) {
                 SectionHeader(
-                    title = "Авторизация и подключение",
-                    subtitle = "Адрес роутера, протокол и вход в WebUI",
+                    title = "Подключение и авторизация",
+                    subtitle = "Адрес WebUI, режим протокола и сессия администратора",
                     icon = Icons.Filled.Key
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -141,9 +501,9 @@ fun DiagnosticsScreen(
                     onClearSavedClick = onClearSavedClick
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = BorderSubtle)
                 Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = BorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -183,7 +543,7 @@ fun DiagnosticsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -194,7 +554,7 @@ fun DiagnosticsScreen(
                             onClick = { onProtocolSelected(scheme) },
                             label = { Text(scheme.labelRu) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CyanMuted,
+                                selectedContainerColor = BlueMuted,
                                 selectedLabelColor = CyanAccent,
                                 containerColor = SecondarySurface,
                                 labelColor = TextSecondary
@@ -202,113 +562,21 @@ fun DiagnosticsScreen(
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = onRunDiagnostics,
-                    enabled = !isProbing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("run_diagnostics_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = BlueAccent,
-                        contentColor = TextPrimary,
-                        disabledContainerColor = SecondarySurface,
-                        disabledContentColor = TextSecondary
-                    )
-                ) {
-                    Text(
-                        text = if (isProbing) "Выполняется диагностика…" else "Проверить подключение и обновить",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
             }
         }
 
-        // 2. Diagnostic Summary Card
-        item {
-            InspectorCard {
-                SectionHeader(
-                    title = "Сводка подключения",
-                    subtitle = "Доступность HTTP/HTTPS, WebUI и сессии",
-                    icon = Icons.Filled.Lan
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = BorderSubtle)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ConnectionStatusBadge(state = snapshot.connectionState)
-                    AuthStatusBadge(state = snapshot.sessionInfo.state)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-
-                val http = snapshot.httpProbe
-                val https = snapshot.httpsProbe
-                KeyValueRow(
-                    label = "HTTP (порт 80)",
-                    value = when {
-                        http == null -> "Не проверялся"
-                        http.reachable -> "HTTP ${http.statusCode ?: "—"} • ${http.latencyMs ?: 0} мс"
-                        else -> http.errorMessage ?: "Недоступен"
-                    },
-                    monospaceValue = http?.reachable == true,
-                    valueColor = when {
-                        http == null -> TextSecondary
-                        http.reachable -> StatusSuccess
-                        else -> StatusError
-                    }
-                )
-                KeyValueRow(
-                    label = "HTTPS (порт 443)",
-                    value = when {
-                        https == null -> "Не проверялся"
-                        https.reachable -> "HTTP ${https.statusCode ?: "—"} • ${https.latencyMs ?: 0} мс"
-                        else -> https.errorMessage ?: "Недоступен"
-                    },
-                    monospaceValue = https?.reachable == true,
-                    valueColor = when {
-                        https == null -> TextSecondary
-                        https.reachable -> StatusSuccess
-                        else -> StatusError
-                    }
-                )
-                val webUiOk = http?.webUiAccessible == true || https?.webUiAccessible == true ||
-                    snapshot.htmlInspection?.isHuaweiWebUi == true
-                KeyValueRow(
-                    label = "Доступность WebUI",
-                    value = if (snapshot.timestampMillis == null) "Не проверено" else if (webUiOk) "Доступен" else "Не подтверждён",
-                    valueColor = if (webUiOk) StatusSuccess else TextSecondary
-                )
-                KeyValueRow(
-                    label = "Обнаруженный протокол",
-                    value = snapshot.sessionInfo.authProfile.protocolKind.labelRu
-                )
-                KeyValueRow(
-                    label = "Последнее обновление",
-                    value = NetworkUtils.formatTimestamp(snapshot.timestampMillis),
-                    monospaceValue = snapshot.timestampMillis != null
-                )
-            }
-        }
-
-        // 3. Capability Matrix Table
+        // 7. Capability Matrix Card
         if (snapshot.capabilityMatrix.isNotEmpty()) {
             item {
                 InspectorCard {
                     SectionHeader(
                         title = "Возможности устройства",
-                        subtitle = "Фактические результаты проверки групп API",
-                        icon = Icons.Filled.FactCheck
+                        subtitle = "Статус групп API для обнаруженной прошивки",
+                        icon = Icons.AutoMirrored.Filled.FactCheck
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = BorderSubtle)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     snapshot.capabilityMatrix.forEachIndexed { idx, cap ->
                         if (idx > 0) {
@@ -342,40 +610,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 4. Errors Card (Human-readable)
-        if (snapshot.diagnosticErrors.isNotEmpty()) {
-            item {
-                InspectorCard(containerColor = StatusErrorContainer.copy(alpha = 0.65f)) {
-                    SectionHeader(
-                        title = "Ошибки запросов",
-                        subtitle = "Пояснение проблем при опросе роутера",
-                        icon = Icons.Filled.ErrorOutline
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    snapshot.diagnosticErrors.forEachIndexed { idx, err ->
-                        if (idx > 0) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                color = BorderSubtle
-                            )
-                        }
-                        Text(
-                            text = err.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = StatusError
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = err.explanation,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextPrimary
-                        )
-                    }
-                }
-            }
-        }
-
-        // 5. Expandable Technical Details ("Подробности")
+        // 8. Expandable Technical Details ("Подробности")
         if (snapshot.discoveredApis.isNotEmpty() || snapshot.httpProbe != null || snapshot.httpsProbe != null) {
             item {
                 InspectorCard(containerColor = SecondarySurface) {
@@ -385,7 +620,6 @@ fun DiagnosticsScreen(
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { showTechnicalDetails = !showTechnicalDetails }
-                            .padding(vertical = 4.dp)
                             .testTag("toggle_details_button"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -394,7 +628,8 @@ fun DiagnosticsScreen(
                             Icon(
                                 imageVector = Icons.Filled.Build,
                                 contentDescription = null,
-                                tint = CyanAccent
+                                tint = CyanAccent,
+                                modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -442,7 +677,7 @@ fun DiagnosticsScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(RoundedCornerShape(10.dp))
                                             .background(MaterialTheme.colorScheme.surface)
                                             .padding(10.dp)
                                     ) {
@@ -485,7 +720,7 @@ fun DiagnosticsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "HTTP-заголовки (без cookie/токенов)",
+                                        text = "HTTP-заголовки (очищены)",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = CyanAccent
                                     )
@@ -510,7 +745,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 6. Export Report Button
+        // 9. Export Sanitized Report
         if (snapshot.timestampMillis != null) {
             item {
                 OutlinedButton(
@@ -519,17 +754,26 @@ fun DiagnosticsScreen(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("export_report_button"),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ContentCopy,
                         contentDescription = null,
+                        tint = CyanAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Копировать диагностический отчёт")
+                    Text("Копировать диагностический отчёт", color = TextPrimary)
                 }
             }
         }
     }
 }
+
+private data class StatusHeroData(
+    val color: Color,
+    val containerColor: Color,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val title: String,
+    val subtitle: String
+)

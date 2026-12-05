@@ -2,24 +2,28 @@ package com.huawei.routerinspector.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val PrimaryBackground = Color(0xFF080F1C)
-val CardSurface = Color(0xFF111E30)
-val SecondarySurface = Color(0xFF172840)
-val ElevatedSurface = Color(0xFF1D3250)
-val BorderSubtle = Color(0xFF23395B)
+val PrimaryBackground = Color(0xFF060C1A)
+val NavSurface = Color(0xFF0A1326)
+val CardSurface = Color(0xFF0E1A31)
+val SecondarySurface = Color(0xFF132342)
+val ElevatedSurface = Color(0xFF172B50)
+val BorderSubtle = Color(0xFF1F355C)
 
-val CyanAccent = Color(0xFF36D9F5)
-val BlueAccent = Color(0xFF438BFF)
-val CyanMuted = Color(0xFF1B4A5E)
-val BlueMuted = Color(0xFF1A3461)
+val CyanAccent = Color(0xFF33D4FF)
+val BlueAccent = Color(0xFF2E7BFF)
+val CyanMuted = Color(0xFF133B59)
+val BlueMuted = Color(0xFF152D59)
+
+val BrandEmblemRed = Color(0xFFE53935)
+val BrandEmblemCoral = Color(0xFFFF6B57)
 
 val TextPrimary = Color(0xFFFFFFFF)
-val TextSecondary = Color(0xFF91A5BE)
-val TextTertiary = Color(0xFF637A96)
+val TextSecondary = Color(0xFF93A8C7)
+val TextTertiary = Color(0xFF5F7596)
 
-val StatusSuccess = Color(0xFF58D6A5)
-val StatusSuccessContainer = Color(0xFF11352D)
+val StatusSuccess = Color(0xFF29D386)
+val StatusSuccessContainer = Color(0xFF0E3328)
 val StatusWarning = Color(0xFFF5B749)
 val StatusWarningContainer = Color(0xFF362811)
-val StatusError = Color(0xFFFF657A)
+val StatusError = Color(0xFFFF5F77)
 val StatusErrorContainer = Color(0xFF3B1824)
