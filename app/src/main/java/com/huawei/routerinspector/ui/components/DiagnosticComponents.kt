@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,27 +27,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.huawei.routerinspector.models.ApiAvailabilityStatus
+import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.ConnectionState
-import com.huawei.routerinspector.models.VerifiedField
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CardSurface
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
+import com.huawei.routerinspector.ui.theme.ElevatedSurface
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
 import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.StatusSuccessContainer
+import com.huawei.routerinspector.ui.theme.StatusWarning
+import com.huawei.routerinspector.ui.theme.StatusWarningContainer
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
@@ -52,30 +59,20 @@ import com.huawei.routerinspector.ui.theme.TextTertiary
 @Composable
 fun InspectorCard(
     modifier: Modifier = Modifier,
-    accentGlow: Boolean = false,
+    highlighted: Boolean = false,
     containerColor: Color = CardSurface,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val backgroundBrush = if (accentGlow) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color(0xFF152945),
-                containerColor
-            )
-        )
-    } else {
-        Brush.verticalGradient(colors = listOf(containerColor, containerColor))
-    }
+    val shape = RoundedCornerShape(16.dp)
+    val bg = if (highlighted) ElevatedSurface.copy(alpha = 0.72f) else containerColor
+    val borderColor = if (highlighted) CyanAccent.copy(alpha = 0.35f) else BorderSubtle
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(backgroundBrush)
-            .border(BorderStroke(1.dp, BorderSubtle), shape),
-        color = Color.Transparent,
-        shape = shape
+        modifier = modifier.fillMaxWidth(),
+        color = bg,
+        shape = shape,
+        border = BorderStroke(1.dp, borderColor),
+        tonalElevation = if (highlighted) 2.dp else 0.dp
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -106,7 +103,7 @@ fun SectionHeader(
                 imageVector = icon,
                 contentDescription = null,
                 tint = CyanAccent,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -120,10 +117,48 @@ fun SectionHeader(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
+    }
+}
+
+@Composable
+fun StatusPill(
+    text: String,
+    color: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    showDot: Boolean = true
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(containerColor)
+            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showDot) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -135,31 +170,54 @@ fun ConnectionStatusBadge(
     val (bg, fg) = when (state) {
         ConnectionState.CONNECTED -> StatusSuccessContainer to StatusSuccess
         ConnectionState.PROBING -> CyanMuted to CyanAccent
-        ConnectionState.PARTIAL -> BlueMuted to BlueAccent
+        ConnectionState.PARTIAL -> StatusWarningContainer to StatusWarning
         ConnectionState.UNREACHABLE -> StatusErrorContainer to StatusError
         ConnectionState.IDLE -> SecondarySurface to TextSecondary
     }
+    StatusPill(text = state.labelRu, color = fg, containerColor = bg, modifier = modifier)
+}
 
-    Row(
+@Composable
+fun AuthStatusBadge(
+    state: AuthSessionState,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (state) {
+        AuthSessionState.AUTHENTICATED -> StatusSuccessContainer to StatusSuccess
+        AuthSessionState.AUTHENTICATING -> CyanMuted to CyanAccent
+        AuthSessionState.EXPIRED -> StatusWarningContainer to StatusWarning
+        AuthSessionState.ERROR -> StatusErrorContainer to StatusError
+        AuthSessionState.LOGGED_OUT -> SecondarySurface to TextSecondary
+    }
+    StatusPill(text = state.labelRu, color = fg, containerColor = bg, modifier = modifier)
+}
+
+@Composable
+fun ApiStatusBadge(
+    status: ApiAvailabilityStatus,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (status) {
+        ApiAvailabilityStatus.AVAILABLE -> StatusSuccessContainer to StatusSuccess
+        ApiAvailabilityStatus.AUTH_REQUIRED -> StatusWarningContainer to StatusWarning
+        ApiAvailabilityStatus.NOT_FOUND -> SecondarySurface to TextTertiary
+        ApiAvailabilityStatus.FORBIDDEN -> StatusErrorContainer to StatusError
+        ApiAvailabilityStatus.ERROR -> StatusErrorContainer to StatusError
+        ApiAvailabilityStatus.NOT_CHECKED -> BlueMuted to TextSecondary
+    }
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(1.dp, fg.copy(alpha = 0.35f), RoundedCornerShape(50))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .border(1.dp, fg.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(fg)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = state.labelRu,
-            style = MaterialTheme.typography.labelMedium,
+            text = status.labelRu,
+            style = MaterialTheme.typography.labelSmall,
             color = fg,
-            fontWeight = FontWeight.SemiBold
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -173,14 +231,13 @@ fun ConfidenceBadge(
         ConfidenceStatus.CONFIRMED -> StatusSuccessContainer to StatusSuccess
         ConfidenceStatus.INDIRECT -> CyanMuted to CyanAccent
         ConfidenceStatus.UNKNOWN -> SecondarySurface to TextSecondary
-        ConfidenceStatus.UNAVAILABLE -> StatusErrorContainer to StatusError
+        ConfidenceStatus.UNAVAILABLE -> StatusWarningContainer to StatusWarning
     }
-
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
-            .border(1.dp, fg.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .border(1.dp, fg.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
@@ -199,64 +256,157 @@ fun KeyValueRow(
     value: String,
     modifier: Modifier = Modifier,
     monospaceValue: Boolean = false,
-    valueColor: Color = TextPrimary
+    valueColor: Color = TextPrimary,
+    onCopy: (() -> Unit)? = null
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = TextSecondary,
-            modifier = Modifier.weight(0.44f)
+            modifier = Modifier.weight(0.42f)
         )
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = value,
             style = if (monospaceValue) MonoTextStyle else MaterialTheme.typography.bodyMedium,
             color = valueColor,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(0.56f)
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.58f)
+        )
+        if (onCopy != null) {
+            Spacer(modifier = Modifier.width(4.dp))
+            IconButton(
+                onClick = onCopy,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = "Копировать $label",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactMetricPairRow(
+    leftLabel: String,
+    leftValue: String,
+    rightLabel: String,
+    rightValue: String,
+    modifier: Modifier = Modifier,
+    leftColor: Color = TextPrimary,
+    rightColor: Color = TextPrimary
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        CompactMetricBox(
+            label = leftLabel,
+            value = leftValue,
+            valueColor = leftColor,
+            modifier = Modifier.weight(1f)
+        )
+        CompactMetricBox(
+            label = rightLabel,
+            value = rightValue,
+            valueColor = rightColor,
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
 @Composable
-fun VerifiedFieldCard(
-    field: VerifiedField,
+fun CompactMetricBox(
+    label: String,
+    value: String,
+    valueColor: Color = TextPrimary,
     modifier: Modifier = Modifier
 ) {
-    InspectorCard(modifier = modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(SecondarySurface)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun SignalQualityBar(
+    label: String,
+    displayValue: String,
+    progress: Float,
+    qualityLabel: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = field.label,
-                style = MaterialTheme.typography.titleMedium,
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
                 color = TextPrimary,
-                modifier = Modifier.weight(1f)
+                fontWeight = FontWeight.Medium
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            ConfidenceBadge(confidence = field.confidence)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = displayValue,
+                    style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
+                    color = accentColor
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = qualityLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = field.value ?: "Не получено",
-            style = if (field.value != null) MonoTextStyle.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium,
-            color = if (field.value != null) CyanAccent else TextTertiary
-        )
-        if (!field.source.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Источник: ${field.source}",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(SecondarySurface)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceIn(0.05f, 1f))
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(accentColor)
             )
         }
     }

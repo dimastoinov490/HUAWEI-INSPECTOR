@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Huawei Router Inspector</string>
-    <string name="app_version_label">v0.1.0 • Read-Only</string>
-    <string name="nav_dashboard">Главная</string>
-    <string name="nav_connection">Подключение</string>
+    <string name="app_version_label">v1.0 • HiLink Diagnostics</string>
+    <string name="nav_overview">Обзор</string>
+    <string name="nav_network">Сеть</string>
     <string name="nav_device">Устройство</string>
+    <string name="nav_diagnostics">Диагностика</string>
 
     <string name="btn_run_diagnostics">Запустить диагностику</string>
     <string name="btn_running_diagnostics">Выполняется диагностика…</string>

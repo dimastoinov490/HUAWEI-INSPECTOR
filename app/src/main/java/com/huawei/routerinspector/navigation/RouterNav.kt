@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeveloperBoard
-import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.CellTower
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DeveloperBoard
-import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -53,9 +55,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.huawei.routerinspector.R
 import com.huawei.routerinspector.ui.RouterInspectorViewModel
-import com.huawei.routerinspector.ui.connection.ConnectionScreen
+import com.huawei.routerinspector.ui.components.RouterLoginDialog
 import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
+import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
+import com.huawei.routerinspector.ui.network.NetworkScreen
 import com.huawei.routerinspector.ui.theme.CardSurface
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
@@ -64,9 +68,10 @@ import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 
-const val ROUTE_DASHBOARD = "dashboard"
-const val ROUTE_CONNECTION = "connection"
+const val ROUTE_OVERVIEW = "overview"
+const val ROUTE_NETWORK = "network"
 const val ROUTE_DEVICE = "device"
+const val ROUTE_DIAGNOSTICS = "diagnostics"
 
 private data class NavDestinationItem(
     val route: String,
@@ -78,18 +83,18 @@ private data class NavDestinationItem(
 
 private val navDestinations = listOf(
     NavDestinationItem(
-        route = ROUTE_DASHBOARD,
-        labelRes = R.string.nav_dashboard,
+        route = ROUTE_OVERVIEW,
+        labelRes = R.string.nav_overview,
         selectedIcon = Icons.Filled.Dashboard,
         unselectedIcon = Icons.Outlined.Dashboard,
-        testTag = "nav_dashboard"
+        testTag = "nav_overview"
     ),
     NavDestinationItem(
-        route = ROUTE_CONNECTION,
-        labelRes = R.string.nav_connection,
-        selectedIcon = Icons.Filled.Lan,
-        unselectedIcon = Icons.Outlined.Lan,
-        testTag = "nav_connection"
+        route = ROUTE_NETWORK,
+        labelRes = R.string.nav_network,
+        selectedIcon = Icons.Filled.CellTower,
+        unselectedIcon = Icons.Outlined.CellTower,
+        testTag = "nav_network"
     ),
     NavDestinationItem(
         route = ROUTE_DEVICE,
@@ -97,6 +102,13 @@ private val navDestinations = listOf(
         selectedIcon = Icons.Filled.DeveloperBoard,
         unselectedIcon = Icons.Outlined.DeveloperBoard,
         testTag = "nav_device"
+    ),
+    NavDestinationItem(
+        route = ROUTE_DIAGNOSTICS,
+        labelRes = R.string.nav_diagnostics,
+        selectedIcon = Icons.Filled.Build,
+        unselectedIcon = Icons.Outlined.Build,
+        testTag = "nav_diagnostics"
     )
 )
 
@@ -106,12 +118,17 @@ fun RouterInspectorApp(
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route ?: ROUTE_DASHBOARD
+    val currentRoute = backStackEntry?.destination?.route ?: ROUTE_OVERVIEW
 
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val hostInput by viewModel.hostInput.collectAsStateWithLifecycle()
     val hostError by viewModel.hostError.collectAsStateWithLifecycle()
     val selectedProtocol by viewModel.selectedProtocol.collectAsStateWithLifecycle()
+    val usernameInput by viewModel.usernameInput.collectAsStateWithLifecycle()
+    val passwordInput by viewModel.passwordInput.collectAsStateWithLifecycle()
+    val rememberCredentials by viewModel.rememberCredentials.collectAsStateWithLifecycle()
+    val isLoggingIn by viewModel.isLoggingIn.collectAsStateWithLifecycle()
+    val showLoginDialog by viewModel.showLoginDialog.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -135,6 +152,26 @@ fun RouterInspectorApp(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    if (showLoginDialog) {
+        RouterLoginDialog(
+            hostInput = hostInput,
+            hostError = hostError,
+            usernameInput = usernameInput,
+            passwordInput = passwordInput,
+            rememberCredentials = rememberCredentials,
+            sessionInfo = snapshot.sessionInfo,
+            isLoggingIn = isLoggingIn,
+            onHostChanged = viewModel::onHostInputChanged,
+            onUsernameChanged = viewModel::onUsernameChanged,
+            onPasswordChanged = viewModel::onPasswordChanged,
+            onRememberChanged = viewModel::onRememberCredentialsChanged,
+            onLoginClick = viewModel::login,
+            onLogoutClick = viewModel::logout,
+            onClearSavedClick = viewModel::clearSavedCredentials,
+            onDismiss = viewModel::dismissLoginDialog
+        )
     }
 
     BoxWithConstraints(
@@ -227,40 +264,59 @@ fun RouterInspectorApp(
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = ROUTE_DASHBOARD,
+                        startDestination = ROUTE_OVERVIEW,
                         modifier = Modifier
                             .fillMaxSize()
-                            .widthIn(max = 760.dp)
+                            .widthIn(max = 780.dp)
                     ) {
-                        composable(ROUTE_DASHBOARD) {
+                        composable(ROUTE_OVERVIEW) {
                             DashboardScreen(
                                 snapshot = snapshot,
-                                onRunDiagnostics = { viewModel.runDiagnostics() },
-                                onOpenConnection = { navigateTo(ROUTE_CONNECTION) },
-                                onOpenDevice = { navigateTo(ROUTE_DEVICE) },
-                                onCopySummary = {
-                                    copyToClipboard("Router Summary", viewModel.buildSummaryText())
+                                onRefresh = viewModel::runDiagnostics,
+                                onOpenLogin = viewModel::openLoginDialog,
+                                onOpenDiagnostics = { navigateTo(ROUTE_DIAGNOSTICS) }
+                            )
+                        }
+                        composable(ROUTE_NETWORK) {
+                            NetworkScreen(snapshot = snapshot)
+                        }
+                        composable(ROUTE_DEVICE) {
+                            DeviceScreen(
+                                snapshot = snapshot,
+                                onCopyField = { label, value -> copyToClipboard(label, value) },
+                                onCopyAllDeviceInfo = {
+                                    copyToClipboard("Device Info", viewModel.buildDeviceInfoText())
                                 }
                             )
                         }
-                        composable(ROUTE_CONNECTION) {
-                            ConnectionScreen(
+                        composable(ROUTE_DIAGNOSTICS) {
+                            DiagnosticsScreen(
                                 snapshot = snapshot,
                                 hostInput = hostInput,
                                 hostError = hostError,
                                 selectedProtocol = selectedProtocol,
+                                usernameInput = usernameInput,
+                                passwordInput = passwordInput,
+                                rememberCredentials = rememberCredentials,
+                                isLoggingIn = isLoggingIn,
                                 onHostInputChanged = viewModel::onHostInputChanged,
                                 onApplyPreset = viewModel::applyHostPreset,
                                 onProtocolSelected = viewModel::onProtocolSelected,
                                 onRefreshGateway = viewModel::refreshGateway,
-                                onCheckConnection = viewModel::runDiagnostics,
+                                onRunDiagnostics = viewModel::runDiagnostics,
+                                onUsernameChanged = viewModel::onUsernameChanged,
+                                onPasswordChanged = viewModel::onPasswordChanged,
+                                onRememberChanged = viewModel::onRememberCredentialsChanged,
+                                onLoginClick = viewModel::login,
+                                onLogoutClick = viewModel::logout,
+                                onClearSavedClick = viewModel::clearSavedCredentials,
+                                onCopyReport = {
+                                    copyToClipboard("Diagnostic Report", viewModel.buildSummaryText())
+                                },
                                 onCopyHeaders = {
                                     copyToClipboard("HTTP Headers", viewModel.buildHeadersText())
                                 }
                             )
-                        }
-                        composable(ROUTE_DEVICE) {
-                            DeviceScreen(snapshot = snapshot)
                         }
                     }
                 }

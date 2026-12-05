@@ -19,5 +19,7 @@ val TextTertiary = Color(0xFF637A96)
 
 val StatusSuccess = Color(0xFF58D6A5)
 val StatusSuccessContainer = Color(0xFF11352D)
+val StatusWarning = Color(0xFFF5B749)
+val StatusWarningContainer = Color(0xFF362811)
 val StatusError = Color(0xFFFF657A)
 val StatusErrorContainer = Color(0xFF3B1824)

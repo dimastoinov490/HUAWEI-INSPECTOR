@@ -48,6 +48,48 @@ object NetworkUtils {
         return formatter.format(Date(millis))
     }
 
+    fun formatBytes(bytes: Long?): String {
+        if (bytes == null) return "Недоступно"
+        if (bytes < 0) return "0 Б"
+        val kb = 1024.0
+        val mb = kb * 1024.0
+        val gb = mb * 1024.0
+        val tb = gb * 1024.0
+        return when {
+            bytes < 1024 -> "$bytes Б"
+            bytes < mb -> String.format(Locale.US, "%.1f КБ", bytes / kb)
+            bytes < gb -> String.format(Locale.US, "%.2f МБ", bytes / mb)
+            bytes < tb -> String.format(Locale.US, "%.2f ГБ", bytes / gb)
+            else -> String.format(Locale.US, "%.2f ТБ", bytes / tb)
+        }
+    }
+
+    fun formatSpeedBytesPerSec(bytesPerSec: Long?): String {
+        if (bytesPerSec == null) return "Недоступно"
+        if (bytesPerSec <= 0) return "0 Б/с"
+        val kb = 1024.0
+        val mb = kb * 1024.0
+        return when {
+            bytesPerSec < 1024 -> "$bytesPerSec Б/с"
+            bytesPerSec < mb -> String.format(Locale.US, "%.1f КБ/с", bytesPerSec / kb)
+            else -> String.format(Locale.US, "%.2f МБ/с", bytesPerSec / mb)
+        }
+    }
+
+    fun formatDurationSeconds(seconds: Long?): String {
+        if (seconds == null) return "Недоступно"
+        val s = seconds.coerceAtLeast(0L)
+        val days = s / 86400
+        val hours = (s % 86400) / 3600
+        val mins = (s % 3600) / 60
+        val secs = s % 60
+        return if (days > 0) {
+            String.format(Locale.US, "%dд %02d:%02d:%02d", days, hours, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
+        }
+    }
+
     fun detectWifiGatewayIp(context: Context): String? {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

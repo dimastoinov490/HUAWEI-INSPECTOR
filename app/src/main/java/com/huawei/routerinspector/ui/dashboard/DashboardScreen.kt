@@ -1,15 +1,6 @@
 package com.huawei.routerinspector.ui.dashboard
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,58 +9,50 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Http
-import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Web
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.R
+import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
+import com.huawei.routerinspector.ui.components.AuthStatusBadge
+import com.huawei.routerinspector.ui.components.CompactMetricPairRow
 import com.huawei.routerinspector.ui.components.ConnectionStatusBadge
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
 import com.huawei.routerinspector.ui.components.SectionHeader
-import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CyanAccent
-import com.huawei.routerinspector.ui.theme.MonoTextStyle
 import com.huawei.routerinspector.ui.theme.PrimaryBackground
 import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.utils.NetworkUtils
@@ -77,381 +60,333 @@ import com.huawei.routerinspector.utils.NetworkUtils
 @Composable
 fun DashboardScreen(
     snapshot: DiagnosticSnapshot,
-    onRunDiagnostics: () -> Unit,
-    onOpenConnection: () -> Unit,
-    onOpenDevice: () -> Unit,
-    onCopySummary: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenLogin: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isProbing = snapshot.connectionState == ConnectionState.PROBING
-    val infiniteTransition = rememberInfiniteTransition(label = "probePulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
+    val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
+    val modelDisplay = snapshot.deviceInfo.model.value ?: "Модель не определена"
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header banner
+        // Top Header: App name, model, connection & auth state, refresh button
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.app_version_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CyanAccent
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.linearGradient(listOf(CyanAccent.copy(alpha = 0.2f), BlueAccent.copy(alpha = 0.2f)))
-                        )
-                        .border(1.dp, CyanAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Router,
-                        contentDescription = "Иконка роутера",
-                        tint = CyanAccent,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-        }
-
-        // Main Hero Diagnostic Card
-        item {
-            InspectorCard(accentGlow = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ConnectionStatusBadge(
-                        state = snapshot.connectionState,
-                        modifier = if (isProbing) Modifier.alpha(pulseAlpha) else Modifier
-                    )
-                    Text(
-                        text = snapshot.targetHost,
-                        style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                        color = CyanAccent
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "$modelDisplay • ${snapshot.targetHost}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CyanAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = onRefresh,
+                        enabled = !isProbing,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("overview_refresh_button")
+                    ) {
+                        if (isProbing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = CyanAccent
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Обновить данные роутера",
+                                tint = CyanAccent
+                            )
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = BorderSubtle)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                KeyValueRow(
-                    label = "Модель роутера",
-                    value = snapshot.deviceInfo.model.value ?: snapshot.deviceInfo.model.confidence.labelRu,
-                    monospaceValue = snapshot.deviceInfo.model.value != null,
-                    valueColor = if (snapshot.deviceInfo.model.value != null) TextPrimary else TextSecondary
-                )
-                KeyValueRow(
-                    label = "Версия прошивки",
-                    value = snapshot.deviceInfo.firmwareVersion.value
-                        ?: snapshot.deviceInfo.firmwareVersion.confidence.labelRu,
-                    monospaceValue = snapshot.deviceInfo.firmwareVersion.value != null,
-                    valueColor = if (snapshot.deviceInfo.firmwareVersion.value != null) TextPrimary else TextSecondary
-                )
-                KeyValueRow(
-                    label = "Версия WebUI",
-                    value = snapshot.deviceInfo.webUiVersion.value
-                        ?: snapshot.deviceInfo.webUiVersion.confidence.labelRu,
-                    monospaceValue = snapshot.deviceInfo.webUiVersion.value != null,
-                    valueColor = if (snapshot.deviceInfo.webUiVersion.value != null) TextPrimary else TextSecondary
-                )
-                KeyValueRow(
-                    label = "Шлюз Wi-Fi",
-                    value = snapshot.detectedGatewayIp ?: "Не обнаружен",
-                    monospaceValue = snapshot.detectedGatewayIp != null,
-                    valueColor = if (snapshot.detectedGatewayIp != null) CyanAccent else TextSecondary
-                )
-                KeyValueRow(
-                    label = "Последняя проверка",
-                    value = NetworkUtils.formatTimestamp(snapshot.timestampMillis),
-                    monospaceValue = snapshot.timestampMillis != null
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(SecondarySurface)
-                        .padding(12.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = snapshot.deviceInfo.overallDetectionStatus,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextPrimary
-                    )
+                    ConnectionStatusBadge(state = snapshot.connectionState)
+                    AuthStatusBadge(state = snapshot.sessionInfo.state)
                 }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Button(
-                    onClick = onRunDiagnostics,
-                    enabled = !isProbing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("run_diagnostics_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CyanAccent,
-                        contentColor = PrimaryBackground,
-                        disabledContainerColor = SecondarySurface,
-                        disabledContentColor = TextSecondary
-                    )
-                ) {
-                    if (isProbing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = CyanAccent
+        // Prominent Login Prompt when unauthenticated or expired
+        if (!isAuthenticated) {
+            item {
+                InspectorCard(highlighted = true) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = CyanAccent,
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = stringResource(R.string.btn_running_diagnostics),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.btn_run_diagnostics),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
-            }
-        }
-
-        // Summary grid
-        item {
-            SectionHeader(
-                title = "Краткая сводка",
-                subtitle = snapshot.summaryMessage,
-                icon = Icons.Filled.Speed
-            )
-        }
-
-        item {
-            val httpProbe = snapshot.httpProbe
-            val httpsProbe = snapshot.httpsProbe
-            val primaryProbe = httpProbe?.takeIf { it.reachable } ?: httpsProbe?.takeIf { it.reachable }
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SummaryMetricTile(
-                        title = "HTTP (порт 80)",
-                        value = when {
-                            httpProbe == null -> "Не проверялся"
-                            httpProbe.reachable -> "Код ${httpProbe.statusCode ?: "—"} • ${httpProbe.latencyMs ?: 0} мс"
-                            else -> "Недоступен"
-                        },
-                        statusColor = when {
-                            httpProbe == null -> TextSecondary
-                            httpProbe.reachable -> StatusSuccess
-                            else -> StatusError
-                        },
-                        icon = Icons.Filled.Http,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SummaryMetricTile(
-                        title = "HTTPS (порт 443)",
-                        value = when {
-                            httpsProbe == null -> "Не проверялся"
-                            httpsProbe.reachable -> "Код ${httpsProbe.statusCode ?: "—"} • ${httpsProbe.latencyMs ?: 0} мс"
-                            else -> httpsProbe.errorType ?: "Недоступен"
-                        },
-                        statusColor = when {
-                            httpsProbe == null -> TextSecondary
-                            httpsProbe.reachable -> StatusSuccess
-                            else -> StatusError
-                        },
-                        icon = Icons.Filled.Lock,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val webUiOk = primaryProbe?.webUiAccessible == true ||
-                        snapshot.webUiEndpoints.any { it.accessible && it.path.contains("home") }
-                    SummaryMetricTile(
-                        title = "WebUI страница",
-                        value = when {
-                            snapshot.timestampMillis == null -> "Нет данных"
-                            webUiOk -> "Доступна"
-                            primaryProbe?.reachable == true -> "Ограниченный ответ"
-                            else -> "Недоступна"
-                        },
-                        statusColor = when {
-                            snapshot.timestampMillis == null -> TextSecondary
-                            webUiOk -> StatusSuccess
-                            primaryProbe?.reachable == true -> BlueAccent
-                            else -> StatusError
-                        },
-                        icon = Icons.Filled.Web,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SummaryMetricTile(
-                        title = "Финальный URL",
-                        value = primaryProbe?.finalUrl ?: "—",
-                        statusColor = if (primaryProbe?.finalUrl != null) CyanAccent else TextSecondary,
-                        icon = Icons.Filled.Lan,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        }
-
-        // Quick actions & Read-only notice
-        item {
-            AnimatedVisibility(visible = snapshot.timestampMillis != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenConnection,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("open_connection_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Заголовки HTTP")
-                    }
-                    OutlinedButton(
-                        onClick = onOpenDevice,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("open_device_button"),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Анализ WebUI")
-                    }
-                }
-            }
-        }
-
-        if (snapshot.timestampMillis != null) {
-            item {
-                OutlinedButton(
-                    onClick = onCopySummary,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("copy_summary_button"),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.btn_copy_report))
-                }
-            }
-        }
-
-        item {
-            InspectorCard(containerColor = SecondarySurface) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        imageVector = Icons.Filled.Security,
-                        contentDescription = null,
-                        tint = BlueAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Режим безопасности: READ-ONLY (Этап 0.1.0)",
+                            text = if (snapshot.sessionInfo.state == AuthSessionState.EXPIRED) {
+                                "Сессия роутера истекла"
+                            } else {
+                                "Требуется вход администратора"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Выполняются только безопасные HTTP/HTTPS GET-запросы к WebUI роутера без записи в память, изменения настроек или обхода авторизации.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Войдите с паролем WebUI, чтобы получить реальные данные о мобильной сети, RSRP/SINR, Wi-Fi, клиентах и трафике.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenLogin,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("overview_login_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CyanAccent,
+                                contentColor = PrimaryBackground
+                            )
+                        ) {
+                            Text("Войти в роутер", style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenDiagnostics,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("overview_open_diagnostics_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Адрес IP")
+                        }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SummaryMetricTile(
-    title: String,
-    value: String,
-    statusColor: Color,
-    icon: ImageVector,
-    modifier: Modifier = Modifier
-) {
-    InspectorCard(modifier = modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = statusColor,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        // Main Router Card
+        item {
+            InspectorCard {
+                SectionHeader(
+                    title = "Роутер",
+                    subtitle = "Основные идентификаторы и состояние доступа",
+                    icon = Icons.Filled.Router
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = BorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                KeyValueRow(
+                    label = "Модель",
+                    value = snapshot.deviceInfo.model.value ?: "Не определена",
+                    monospaceValue = snapshot.deviceInfo.model.value != null
+                )
+                KeyValueRow(
+                    label = "Версия прошивки",
+                    value = snapshot.deviceInfo.firmwareVersion.value ?: "Недоступно",
+                    monospaceValue = snapshot.deviceInfo.firmwareVersion.value != null
+                )
+                KeyValueRow(
+                    label = "Версия WebUI",
+                    value = snapshot.deviceInfo.webUiVersion.value ?: "Недоступно",
+                    monospaceValue = snapshot.deviceInfo.webUiVersion.value != null
+                )
+                KeyValueRow(
+                    label = "IP роутера",
+                    value = snapshot.targetHost,
+                    monospaceValue = true,
+                    valueColor = CyanAccent
+                )
+                val internetText = when (snapshot.mobileNetwork.internetConnected) {
+                    true -> "Подключён"
+                    false -> "Отключён"
+                    null -> if (isAuthenticated) "Недоступно" else "Требуется вход"
+                }
+                val internetColor = when (snapshot.mobileNetwork.internetConnected) {
+                    true -> StatusSuccess
+                    false -> StatusError
+                    null -> TextSecondary
+                }
+                KeyValueRow(
+                    label = "Интернет",
+                    value = internetText,
+                    valueColor = internetColor
+                )
+            }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = value,
-            style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
-            color = statusColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+
+        // Mobile Network & Signal Card
+        item {
+            val mobile = snapshot.mobileNetwork
+            val sig = snapshot.radioSignal
+            InspectorCard {
+                SectionHeader(
+                    title = "Мобильная сеть",
+                    subtitle = mobile.operatorName ?: if (isAuthenticated) "Данные оператора" else "Требуется вход",
+                    icon = Icons.Filled.CellTower
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = BorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (!mobile.available && !sig.available) {
+                    Text(
+                        text = mobile.unavailableReason ?: "Данные мобильной сети недоступны",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                } else {
+                    KeyValueRow(
+                        label = "Оператор",
+                        value = mobile.operatorName ?: "Недоступно"
+                    )
+                    KeyValueRow(
+                        label = "Тип сети",
+                        value = mobile.networkType ?: "Недоступно",
+                        valueColor = if (mobile.networkType != null) CyanAccent else TextSecondary
+                    )
+                    KeyValueRow(
+                        label = "Состояние SIM",
+                        value = mobile.simStatus ?: "Недоступно",
+                        valueColor = if (mobile.simStatus == "Готова") StatusSuccess else TextPrimary
+                    )
+                    KeyValueRow(
+                        label = "Уровень сигнала",
+                        value = sig.signalLevelText
+                            ?: mobile.signalBars?.let { "$it / ${mobile.maxSignalBars ?: 5}" }
+                            ?: "Недоступно"
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CompactMetricPairRow(
+                        leftLabel = "RSRP",
+                        leftValue = sig.rsrpRaw ?: sig.rsrpDbm?.let { "$it дБм" } ?: "—",
+                        rightLabel = "RSRQ",
+                        rightValue = sig.rsrqRaw ?: sig.rsrqDb?.let { "$it дБ" } ?: "—",
+                        leftColor = CyanAccent,
+                        rightColor = CyanAccent
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CompactMetricPairRow(
+                        leftLabel = "SINR",
+                        leftValue = sig.sinrRaw ?: sig.sinrDb?.let { "$it дБ" } ?: "—",
+                        rightLabel = "Диапазон LTE",
+                        rightValue = sig.lteBand ?: "—"
+                    )
+                }
+            }
+        }
+
+        // Wi-Fi Card
+        item {
+            val wifi = snapshot.wifiInfo
+            InspectorCard {
+                SectionHeader(
+                    title = "Wi-Fi",
+                    subtitle = wifi.ssid ?: if (isAuthenticated) "Беспроводная сеть" else "Требуется вход",
+                    icon = Icons.Filled.Wifi
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = BorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (!wifi.available) {
+                    Text(
+                        text = wifi.unavailableReason ?: "Данные Wi-Fi недоступны",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                } else {
+                    KeyValueRow(
+                        label = "SSID",
+                        value = wifi.ssid ?: "Недоступно",
+                        monospaceValue = wifi.ssid != null
+                    )
+                    KeyValueRow(
+                        label = "Канал",
+                        value = wifi.channel ?: "Недоступно",
+                        monospaceValue = true
+                    )
+                    KeyValueRow(
+                        label = "Частота",
+                        value = wifi.frequencyBand ?: "Недоступно"
+                    )
+                    KeyValueRow(
+                        label = "Подключённые устройства",
+                        value = wifi.connectedClientsCount?.toString() ?: "Недоступно",
+                        monospaceValue = wifi.connectedClientsCount != null,
+                        valueColor = if (wifi.connectedClientsCount != null) CyanAccent else TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Traffic Card
+        item {
+            val traffic = snapshot.trafficStats
+            InspectorCard(containerColor = SecondarySurface) {
+                SectionHeader(
+                    title = "Трафик",
+                    subtitle = if (traffic.available) {
+                        "Сессия: ${NetworkUtils.formatDurationSeconds(traffic.currentConnectSeconds)}"
+                    } else {
+                        "Скорость и объём переданных данных"
+                    },
+                    icon = Icons.Filled.DataUsage
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (!traffic.available) {
+                    Text(
+                        text = traffic.unavailableReason ?: "Статистика трафика недоступна",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                } else {
+                    CompactMetricPairRow(
+                        leftLabel = "Скорость загрузки",
+                        leftValue = NetworkUtils.formatSpeedBytesPerSec(traffic.currentDownloadRateBytesPerSec),
+                        rightLabel = "Скорость отдачи",
+                        rightValue = NetworkUtils.formatSpeedBytesPerSec(traffic.currentUploadRateBytesPerSec),
+                        leftColor = StatusSuccess,
+                        rightColor = CyanAccent
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    CompactMetricPairRow(
+                        leftLabel = "Принято всего",
+                        leftValue = NetworkUtils.formatBytes(traffic.totalDownloadBytes ?: traffic.currentDownloadBytes),
+                        rightLabel = "Отправлено всего",
+                        rightValue = NetworkUtils.formatBytes(traffic.totalUploadBytes ?: traffic.currentUploadBytes)
+                    )
+                }
+            }
+        }
     }
 }
