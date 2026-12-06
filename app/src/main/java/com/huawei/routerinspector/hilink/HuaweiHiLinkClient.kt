@@ -7,9 +7,6 @@ import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.WebUiAuthProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -82,46 +79,9 @@ sealed class HiLinkAuthOutcome {
     ) : HiLinkAuthOutcome()
 }
 
-/**
- * Single cookie jar for the whole authorization flow. Cookies are owned by [HuaweiSessionManager]
- * (they must stay in sync with its CSRF token state), so the jar only bridges OkHttp and it.
- */
-class HuaweiSessionCookieJar(
-    private val sessionManager: HuaweiSessionManager
-) : CookieJar {
-
-    override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val header = sessionManager.buildCookieHeader().orEmpty()
-        if (header.isBlank()) return emptyList()
-        return header.split(';').mapNotNull { pair ->
-            val trimmed = pair.trim()
-            val eqIdx = trimmed.indexOf('=')
-            if (eqIdx <= 0) return@mapNotNull null
-            val name = trimmed.substring(0, eqIdx).trim()
-            val value = trimmed.substring(eqIdx + 1).trim()
-            if (name.isEmpty() || value.isEmpty()) return@mapNotNull null
-            try {
-                Cookie.Builder()
-                    .name(name)
-                    .value(value)
-                    .hostOnlyDomain(url.host)
-                    .path("/")
-                    .build()
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        }
-    }
-
-    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-        if (cookies.isEmpty()) return
-        sessionManager.updateFromSetCookieHeaders(cookies.map { "${it.name}=${it.value}" })
-    }
-}
-
 class HuaweiHiLinkClient(
     private val sessionManager: HuaweiSessionManager,
-    private val httpClient: OkHttpClient = defaultOkHttpClient(sessionManager)
+    private val httpClient: OkHttpClient = defaultOkHttpClient()
 ) {
 
     private val detector by lazy { HuaweiRouterDetector(this) }
@@ -1178,8 +1138,7 @@ class HuaweiHiLinkClient(
         // Confirmed in DEX (lib.d.a)
         private const val USER_AGENT = "MobileControl"
 
-        fun defaultOkHttpClient(sessionManager: HuaweiSessionManager): OkHttpClient = OkHttpClient.Builder()
-            .cookieJar(HuaweiSessionCookieJar(sessionManager))
+        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
