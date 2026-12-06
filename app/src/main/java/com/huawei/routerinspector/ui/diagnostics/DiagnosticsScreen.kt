@@ -72,7 +72,9 @@ import com.huawei.routerinspector.models.ProtocolScheme
 import com.huawei.routerinspector.ui.components.ApiStatusBadge
 import com.huawei.routerinspector.ui.components.CheckIndicatorState
 import com.huawei.routerinspector.ui.components.DiagnosticCheckRow
+import com.huawei.routerinspector.ui.components.DiagnosticStepRow
 import com.huawei.routerinspector.ui.components.InspectorCard
+import com.huawei.routerinspector.ui.components.KeyValueRow
 import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.RouterLoginFormContent
 import com.huawei.routerinspector.ui.components.SectionHeader
@@ -629,6 +631,43 @@ fun DiagnosticsScreen(
             }
         }
 
+        // 7b. 13-Step Sequential Diagnostics
+        if (snapshot.diagnosticSteps.isNotEmpty()) {
+            item {
+                InspectorCard {
+                    SectionHeader(
+                        title = "Пошаговая диагностика (13 шагов)",
+                        subtitle = "Последовательность Wi-Fi -> WebUI -> SessionID -> CSRF -> Авторизация -> API",
+                        icon = Icons.AutoMirrored.Filled.FactCheck
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    KeyValueRow(
+                        label = "Wi-Fi и шлюз",
+                        value = buildString {
+                            append(
+                                when (snapshot.wifiConnected) {
+                                    true -> "Wi-Fi активен"
+                                    false -> "Wi-Fi отключён"
+                                    null -> "Статус не проверялся"
+                                }
+                            )
+                            snapshot.detectedGatewayIp?.let { append(" • шлюз $it") }
+                        },
+                        monospaceValue = snapshot.detectedGatewayIp != null
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier.testTag("diagnostic_steps_list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        snapshot.diagnosticSteps.forEach { step ->
+                            DiagnosticStepRow(step = step)
+                        }
+                    }
+                }
+            }
+        }
+
         // 8. Expandable Technical Details with Provenance Badges
         if (snapshot.discoveredApis.isNotEmpty() || snapshot.httpProbe != null || snapshot.httpsProbe != null) {
             item {
@@ -670,12 +709,27 @@ fun DiagnosticsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val profile = snapshot.sessionInfo.authProfile
-                            if (profile.notes.isNotEmpty()) {
+                            if (profile.notes.isNotEmpty() || profile.sesTokInfoStatusCode != null || profile.lowercaseSesTokInfoResult != null) {
                                 Text(
                                     text = "Профиль авторизации WebUI:",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = CyanAccent
                                 )
+                                profile.sesTokInfoStatusCode?.let { code ->
+                                    Text(
+                                        text = "• /api/webserver/SesTokInfo: HTTP $code" +
+                                            (profile.sesTokInfoRedirectLocation?.let { " -> $it" } ?: ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                profile.lowercaseSesTokInfoResult?.let { lower ->
+                                    Text(
+                                        text = "• Проверка регистра /api/webserver/sestokinfo: $lower",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
                                 profile.notes.forEach { note ->
                                     Text(
                                         text = "• $note",
@@ -722,6 +776,9 @@ fun DiagnosticsScreen(
                                                 api.httpCode?.let { append(" • HTTP $it") }
                                                 api.apiErrorCode?.let { append(" • ERR $it") }
                                                 api.latencyMs?.let { append(" • ${it} мс") }
+                                                api.redirectLocation?.let { append(" • Location: $it") }
+                                                api.cookiesPreserved?.let { append(" • Cookies: ${if (it) "сохранены" else "потеряны"}") }
+                                                api.csrfPreserved?.let { append(" • CSRF: ${if (it) "есть" else "нет"}") }
                                                 append(" — ${api.note}")
                                             },
                                             style = MaterialTheme.typography.bodySmall,

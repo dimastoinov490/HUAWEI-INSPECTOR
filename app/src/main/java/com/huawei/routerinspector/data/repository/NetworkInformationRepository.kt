@@ -280,6 +280,12 @@ class NetworkInformationRepository {
             merged["ulbandwidth"]?.takeIf { it.isNotBlank() }?.let { "UL $it" }
         ).takeIf { it.isNotEmpty() }?.joinToString(" / ")
 
+        val plmnMap = HuaweiPayloadParser.parseFlatFields(responses["/api/net/current-plmn"]?.takeIf { it.isSuccessfulPayload }?.body)
+        val tacValue = merged.entries.firstOrNull { it.key.equals("tac", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+            ?: plmnMap.entries.firstOrNull { it.key.equals("tac", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+        val lacValue = merged.entries.firstOrNull { it.key.equals("lac", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+            ?: plmnMap.entries.firstOrNull { it.key.equals("lac", ignoreCase = true) }?.value?.takeIf { it.isNotBlank() }
+
         return RadioSignalInfo(
             available = true,
             rssiDbm = rssiDbm,
@@ -295,6 +301,8 @@ class NetworkInformationRepository {
             channelNumber = merged["ch"]?.takeIf { it.isNotBlank() } ?: merged["arfcn"]?.takeIf { it.isNotBlank() },
             cellId = merged["cell_id"]?.takeIf { it.isNotBlank() },
             pci = merged["pci"]?.takeIf { it.isNotBlank() },
+            tac = tacValue,
+            lac = lacValue,
             earfcn = earfcn,
             frequencyInfo = freqInfo,
             bandwidth = bandwidth,

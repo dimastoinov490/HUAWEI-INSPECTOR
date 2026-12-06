@@ -20,6 +20,11 @@ data class HiLinkHttpResponse(
     val statusCode: Int? = null,
     val body: String? = null,
     val headers: List<HttpHeaderEntry> = emptyList(),
+    val finalUrl: String? = null,
+    val redirectLocation: String? = null,
+    val redirectDiagnosis: String? = null,
+    val cookiesPreserved: Boolean? = null,
+    val csrfPreserved: Boolean? = null,
     val latencyMs: Long = 0L,
     val errorType: String? = null,
     val errorMessage: String? = null,
@@ -31,6 +36,7 @@ data class HiLinkHttpResponse(
 
 data class LoginStateInfo(
     val reachable: Boolean,
+    val statusCode: Int? = null,
     val stateCode: Int? = null,
     val username: String? = null,
     val passwordType: Int? = null,
@@ -38,6 +44,8 @@ data class LoginStateInfo(
     val firstLogin: Int? = null,
     val rsaPaddingType: Int? = null,
     val wifiPwdSameWithWebPwd: Int? = null,
+    val redirectLocation: String? = null,
+    val redirectDiagnosis: String? = null,
     val apiError: HuaweiApiError? = null,
     val rawBody: String? = null,
     val networkError: String? = null
@@ -61,7 +69,13 @@ sealed class HiLinkAuthOutcome {
         val waitTimeSeconds: Int? = null,
         val isUnsupportedProtocol: Boolean = false,
         val isMissingApi: Boolean = false,
-        val isNetworkError: Boolean = false
+        val isNetworkError: Boolean = false,
+        val isCsrfError: Boolean = false,
+        val isSessionIdError: Boolean = false,
+        val isHttp307: Boolean = false,
+        val redirectLocation: String? = null,
+        val isChallengeResponseError: Boolean = false,
+        val isXmlParseError: Boolean = false
     ) : HiLinkAuthOutcome()
 }
 
@@ -74,17 +88,29 @@ class HuaweiHiLinkClient(
 
     suspend fun inspectWebUiAuthProfile(baseUrl: String): WebUiAuthProfile = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
-        val detection = detector.detect(cleanBase)
-        val notes = detection.provenanceNotes.toMutableList()
+        val notes = mutableListOf<String>()
         val inspectedScripts = mutableListOf<String>()
 
-        // Passive read-only HTML/JS metadata inspection for diagnostic transparency
-        val htmlRes = executeGet("$cleanBase/html/home.html", includeSession = true)
-            .takeIf { it.reachable && it.statusCode in 200..299 && !it.body.isNullOrBlank() }
-            ?: executeGet("$cleanBase/", includeSession = true)
-                .takeIf { it.reachable && it.statusCode in 200..299 && !it.body.isNullOrBlank() }
+        // 1. Passive read-only HTML/JS entry inspection (/html/home.html, /html/index.html, /)
+        // Visiting /html/index.html or /html/home.html also seeds initial SessionID cookie if issued.
+        var htmlRes = executeGet("$cleanBase/html/home.html", includeSession = true)
+        if (htmlRes.statusCode in 300..399 && !htmlRes.redirectLocation.isNullOrBlank()) {
+            notes.add("GET /html/home.html -> HTTP ${htmlRes.statusCode} Location: ${htmlRes.redirectLocation}")
+            val resolvedRedirect = resolveRedirectOnSameHost(cleanBase, htmlRes.url, htmlRes.redirectLocation)
+            if (resolvedRedirect != null) {
+                htmlRes = executeGet(resolvedRedirect, includeSession = true)
+            }
+        }
+        if (!(htmlRes.reachable && htmlRes.statusCode in 200..299 && !htmlRes.body.isNullOrBlank())) {
+            val indexRes = executeGet("$cleanBase/html/index.html", includeSession = true)
+            htmlRes = if (indexRes.reachable && indexRes.statusCode in 200..299 && !indexRes.body.isNullOrBlank()) {
+                indexRes
+            } else {
+                executeGet("$cleanBase/", includeSession = true)
+            }
+        }
 
-        val htmlBody = htmlRes?.body.orEmpty()
+        val htmlBody = htmlRes.body.orEmpty()
         val metaCsrf = extractMetaCsrfToken(htmlBody)
         if (!metaCsrf.isNullOrBlank()) {
             sessionManager.pushCsrfToken(metaCsrf)
@@ -94,26 +120,70 @@ class HuaweiHiLinkClient(
         val candidateScripts = (extractScriptSrcs(htmlBody).filter {
             it.contains("login", ignoreCase = true) ||
                 it.contains("main", ignoreCase = true) ||
+                it.contains("public", ignoreCase = true) ||
+                it.contains("redirect", ignoreCase = true) ||
+                it.contains("index", ignoreCase = true) ||
+                it.contains("guide", ignoreCase = true) ||
+                it.contains("emui", ignoreCase = true) ||
                 it.contains("scram", ignoreCase = true)
-        } + listOf("/js/login.js", "/js/main.js")).distinct().take(3)
+        } + listOf(
+            "/js/login.js",
+            "/js/main.js",
+            "/js/public.js",
+            "/js/redirect.js",
+            "/js/index.js",
+            "/js/guide.js",
+            "/js/emui-jquery.js"
+        )).distinct().take(6)
 
         candidateScripts.forEach { scriptPath ->
-            val jsRes = executeGet(resolvePathUrl(cleanBase, scriptPath), includeSession = false, maxBytes = 131_072)
+            val jsRes = executeGet(resolvePathUrl(cleanBase, scriptPath), includeSession = false, maxBytes = 131_072, updateSession = false)
             if (jsRes.reachable && jsRes.statusCode in 200..299 && !jsRes.body.isNullOrBlank()) {
                 inspectedScripts.add(scriptPath)
             }
         }
 
-        val sesTokRes = executeGet("$cleanBase/api/webserver/SesTokInfo", includeSession = true)
+        // 2. Fetch /api/webserver/SesTokInfo (canonical PascalCase confirmed in DEX & firmware)
+        var sesTokRes = executeGet("$cleanBase/api/webserver/SesTokInfo", includeSession = true)
+        if (sesTokRes.statusCode in 300..399 && !sesTokRes.redirectLocation.isNullOrBlank()) {
+            notes.add("SesTokInfo вернул HTTP ${sesTokRes.statusCode} -> ${sesTokRes.redirectLocation}")
+            val redirectTarget = resolveRedirectOnSameHost(cleanBase, sesTokRes.url, sesTokRes.redirectLocation)
+            if (redirectTarget != null) {
+                executeGet(redirectTarget, includeSession = true)
+                sesTokRes = executeGet("$cleanBase/api/webserver/SesTokInfo", includeSession = true)
+            }
+        }
         if (sesTokRes.isSuccessfulPayload) {
             applyTokenPayload(sesTokRes.body)
         }
+
+        // 3. Passive read-only case sensitivity check on /api/webserver/sestokinfo (does not mutate session)
+        val lowerSesTok = executeGet("$cleanBase/api/webserver/sestokinfo", includeSession = false, updateSession = false)
+        val lowercaseResult = when {
+            !lowerSesTok.reachable -> "Недоступен (${lowerSesTok.errorType ?: "network"})"
+            lowerSesTok.statusCode == 404 || lowerSesTok.apiError?.isUnsupportedApi == true ->
+                "HTTP ${lowerSesTok.statusCode} (регистр обязателен: используйте SesTokInfo)"
+            lowerSesTok.statusCode in 300..399 ->
+                "HTTP ${lowerSesTok.statusCode} -> ${lowerSesTok.redirectLocation ?: "—"} (регистр SesTokInfo обязателен)"
+            lowerSesTok.isSuccessfulPayload ->
+                "HTTP ${lowerSesTok.statusCode} (роутер допускает оба регистра)"
+            else -> "HTTP ${lowerSesTok.statusCode ?: "—"}"
+        }
+
+        // 4. Run auth family/protocol detection after SessionID/CSRF bootstrap
+        val detection = detector.detect(cleanBase)
+        notes.addAll(0, detection.provenanceNotes)
+        notes.add("Проверка регистра SesTokInfo vs sestokinfo: $lowercaseResult")
 
         val finalProfile = detection.profile.copy(
             inspectedScripts = inspectedScripts,
             notes = notes.distinct(),
             cookieBasedSession = sessionManager.hasActiveSessionMaterial() ||
-                sesTokRes.headers.any { it.name.equals("Set-Cookie", ignoreCase = true) }
+                sesTokRes.headers.any { it.name.equals("Set-Cookie", ignoreCase = true) } ||
+                htmlRes.headers.any { it.name.equals("Set-Cookie", ignoreCase = true) },
+            sesTokInfoStatusCode = sesTokRes.statusCode,
+            sesTokInfoRedirectLocation = sesTokRes.redirectLocation,
+            lowercaseSesTokInfoResult = lowercaseResult
         )
         sessionManager.setAuthProfile(finalProfile, cleanBase)
         finalProfile
@@ -272,7 +342,7 @@ class HuaweiHiLinkClient(
     }
 
     private fun ensureMbbTokenBeforePost(baseUrl: String, profile: WebUiAuthProfile) {
-        if (!sessionManager.tokenManager.hasToken()) {
+        if (!sessionManager.tokenManager.hasToken() || !sessionManager.hasActiveSessionMaterial()) {
             refreshTokensInternal(baseUrl, profile)
         }
     }
@@ -283,7 +353,7 @@ class HuaweiHiLinkClient(
         password: String,
         profile: WebUiAuthProfile
     ): HiLinkAuthOutcome {
-        val csrf1 = sessionManager.popOrPeekCsrfToken()
+        var csrf1 = sessionManager.popOrPeekCsrfToken()
         val firstNonce = HuaweiScramSha256.generateFirstNonce()
         val challengeXml = HuaweiXmlCodec.buildRequestXml(
             linkedMapOf(
@@ -293,11 +363,26 @@ class HuaweiHiLinkClient(
             )
         )
 
-        val challengeResp = executePostXml("$baseUrl/api/user/challenge_login", challengeXml, csrf1)
+        var challengeResp = executePostXml("$baseUrl/api/user/challenge_login", challengeXml, csrf1)
+        if (challengeResp.apiError?.isCsrfError == true) {
+            if (refreshTokensInternal(baseUrl, profile)) {
+                csrf1 = sessionManager.popOrPeekCsrfToken()
+                challengeResp = executePostXml("$baseUrl/api/user/challenge_login", challengeXml, csrf1)
+            }
+        }
         if (!challengeResp.reachable) {
             return HiLinkAuthOutcome.Failure(
                 reason = challengeResp.errorMessage ?: "Ошибка соединения при challenge_login",
                 isNetworkError = true
+            )
+        }
+        if (challengeResp.statusCode in 300..399) {
+            return HiLinkAuthOutcome.Failure(
+                reason = challengeResp.redirectDiagnosis
+                    ?: "HTTP ${challengeResp.statusCode} при challenge_login -> ${challengeResp.redirectLocation ?: "—"}",
+                errorCode = challengeResp.statusCode?.toString(),
+                isHttp307 = true,
+                redirectLocation = challengeResp.redirectLocation
             )
         }
         if (challengeResp.statusCode == 404) {
@@ -314,7 +399,8 @@ class HuaweiHiLinkClient(
             is XmlParseResult.Malformed -> {
                 return HiLinkAuthOutcome.Failure(
                     reason = "Некорректный XML в ответе challenge_login: ${parsed.reason}",
-                    isUnsupportedProtocol = true
+                    isXmlParseError = true,
+                    isChallengeResponseError = true
                 )
             }
         }
@@ -338,7 +424,7 @@ class HuaweiHiLinkClient(
         if (validation is ScramValidationResult.Invalid) {
             return HiLinkAuthOutcome.Failure(
                 reason = validation.reason,
-                isUnsupportedProtocol = true
+                isChallengeResponseError = true
             )
         }
 
@@ -372,6 +458,15 @@ class HuaweiHiLinkClient(
                     isNetworkError = true
                 )
             }
+            if (authResp.statusCode in 300..399) {
+                return HiLinkAuthOutcome.Failure(
+                    reason = authResp.redirectDiagnosis
+                        ?: "HTTP ${authResp.statusCode} при authentication_login -> ${authResp.redirectLocation ?: "—"}",
+                    errorCode = authResp.statusCode?.toString(),
+                    isHttp307 = true,
+                    redirectLocation = authResp.redirectLocation
+                )
+            }
             if (authResp.statusCode !in 200..299) {
                 return HiLinkAuthOutcome.Failure(
                     reason = "Роутер отклонил authentication_login (HTTP ${authResp.statusCode})",
@@ -384,7 +479,8 @@ class HuaweiHiLinkClient(
                 is XmlParseResult.Malformed -> {
                     return HiLinkAuthOutcome.Failure(
                         reason = "Некорректный XML в ответе authentication_login: ${parsed.reason}",
-                        isUnsupportedProtocol = true
+                        isXmlParseError = true,
+                        isChallengeResponseError = true
                     )
                 }
             }
@@ -417,6 +513,9 @@ class HuaweiHiLinkClient(
                         errorCode = code,
                         isWrongCredentials = mapped?.isWrongCredentials == true,
                         isLockedOut = mapped?.isLockedOut == true,
+                        isCsrfError = mapped?.isCsrfError == true,
+                        isSessionIdError = mapped?.isSessionIdError == true,
+                        isChallengeResponseError = mapped == null,
                         remainingAttempts = authFields["count"]?.toIntOrNull(),
                         waitTimeSeconds = authFields["waitTime"]?.toIntOrNull()
                     )
@@ -651,11 +750,19 @@ class HuaweiHiLinkClient(
         isLockedOut = isLockedOut,
         remainingAttempts = remainingAttempts,
         waitTimeSeconds = waitTimeSeconds,
-        isUnsupportedProtocol = isUnsupportedApi
+        isUnsupportedProtocol = isUnsupportedApi,
+        isCsrfError = isCsrfError,
+        isSessionIdError = isSessionIdError
     )
 
     private fun refreshTokensInternal(baseUrl: String, profile: WebUiAuthProfile?): Boolean {
-        val sesTok = executeGet("$baseUrl/api/webserver/SesTokInfo", includeSession = true)
+        var sesTok = executeGet("$baseUrl/api/webserver/SesTokInfo", includeSession = true)
+        if (sesTok.statusCode in 300..399) {
+            val redirectTarget = resolveRedirectOnSameHost(baseUrl, sesTok.url, sesTok.redirectLocation)
+                ?: "$baseUrl/html/index.html"
+            executeGet(redirectTarget, includeSession = true)
+            sesTok = executeGet("$baseUrl/api/webserver/SesTokInfo", includeSession = true)
+        }
         if (sesTok.isSuccessfulPayload) {
             applyTokenPayload(sesTok.body)
             if (sessionManager.peekCsrfToken() != null) return true
@@ -665,9 +772,17 @@ class HuaweiHiLinkClient(
             applyTokenPayload(tok.body)
             if (sessionManager.peekCsrfToken() != null) return true
         }
-        val html = executeGet("$baseUrl/html/home.html", includeSession = true)
-        if (html.reachable && !html.body.isNullOrBlank()) {
-            val meta = extractMetaCsrfToken(html.body)
+        val indexHtml = executeGet("$baseUrl/html/index.html", includeSession = true)
+        if (indexHtml.reachable && !indexHtml.body.isNullOrBlank()) {
+            val meta = extractMetaCsrfToken(indexHtml.body)
+            if (!meta.isNullOrBlank()) {
+                sessionManager.pushCsrfToken(meta)
+                return true
+            }
+        }
+        val homeHtml = executeGet("$baseUrl/html/home.html", includeSession = true)
+        if (homeHtml.reachable && !homeHtml.body.isNullOrBlank()) {
+            val meta = extractMetaCsrfToken(homeHtml.body)
             if (!meta.isNullOrBlank()) {
                 sessionManager.pushCsrfToken(meta)
                 return true
@@ -681,15 +796,33 @@ class HuaweiHiLinkClient(
         if (!resp.reachable) {
             return LoginStateInfo(reachable = false, networkError = resp.errorMessage)
         }
+        if (resp.statusCode in 300..399) {
+            return LoginStateInfo(
+                reachable = true,
+                statusCode = resp.statusCode,
+                redirectLocation = resp.redirectLocation,
+                redirectDiagnosis = resp.redirectDiagnosis
+            )
+        }
         if (resp.statusCode == 404) {
-            return LoginStateInfo(reachable = true, apiError = HuaweiErrorMapper.fromCode("100002", "HTTP 404"))
+            return LoginStateInfo(
+                reachable = true,
+                statusCode = 404,
+                apiError = HuaweiErrorMapper.fromCode("100002", "HTTP 404")
+            )
         }
         if (resp.apiError != null) {
-            return LoginStateInfo(reachable = true, apiError = resp.apiError, rawBody = resp.body)
+            return LoginStateInfo(
+                reachable = true,
+                statusCode = resp.statusCode,
+                apiError = resp.apiError,
+                rawBody = resp.body
+            )
         }
         val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
         return LoginStateInfo(
             reachable = true,
+            statusCode = resp.statusCode,
             stateCode = (fields["State"] ?: fields["state"])?.toIntOrNull(),
             username = fields["Username"] ?: fields["userName"] ?: fields["username"],
             passwordType = fields["password_type"]?.toIntOrNull(),
@@ -704,7 +837,8 @@ class HuaweiHiLinkClient(
     private fun executeGet(
         url: String,
         includeSession: Boolean,
-        maxBytes: Int = 131_072
+        maxBytes: Int = 131_072,
+        updateSession: Boolean = true
     ): HiLinkHttpResponse {
         val builder = Request.Builder()
             .url(url)
@@ -713,11 +847,14 @@ class HuaweiHiLinkClient(
             .header("Connection", "close")
             .header("Accept", "application/xml, text/xml, application/json, text/html, */*")
 
+        if (url.contains("/api/", ignoreCase = true)) {
+            builder.header("X-Requested-With", "XMLHttpRequest")
+        }
         if (includeSession) {
             sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
             sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
         }
-        return executeRequest(builder.build(), maxBytes)
+        return executeRequest(builder.build(), maxBytes, updateSession)
     }
 
     private fun executePostXml(
@@ -733,12 +870,13 @@ class HuaweiHiLinkClient(
             .header("User-Agent", USER_AGENT)
             .header("Connection", "close")
             .header("Accept", "application/xml, text/xml, */*")
+            .header("X-Requested-With", "XMLHttpRequest")
 
         sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
         if (!csrfToken.isNullOrBlank()) {
             builder.header("__RequestVerificationToken", csrfToken)
         }
-        return executeRequest(builder.build(), 131_072)
+        return executeRequest(builder.build(), 131_072, updateSession = true)
     }
 
     private fun executePostJson(
@@ -752,30 +890,56 @@ class HuaweiHiLinkClient(
             .header("User-Agent", USER_AGENT)
             .header("Connection", "close")
             .header("Accept", "application/json, */*")
+            .header("X-Requested-With", "XMLHttpRequest")
 
         sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
         sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
-        return executeRequest(builder.build(), 131_072)
+        return executeRequest(builder.build(), 131_072, updateSession = true)
     }
 
-    private fun executeRequest(request: Request, maxBytes: Int): HiLinkHttpResponse {
+    private fun executeRequest(request: Request, maxBytes: Int, updateSession: Boolean): HiLinkHttpResponse {
         val startNs = System.nanoTime()
+        val hadCookieBefore = !request.header("Cookie").isNullOrBlank()
+        val hadCsrfBefore = !request.header("__RequestVerificationToken").isNullOrBlank()
         return try {
             httpClient.newCall(request).execute().use { response ->
                 val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
                 val setCookies = response.headers("Set-Cookie")
-                if (setCookies.isNotEmpty()) {
-                    sessionManager.updateFromSetCookieHeaders(setCookies)
-                }
                 val tokenHeader = response.header("__RequestVerificationTokenone")
+                    ?: response.header("__RequestVerificationTokenTwo")
                     ?: response.header("__RequestVerificationToken")
-                if (!tokenHeader.isNullOrBlank()) {
-                    sessionManager.pushCsrfToken(tokenHeader)
+
+                if (updateSession) {
+                    if (setCookies.isNotEmpty()) {
+                        sessionManager.updateFromSetCookieHeaders(setCookies)
+                    }
+                    if (!tokenHeader.isNullOrBlank()) {
+                        sessionManager.pushCsrfToken(tokenHeader)
+                    }
                 }
 
                 val headers = response.headers.names().flatMap { name ->
                     response.headers.values(name).map { value -> HttpHeaderEntry(name, value) }
                 }
+                val location = response.header("Location")
+                val resolvedFinal = if (response.code in 300..399 && !location.isNullOrBlank()) {
+                    request.url.resolve(location)?.toString() ?: location
+                } else {
+                    response.request.url.toString()
+                }
+                val redirectDiag = if (response.code in 300..399) {
+                    buildHttpRedirectDiagnosis(
+                        originalUrl = request.url.toString(),
+                        statusCode = response.code,
+                        location = location,
+                        resolvedUrl = resolvedFinal,
+                        hadCookieBefore = hadCookieBefore,
+                        hadCsrfBefore = hadCsrfBefore,
+                        receivedSetCookie = setCookies.isNotEmpty(),
+                        receivedTokenHeader = !tokenHeader.isNullOrBlank()
+                    )
+                } else null
+
                 val body = readLimitedBody(response.body?.byteStream(), maxBytes)
                 val apiErr = HuaweiPayloadParser.extractApiError(body)
 
@@ -785,6 +949,15 @@ class HuaweiHiLinkClient(
                     statusCode = response.code,
                     body = body,
                     headers = headers,
+                    finalUrl = resolvedFinal,
+                    redirectLocation = location,
+                    redirectDiagnosis = redirectDiag,
+                    cookiesPreserved = if (response.code in 300..399) {
+                        hadCookieBefore || setCookies.isNotEmpty()
+                    } else null,
+                    csrfPreserved = if (response.code in 300..399) {
+                        hadCsrfBefore || !tokenHeader.isNullOrBlank()
+                    } else null,
                     latencyMs = latencyMs,
                     apiError = apiErr
                 )
@@ -800,6 +973,57 @@ class HuaweiHiLinkClient(
                 errorMessage = errMsg
             )
         }
+    }
+
+    private fun resolveRedirectOnSameHost(baseUrl: String, requestUrl: String, location: String?): String? {
+        if (location.isNullOrBlank()) return null
+        return try {
+            val req = okhttp3.Request.Builder().url(requestUrl).build().url
+            val resolved = req.resolve(location) ?: return null
+            val base = okhttp3.Request.Builder().url(baseUrl).build().url
+            if (resolved.host.equals(base.host, ignoreCase = true) && resolved.port == base.port) {
+                resolved.toString()
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun buildHttpRedirectDiagnosis(
+        originalUrl: String,
+        statusCode: Int,
+        location: String?,
+        resolvedUrl: String,
+        hadCookieBefore: Boolean,
+        hadCsrfBefore: Boolean,
+        receivedSetCookie: Boolean,
+        receivedTokenHeader: Boolean
+    ): String {
+        val reasons = mutableListOf<String>()
+        val targetLower = (location ?: resolvedUrl).lowercase()
+        when {
+            targetLower.contains("index.html") || targetLower.contains("home.html") ->
+                reasons.add("роутер перенаправляет на стартовую страницу WebUI (отсутствует/истекла SessionID cookie или требуется инициализация через /html/index.html)")
+            targetLower.contains("quicksetup") || targetLower.contains("guide") ->
+                reasons.add("роутер перенаправляет на мастер первоначальной настройки")
+            originalUrl.startsWith("http://") && resolvedUrl.startsWith("https://") ->
+                reasons.add("переключение схемы HTTP -> HTTPS")
+            else ->
+                reasons.add("перенаправление на другой маршрут (проверьте путь и IP роутера)")
+        }
+        val cookieNote = when {
+            receivedSetCookie -> "Set-Cookie получен"
+            hadCookieBefore -> "Cookie отправлялась (без нового Set-Cookie)"
+            else -> "SessionID cookie не передавалась"
+        }
+        val csrfNote = when {
+            receivedTokenHeader -> "CSRF обновлён"
+            hadCsrfBefore -> "CSRF передавался"
+            else -> "CSRF отсутствовал"
+        }
+        return "HTTP $statusCode ($originalUrl -> ${location ?: resolvedUrl}): ${reasons.joinToString("; ")} • $cookieNote • $csrfNote"
     }
 
     private fun applyTokenPayload(body: String?) {

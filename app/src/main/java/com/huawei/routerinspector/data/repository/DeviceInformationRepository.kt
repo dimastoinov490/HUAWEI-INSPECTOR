@@ -154,6 +154,48 @@ class DeviceInformationRepository {
             VerifiedField("IMEI", null, authNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
         }
 
+        val imsiValue = pickFirst(
+            "Imsi" to fullMap,
+            "imsi" to fullMap,
+            "IMSI" to fullMap,
+            "Imsi" to basicMap,
+            "Imsi" to sysDevMap
+        )?.second
+        val imsiField = if (!imsiValue.isNullOrBlank()) {
+            VerifiedField("IMSI", imsiValue, "HiLink Device API", ConfidenceStatus.CONFIRMED, ProvenanceTag.CONFIRMED_ON_ROUTER)
+        } else {
+            VerifiedField("IMSI", null, authNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
+        }
+
+        val iccidValue = pickFirst(
+            "Iccid" to fullMap,
+            "iccid" to fullMap,
+            "ICCID" to fullMap,
+            "Iccid" to basicMap,
+            "Iccid" to sysDevMap
+        )?.second
+        val iccidField = if (!iccidValue.isNullOrBlank()) {
+            VerifiedField("ICCID", iccidValue, "HiLink Device API", ConfidenceStatus.CONFIRMED, ProvenanceTag.CONFIRMED_ON_ROUTER)
+        } else {
+            VerifiedField("ICCID", null, authNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
+        }
+
+        val temperatureValue = pickFirst(
+            "Temperature" to fullMap,
+            "temperature" to fullMap,
+            "DeviceTemperature" to fullMap,
+            "devicetemperature" to fullMap,
+            "Temperature" to basicMap,
+            "Temperature" to sysDevMap,
+            "Temp" to fullMap
+        )?.second
+        val temperatureNote = if (!isAuthenticated) authNote else "Не предоставляется прошивкой"
+        val temperatureField = if (!temperatureValue.isNullOrBlank()) {
+            VerifiedField("Температура", temperatureValue, "HiLink Device API", ConfidenceStatus.CONFIRMED, ProvenanceTag.CONFIRMED_ON_ROUTER)
+        } else {
+            VerifiedField("Температура", null, temperatureNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
+        }
+
         val serialValue = pickFirst(
             "SerialNumber" to fullMap,
             "serialNumber" to fullMap,
@@ -217,7 +259,7 @@ class DeviceInformationRepository {
 
         val extras = linkedMapOf<String, String>()
         listOf(
-            "Imsi", "Iccid", "Msisdn", "MacAddress1", "MacAddress2",
+            "Imsi", "Iccid", "Msisdn", "Temperature", "MacAddress1", "MacAddress2",
             "supportmode", "supportMode", "ProductFamily", "workmode", "upTime", "uptime"
         ).forEach { key ->
             val v = pickFirst(key to fullMap, key to basicMap, key to sysDevMap)?.second
@@ -242,6 +284,9 @@ class DeviceInformationRepository {
             webUiVersion = webUiField,
             manufacturer = manufacturerField,
             imei = imeiField,
+            imsi = imsiField,
+            iccid = iccidField,
+            temperature = temperatureField,
             serialNumber = serialField,
             deviceIdentifiers = identifiersField,
             platformInfo = platformField,

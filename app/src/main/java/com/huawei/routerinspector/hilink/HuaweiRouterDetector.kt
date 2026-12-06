@@ -158,6 +158,25 @@ class HuaweiRouterDetector(
             )
         }
 
+        if (!state.redirectLocation.isNullOrBlank() || state.statusCode in 300..399) {
+            notes.add(
+                state.redirectDiagnosis
+                    ?: "GET /api/user/state-login вернул HTTP ${state.statusCode ?: 307} -> ${state.redirectLocation ?: "—"}"
+            )
+            return RouterAuthDetectionResult(
+                authMode = AuthMode.UNKNOWN,
+                family = AuthFamily.UNKNOWN,
+                loginState = state,
+                profile = WebUiAuthProfile(
+                    family = AuthFamily.UNKNOWN,
+                    protocolKind = AuthProtocolKind.UNKNOWN,
+                    provenance = ProvenanceTag.CONFIRMED_ON_ROUTER,
+                    notes = notes
+                ),
+                provenanceNotes = notes
+            )
+        }
+
         notes.add("Не удалось определить семью авторизации (state-login вернул ${state.apiError?.code ?: "ошибку"})")
         return RouterAuthDetectionResult(
             authMode = AuthMode.UNKNOWN,

@@ -236,10 +236,16 @@ fun DashboardScreen(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(2.dp))
+                val hostLine = when {
+                    snapshot.wifiConnected == false -> "IP: ${snapshot.targetHost} • Wi-Fi отключён"
+                    !snapshot.detectedGatewayIp.isNullOrBlank() && snapshot.detectedGatewayIp != snapshot.targetHost ->
+                        "IP: ${snapshot.targetHost} • шлюз ${snapshot.detectedGatewayIp}"
+                    else -> "IP: ${snapshot.targetHost}"
+                }
                 Text(
-                    text = "IP: ${snapshot.targetHost}",
+                    text = hostLine,
                     style = MonoTextStyle,
-                    color = TextSecondary,
+                    color = if (snapshot.wifiConnected == false) StatusWarning else TextSecondary,
                     textAlign = TextAlign.Center
                 )
             }

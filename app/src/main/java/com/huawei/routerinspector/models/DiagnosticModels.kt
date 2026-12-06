@@ -69,11 +69,48 @@ enum class AuthProtocolKind(val labelRu: String) {
 enum class ApiAvailabilityStatus(val labelRu: String) {
     AVAILABLE("Доступен"),
     AUTH_REQUIRED("Требуется вход"),
+    REDIRECT_307("Редирект 307"),
     NOT_FOUND("Не поддерживается"),
     FORBIDDEN("Доступ запрещён"),
     ERROR("Ошибка ответа"),
     NOT_CHECKED("Не проверено")
 }
+
+enum class DiagnosticStepStatus(val labelRu: String) {
+    PASS("OK"),
+    WARN("Предупреждение"),
+    FAIL("Ошибка"),
+    SKIPPED("Пропущено"),
+    PENDING("Ожидание")
+}
+
+enum class DiagnosticFailureCategory(val labelRu: String) {
+    NONE("Норма"),
+    WIFI_DISCONNECTED("Нет Wi-Fi подключения"),
+    NETWORK_ERROR("Сетевая ошибка"),
+    HTTP_307_REDIRECT("HTTP 307 перенаправление"),
+    SESSION_ID_ERROR("Ошибка SessionID"),
+    CSRF_ERROR("Ошибка CSRF-токена"),
+    STATE_LOGIN_ERROR("Ошибка state-login"),
+    UNSUPPORTED_PROTOCOL("Неподдерживаемый протокол"),
+    CHALLENGE_RESPONSE_ERROR("Ошибка challenge-response"),
+    WRONG_PASSWORD("Неверный пароль (отклонено роутером)"),
+    LOCKED_OUT("Временная блокировка входа"),
+    AUTH_REQUIRED("Требуется авторизация"),
+    ENDPOINT_UNAVAILABLE("Эндпоинт недоступен"),
+    XML_PARSE_ERROR("Ошибка XML/JSON ответа")
+}
+
+data class DiagnosticStepResult(
+    val stepNumber: Int,
+    val title: String,
+    val status: DiagnosticStepStatus,
+    val category: DiagnosticFailureCategory = DiagnosticFailureCategory.NONE,
+    val detail: String,
+    val httpCode: Int? = null,
+    val redirectLocation: String? = null,
+    val provenance: ProvenanceTag? = null
+)
 
 data class VerifiedField(
     val label: String,
@@ -105,7 +142,10 @@ data class ProtocolProbeResult(
     val statusCode: Int? = null,
     val statusMessage: String? = null,
     val finalUrl: String? = null,
+    val redirectLocation: String? = null,
     val redirectChain: List<String> = emptyList(),
+    val cookiesPreservedOnRedirect: Boolean? = null,
+    val redirectDiagnosis: String? = null,
     val contentType: String? = null,
     val contentLength: Long? = null,
     val latencyMs: Long? = null,
@@ -149,6 +189,9 @@ data class WebUiAuthProfile(
     val csrfTokenSource: String? = null,
     val cookieBasedSession: Boolean = false,
     val usernameRequired: Boolean = false,
+    val sesTokInfoStatusCode: Int? = null,
+    val sesTokInfoRedirectLocation: String? = null,
+    val lowercaseSesTokInfoResult: String? = null,
     val inspectedScripts: List<String> = emptyList(),
     val notes: List<String> = emptyList()
 )
@@ -185,6 +228,9 @@ data class DiscoveredApiEndpoint(
     val status: ApiAvailabilityStatus,
     val httpCode: Int? = null,
     val apiErrorCode: String? = null,
+    val redirectLocation: String? = null,
+    val cookiesPreserved: Boolean? = null,
+    val csrfPreserved: Boolean? = null,
     val latencyMs: Long? = null,
     val provenance: ProvenanceTag = ProvenanceTag.HYPOTHESIS,
     val note: String = ""
@@ -197,6 +243,9 @@ data class DeviceIdentityInfo(
     val webUiVersion: VerifiedField = VerifiedField.unknown("Версия WebUI"),
     val manufacturer: VerifiedField = VerifiedField.unknown("Производитель"),
     val imei: VerifiedField = VerifiedField.unknown("IMEI"),
+    val imsi: VerifiedField = VerifiedField.unknown("IMSI"),
+    val iccid: VerifiedField = VerifiedField.unknown("ICCID"),
+    val temperature: VerifiedField = VerifiedField.unknown("Температура"),
     val serialNumber: VerifiedField = VerifiedField.unknown("Серийный номер"),
     val deviceIdentifiers: VerifiedField = VerifiedField.unknown("Идентификаторы устройства"),
     val platformInfo: VerifiedField = VerifiedField.unknown("Аппаратная платформа"),
@@ -287,11 +336,13 @@ data class RadioSignalInfo(
     val channelNumber: String? = null,
     val cellId: String? = null,
     val pci: String? = null,
+    val tac: String? = null,
+    val lac: String? = null,
     val earfcn: String? = null,
     val frequencyInfo: String? = null,
     val bandwidth: String? = null,
     val mode: String? = null,
-    val notConfirmedInDexNote: String = "RSRP/RSRQ/SINR/RSSI/EARFCN/PCI/Cell ID не найдены в DEX HiLink 9.0.1.323; отображаются только если роутер отдаёт /api/device/signal.",
+    val notConfirmedInDexNote: String = "RSRP/RSRQ/SINR/RSSI/EARFCN/PCI/TAC/LAC/Cell ID не найдены в DEX HiLink 9.0.1.323; отображаются только если роутер отдаёт /api/device/signal.",
     val unavailableReason: String? = null
 )
 
@@ -359,7 +410,9 @@ data class DiagnosticSnapshot(
     val protocolMode: ProtocolScheme = ProtocolScheme.AUTO,
     val connectionState: ConnectionState = ConnectionState.IDLE,
     val timestampMillis: Long? = null,
+    val wifiConnected: Boolean? = null,
     val detectedGatewayIp: String? = null,
+    val autoGatewayTrackingEnabled: Boolean = true,
     val activeProtocolUsed: String? = null,
     val httpProbe: ProtocolProbeResult? = null,
     val httpsProbe: ProtocolProbeResult? = null,
@@ -374,6 +427,7 @@ data class DiagnosticSnapshot(
     val wifiInfo: WifiInfo = WifiInfo(),
     val capabilityMatrix: List<CapabilityEntry> = emptyList(),
     val discoveredApis: List<DiscoveredApiEndpoint> = emptyList(),
+    val diagnosticSteps: List<DiagnosticStepResult> = emptyList(),
     val diagnosticErrors: List<DiagnosticErrorEntry> = emptyList(),
     val summaryMessage: String = "Подключитесь к Wi-Fi роутера и запустите диагностику."
 )

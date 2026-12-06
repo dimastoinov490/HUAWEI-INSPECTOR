@@ -3,6 +3,8 @@ package com.huawei.routerinspector.utils
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.net.Inet4Address
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,6 +92,21 @@ object NetworkUtils {
         }
     }
 
+    fun isWifiOrEthernetConnected(context: Context): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun detectWifiGatewayIp(context: Context): String? {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -100,17 +117,89 @@ object NetworkUtils {
                 caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
             if (!isWifiOrEthernet) return null
 
-            val linkProperties = cm.getLinkProperties(network) ?: return null
-            linkProperties.routes
-                .firstOrNull { route ->
-                    route.isDefaultRoute && route.gateway is Inet4Address
-                }
-                ?.gateway
-                ?.hostAddress
+            extractGatewayIpv4(cm.getLinkProperties(network))
         } catch (_: SecurityException) {
             null
         } catch (_: Exception) {
             null
         }
+    }
+
+    data class WifiNetworkState(
+        val isWifiConnected: Boolean,
+        val gatewayIp: String?
+    )
+
+    fun observeWifiGatewayChanges(context: Context): kotlinx.coroutines.flow.Flow<WifiNetworkState> =
+        kotlinx.coroutines.flow.callbackFlow {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm == null) {
+                trySend(WifiNetworkState(isWifiConnected = false, gatewayIp = null))
+                close()
+                return@callbackFlow
+            }
+
+            fun emitCurrent() {
+                val connected = isWifiOrEthernetConnected(context)
+                val gw = if (connected) detectWifiGatewayIp(context) else null
+                trySend(WifiNetworkState(isWifiConnected = connected, gatewayIp = gw))
+            }
+
+            emitCurrent()
+
+            val request = android.net.NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    emitCurrent()
+                }
+
+                override fun onLinkPropertiesChanged(
+                    network: android.net.Network,
+                    linkProperties: android.net.LinkProperties
+                ) {
+                    val gw = extractGatewayIpv4(linkProperties) ?: detectWifiGatewayIp(context)
+                    trySend(WifiNetworkState(isWifiConnected = true, gatewayIp = gw))
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: android.net.Network,
+                    networkCapabilities: NetworkCapabilities
+                ) {
+                    emitCurrent()
+                }
+
+                override fun onLost(network: android.net.Network) {
+                    emitCurrent()
+                }
+            }
+
+            val registered = try {
+                cm.registerNetworkCallback(request, callback)
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: Exception) {
+                false
+            }
+
+            awaitClose {
+                if (registered) {
+                    runCatching { cm.unregisterNetworkCallback(callback) }
+                }
+            }
+        }.distinctUntilChanged()
+
+    private fun extractGatewayIpv4(linkProperties: android.net.LinkProperties?): String? {
+        if (linkProperties == null) return null
+        return linkProperties.routes
+            .firstOrNull { route ->
+                route.isDefaultRoute && route.gateway is Inet4Address
+            }
+            ?.gateway
+            ?.hostAddress
     }
 }

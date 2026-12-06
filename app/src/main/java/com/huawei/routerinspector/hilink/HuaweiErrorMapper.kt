@@ -11,6 +11,7 @@ data class HuaweiApiError(
     val rawMessage: String? = null,
     val userMessage: String,
     val isSessionExpired: Boolean = false,
+    val isSessionIdError: Boolean = false,
     val isWrongCredentials: Boolean = false,
     val isLockedOut: Boolean = false,
     val isUnsupportedApi: Boolean = false,
@@ -34,6 +35,7 @@ object HuaweiErrorMapper {
     ): HuaweiApiError {
         val cleanCode = code.trim()
         val isCsrf = cleanCode in setOf("125001", "125003")
+        val isSessionId = cleanCode in setOf("125002", "125004")
         val isSessionExpired = cleanCode in setOf("125001", "125002", "125003", "125004")
         val isWrongCreds = cleanCode in setOf("108001", "108002", "108006")
         val isLockedOut = cleanCode == "108007" || (waitTimeSeconds != null && waitTimeSeconds > 0)
@@ -56,6 +58,7 @@ object HuaweiErrorMapper {
             rawMessage = rawMessage,
             userMessage = enrichedMessage,
             isSessionExpired = isSessionExpired,
+            isSessionIdError = isSessionId,
             isWrongCredentials = isWrongCreds,
             isLockedOut = isLockedOut,
             isUnsupportedApi = isUnsupported,

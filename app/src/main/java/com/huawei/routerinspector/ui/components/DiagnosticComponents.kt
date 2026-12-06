@@ -40,6 +40,9 @@ import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.ConnectionState
+import com.huawei.routerinspector.models.DiagnosticFailureCategory
+import com.huawei.routerinspector.models.DiagnosticStepResult
+import com.huawei.routerinspector.models.DiagnosticStepStatus
 import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
@@ -257,6 +260,7 @@ fun ApiStatusBadge(
     val (bg, fg) = when (status) {
         ApiAvailabilityStatus.AVAILABLE -> StatusSuccessContainer to StatusSuccess
         ApiAvailabilityStatus.AUTH_REQUIRED -> StatusWarningContainer to StatusWarning
+        ApiAvailabilityStatus.REDIRECT_307 -> StatusWarningContainer to StatusWarning
         ApiAvailabilityStatus.NOT_FOUND -> palette.secondarySurface to TextTertiary
         ApiAvailabilityStatus.FORBIDDEN -> StatusErrorContainer to StatusError
         ApiAvailabilityStatus.ERROR -> StatusErrorContainer to StatusError
@@ -508,5 +512,103 @@ fun CompactMetricBox(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+fun DiagnosticStepRow(
+    step: DiagnosticStepResult,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalInspectorPalette.current
+    val (bg, fg) = when (step.status) {
+        DiagnosticStepStatus.PASS -> StatusSuccessContainer to StatusSuccess
+        DiagnosticStepStatus.WARN -> StatusWarningContainer to StatusWarning
+        DiagnosticStepStatus.FAIL -> StatusErrorContainer to StatusError
+        DiagnosticStepStatus.SKIPPED -> palette.secondarySurface to TextTertiary
+        DiagnosticStepStatus.PENDING -> BlueMuted to TextSecondary
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.secondarySurface)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(bg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = step.stepNumber.toString(),
+                        style = MonoTextStyle.copy(fontWeight = FontWeight.Bold),
+                        color = fg
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = step.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(bg)
+                    .border(1.dp, fg.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = buildString {
+                        append(step.status.labelRu)
+                        step.httpCode?.let { append(" • $it") }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fg,
+                    maxLines = 1
+                )
+            }
+        }
+
+        if (step.category != DiagnosticFailureCategory.NONE) {
+            Text(
+                text = "Категория: ${step.category.labelRu}",
+                style = MaterialTheme.typography.labelSmall,
+                color = fg
+            )
+        }
+        Text(
+            text = step.detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+        if (!step.redirectLocation.isNullOrBlank()) {
+            Text(
+                text = "Location: ${step.redirectLocation}",
+                style = MonoTextStyle,
+                color = StatusWarning
+            )
+        }
+        step.provenance?.let { prov ->
+            ProvenanceBadge(provenance = prov)
+        }
     }
 }

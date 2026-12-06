@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.models.AuthSessionState
+import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.VerifiedField
@@ -168,6 +169,9 @@ fun DeviceScreen(
                 DeviceFieldRow(info.firmwareVersion, isAuthenticated, onCopyField)
                 DeviceFieldRow(info.webUiVersion, isAuthenticated, onCopyField)
                 DeviceFieldRow(info.imei, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.imsi, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.iccid, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.temperature, isAuthenticated, onCopyField)
                 DeviceFieldRow(info.serialNumber, isAuthenticated, onCopyField)
 
                 mon.uptimeSeconds?.let { uptime ->
@@ -427,10 +431,12 @@ private fun DeviceFieldRow(
     isAuthenticated: Boolean,
     onCopyField: (String, String) -> Unit
 ) {
-    val display = field.value ?: if (!isAuthenticated && field.source?.contains("вход", ignoreCase = true) == true) {
-        "Требуется вход"
-    } else {
-        "Нет данных"
+    val display = field.value ?: when {
+        !isAuthenticated && field.source?.contains("вход", ignoreCase = true) == true -> "Требуется вход"
+        field.confidence == ConfidenceStatus.UNAVAILABLE && field.source?.contains("прошивк", ignoreCase = true) == true ->
+            "Не предоставляется прошивкой"
+        field.confidence == ConfidenceStatus.UNAVAILABLE -> "Недоступно"
+        else -> "Нет данных"
     }
     KeyValueRow(
         label = field.label,

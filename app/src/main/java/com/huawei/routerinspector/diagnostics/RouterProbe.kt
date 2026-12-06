@@ -167,8 +167,11 @@ class RouterProbe(
         val note = when {
             !result.reachable -> result.errorMessage ?: "Нет ответа"
             xmlErr != null -> "Ответ XML с кодом ограничения $xmlErr"
+            result.statusCode == 200 && result.redirectDiagnosis != null ->
+                "$defaultNote (${result.redirectDiagnosis})"
             result.statusCode == 200 -> defaultNote
-            result.statusCode in 300..399 -> "Перенаправление -> ${result.finalUrl ?: ""}"
+            result.statusCode in 300..399 -> result.redirectDiagnosis
+                ?: "HTTP ${result.statusCode} -> ${result.redirectLocation ?: result.finalUrl ?: ""}"
             else -> "HTTP ${result.statusCode ?: "?"} ${result.statusMessage.orEmpty()}".trim()
         }
         val accessible = result.reachable && result.statusCode in 200..299 && xmlErr == null

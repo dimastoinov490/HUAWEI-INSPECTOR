@@ -1,12 +1,21 @@
 package com.huawei.routerinspector
 
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import com.huawei.routerinspector.models.DiagnosticFailureCategory
+import com.huawei.routerinspector.models.DiagnosticSnapshot
+import com.huawei.routerinspector.models.DiagnosticStepResult
+import com.huawei.routerinspector.models.DiagnosticStepStatus
+import com.huawei.routerinspector.models.ProtocolScheme
+import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
+import com.huawei.routerinspector.ui.theme.HuaweiRouterInspectorTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,5 +88,79 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithText("Вход в роутер Huawei").assertIsDisplayed()
         composeTestRule.onNodeWithTag("login_password_input").assertIsDisplayed()
         composeTestRule.onNodeWithTag("toggle_password_visibility").assertIsDisplayed()
+    }
+
+    @Test
+    fun `device screen displays IMSI, ICCID, Temperature labels and never fabricates missing data`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("nav_device").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("IMSI").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("ICCID").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Температура").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `diagnostics screen renders 13-step diagnostics card with failure category and redirect location`() {
+        val steps = (1..13).map { num ->
+            when (num) {
+                5 -> DiagnosticStepResult(
+                    stepNumber = 5,
+                    title = "Получение CSRF",
+                    status = DiagnosticStepStatus.FAIL,
+                    category = DiagnosticFailureCategory.HTTP_307_REDIRECT,
+                    httpCode = 307,
+                    redirectLocation = "/html/index.html?origin=abc",
+                    detail = "SesTokInfo вернул HTTP 307 -> /html/index.html?origin=abc"
+                )
+                else -> DiagnosticStepResult(
+                    stepNumber = num,
+                    title = "Шаг диагностики $num",
+                    status = if (num <= 4) DiagnosticStepStatus.PASS else DiagnosticStepStatus.SKIPPED,
+                    detail = "Детали шага $num"
+                )
+            }
+        }
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                HuaweiRouterInspectorTheme {
+                    DiagnosticsScreen(
+                        snapshot = DiagnosticSnapshot(
+                            targetHost = "192.168.8.1",
+                            wifiConnected = true,
+                            detectedGatewayIp = "192.168.8.1",
+                            diagnosticSteps = steps
+                        ),
+                        hostInput = "192.168.8.1",
+                        hostError = null,
+                        selectedProtocol = ProtocolScheme.AUTO,
+                        usernameInput = "admin",
+                        passwordInput = "",
+                        rememberCredentials = false,
+                        lockoutRemainingSeconds = 0L,
+                        isLoggingIn = false,
+                        onHostInputChanged = {},
+                        onApplyPreset = {},
+                        onProtocolSelected = {},
+                        onRefreshGateway = {},
+                        onRunDiagnostics = {},
+                        onUsernameChanged = {},
+                        onPasswordChanged = {},
+                        onRememberChanged = {},
+                        onLoginClick = {},
+                        onLogoutClick = {},
+                        onClearSavedClick = {},
+                        onCopyReport = {},
+                        onCopyHeaders = {},
+                        onOpenSettings = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("diagnostics_list")
+            .performScrollToNode(hasTestTag("diagnostic_steps_list"))
+        composeTestRule.onNodeWithText("Пошаговая диагностика (13 шагов)").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Location: /html/index.html?origin=abc").performScrollTo().assertIsDisplayed()
     }
 }

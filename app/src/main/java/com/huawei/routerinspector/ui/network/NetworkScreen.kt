@@ -447,6 +447,16 @@ fun NetworkScreen(
                                 monospaceValue = signal.pci != null
                             )
                             KeyValueRow(
+                                "TAC",
+                                signal.tac ?: unavailableText,
+                                monospaceValue = signal.tac != null
+                            )
+                            KeyValueRow(
+                                "LAC",
+                                signal.lac ?: unavailableText,
+                                monospaceValue = signal.lac != null
+                            )
+                            KeyValueRow(
                                 "EARFCN",
                                 signal.earfcn ?: unavailableText,
                                 monospaceValue = signal.earfcn != null

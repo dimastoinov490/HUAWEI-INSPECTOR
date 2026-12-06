@@ -125,19 +125,28 @@ class ApiDiscoveryService(
                     status = status,
                     httpCode = resp.statusCode,
                     apiErrorCode = resp.apiError?.code,
+                    redirectLocation = resp.redirectLocation,
+                    cookiesPreserved = resp.cookiesPreserved,
+                    csrfPreserved = resp.csrfPreserved,
                     latencyMs = resp.latencyMs,
                     provenance = effectiveProvenance,
                     note = note
                 )
             )
 
-            if (status == ApiAvailabilityStatus.ERROR) {
+            if (status == ApiAvailabilityStatus.ERROR || status == ApiAvailabilityStatus.REDIRECT_307) {
                 errors.add(
                     DiagnosticErrorEntry(
                         source = spec.path,
-                        title = "Ошибка чтения ${spec.path}",
+                        title = if (status == ApiAvailabilityStatus.REDIRECT_307) {
+                            "HTTP ${resp.statusCode ?: 307} на ${spec.path}"
+                        } else {
+                            "Ошибка чтения ${spec.path}"
+                        },
                         explanation = note,
-                        technicalDetail = resp.errorType ?: resp.apiError?.rawMessage
+                        technicalDetail = resp.redirectLocation?.let { "Location: $it" }
+                            ?: resp.errorType
+                            ?: resp.apiError?.rawMessage
                     )
                 )
             }
@@ -154,6 +163,7 @@ class ApiDiscoveryService(
 
     private fun classifyResponse(resp: HiLinkHttpResponse): ApiAvailabilityStatus {
         if (!resp.reachable) return ApiAvailabilityStatus.ERROR
+        if (resp.statusCode in 300..399) return ApiAvailabilityStatus.REDIRECT_307
         if (resp.statusCode == 404) return ApiAvailabilityStatus.NOT_FOUND
         if (resp.statusCode == 401) return ApiAvailabilityStatus.AUTH_REQUIRED
         if (resp.statusCode == 403) return ApiAvailabilityStatus.FORBIDDEN
@@ -187,6 +197,8 @@ class ApiDiscoveryService(
         return when (status) {
             ApiAvailabilityStatus.AVAILABLE -> spec.description
             ApiAvailabilityStatus.AUTH_REQUIRED -> resp.apiError?.userMessage ?: "Требуется авторизация администратора"
+            ApiAvailabilityStatus.REDIRECT_307 -> resp.redirectDiagnosis
+                ?: "HTTP ${resp.statusCode ?: 307} -> ${resp.redirectLocation ?: "Location не указан"} (возможен редирект из-за отсутствия SessionID или маршрута WebUI)"
             ApiAvailabilityStatus.NOT_FOUND -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
             ApiAvailabilityStatus.FORBIDDEN -> "Доступ к интерфейсу запрещён (HTTP 403)"
             ApiAvailabilityStatus.NOT_CHECKED -> "Не проверено"
@@ -215,6 +227,7 @@ class ApiDiscoveryService(
             val items = endpoints.filter { it.groupName == group }
             val availableCount = items.count { it.status == ApiAvailabilityStatus.AVAILABLE }
             val authReqCount = items.count { it.status == ApiAvailabilityStatus.AUTH_REQUIRED }
+            val redirectCount = items.count { it.status == ApiAvailabilityStatus.REDIRECT_307 }
             val notCheckedCount = items.count { it.status == ApiAvailabilityStatus.NOT_CHECKED }
             val notFoundCount = items.count { it.status == ApiAvailabilityStatus.NOT_FOUND }
             val forbiddenCount = items.count { it.status == ApiAvailabilityStatus.FORBIDDEN }
@@ -223,6 +236,7 @@ class ApiDiscoveryService(
                 availableCount > 0 -> ApiAvailabilityStatus.AVAILABLE
                 !isAuthenticated && (authReqCount > 0 || notCheckedCount == items.size) -> ApiAvailabilityStatus.NOT_CHECKED
                 authReqCount > 0 -> ApiAvailabilityStatus.AUTH_REQUIRED
+                redirectCount > 0 -> ApiAvailabilityStatus.REDIRECT_307
                 forbiddenCount == items.size -> ApiAvailabilityStatus.FORBIDDEN
                 notFoundCount == items.size -> ApiAvailabilityStatus.NOT_FOUND
                 notCheckedCount == items.size -> ApiAvailabilityStatus.NOT_CHECKED
@@ -233,6 +247,7 @@ class ApiDiscoveryService(
                 availableCount > 0 -> "Подтверждено интерфейсов: $availableCount из ${items.size}"
                 groupStatus == ApiAvailabilityStatus.NOT_CHECKED -> "Требуется вход для проверки"
                 groupStatus == ApiAvailabilityStatus.AUTH_REQUIRED -> "Роутер ограничил доступ без авторизованной сессии"
+                groupStatus == ApiAvailabilityStatus.REDIRECT_307 -> "Роутер вернул HTTP 307 (проверьте Location, SessionID cookie или адрес)"
                 groupStatus == ApiAvailabilityStatus.NOT_FOUND -> "Прошивка не предоставляет эти API"
                 groupStatus == ApiAvailabilityStatus.FORBIDDEN -> "Доступ запрещён прошивкой"
                 else -> "Ошибка опроса интерфейсов"

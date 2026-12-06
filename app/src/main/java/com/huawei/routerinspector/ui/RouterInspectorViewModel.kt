@@ -90,6 +90,16 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                 }
             }
         }
+        viewModelScope.launch {
+            repository.wifiNetworkState.collect { wifiState ->
+                val switchedHost = repository.handleWifiNetworkChange(wifiState)
+                if (!switchedHost.isNullOrBlank()) {
+                    _hostInput.value = switchedHost
+                    _hostError.value = null
+                    repository.runDiagnostics(switchedHost, _selectedProtocol.value)
+                }
+            }
+        }
         restartAutoRefreshLoop()
     }
 
@@ -103,6 +113,11 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     fun onHostInputChanged(newValue: String) {
         _hostInput.value = newValue
+        val sanitized = NetworkUtils.sanitizeHost(newValue)
+        val detected = snapshot.value.detectedGatewayIp
+        if (!detected.isNullOrBlank() && sanitized != detected) {
+            repository.setAutoGatewayTracking(false)
+        }
         if (_hostError.value != null && NetworkUtils.isValidHostOrIp(newValue)) {
             _hostError.value = null
         }
@@ -111,6 +126,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     fun applyHostPreset(host: String) {
         _hostInput.value = host
         _hostError.value = null
+        repository.setAutoGatewayTracking(host == snapshot.value.detectedGatewayIp)
         repository.updateTargetHost(host)
     }
 
@@ -153,8 +169,9 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     fun refreshGateway() {
         val detected = repository.refreshGatewayDetection()
-        if (!detected.isNullOrBlank() && _hostInput.value == "192.168.8.1" && snapshot.value.timestampMillis == null) {
+        if (!detected.isNullOrBlank()) {
             _hostInput.value = detected
+            _hostError.value = null
             repository.updateTargetHost(detected)
         }
     }
@@ -280,6 +297,9 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("Прошивка: ${dev.firmwareVersion.value ?: "Недоступно"}")
             appendLine("WebUI: ${dev.webUiVersion.value ?: "Недоступно"}")
             appendLine("IMEI: ${dev.imei.value ?: "Недоступно"}")
+            appendLine("IMSI: ${dev.imsi.value ?: "Недоступно"}")
+            appendLine("ICCID: ${dev.iccid.value ?: "Недоступно"}")
+            appendLine("Температура: ${dev.temperature.value ?: "Недоступно"}")
             appendLine("Серийный номер: ${dev.serialNumber.value ?: "Недоступно"}")
             appendLine("Идентификаторы: ${dev.deviceIdentifiers.value ?: "Недоступно"}")
             appendLine("Платформа: ${dev.platformInfo.value ?: "Недоступно"}")
@@ -310,7 +330,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("Ревизия HW: ${dev.hardwareVersion.value ?: "Недоступно"}")
             appendLine("Прошивка: ${dev.firmwareVersion.value ?: "Недоступно"}")
             appendLine("WebUI: ${dev.webUiVersion.value ?: "Недоступно"}")
-            appendLine("IMEI: ${dev.imei.value ?: "Недоступно"}")
+            appendLine("IMEI: ${dev.imei.value ?: "Недоступно"} | IMSI: ${dev.imsi.value ?: "Недоступно"} | ICCID: ${dev.iccid.value ?: "Недоступно"}")
+            appendLine("Температура: ${dev.temperature.value ?: "Недоступно"}")
             appendLine("Серийный номер: ${dev.serialNumber.value ?: "Недоступно"}")
             net.batteryPercent?.let { appendLine("Батарея: $it% (${net.batteryStatusText ?: "—"})") }
             net.uptimeSeconds?.let { appendLine("Аптайм: ${NetworkUtils.formatDurationSeconds(it)}") }
@@ -322,7 +343,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("WAN IPv4: ${net.wanIpAddress ?: "Недоступно"} | WAN IPv6: ${net.wanIpv6Address ?: "Недоступно"}")
             appendLine("Шлюз / DNS: ${net.defaultGateway ?: "—"} / ${net.dnsServers ?: listOfNotNull(net.primaryDns, net.secondaryDns).joinToString(", ").ifBlank { "Недоступно" }}")
             appendLine("RSRP: ${sig.rsrpRaw ?: "Недоступно"} | RSRQ: ${sig.rsrqRaw ?: "Недоступно"} | RSSI: ${sig.rssiRaw ?: "Недоступно"} | SINR: ${sig.sinrRaw ?: "Недоступно"}")
-            appendLine("Cell ID: ${sig.cellId ?: "Недоступно"} | PCI: ${sig.pci ?: "Недоступно"} | EARFCN: ${sig.earfcn ?: "Недоступно"} | Band: ${sig.lteBand ?: "Недоступно"}")
+            appendLine("Cell ID: ${sig.cellId ?: "Недоступно"} | PCI: ${sig.pci ?: "Недоступно"} | TAC: ${sig.tac ?: "Недоступно"} | LAC: ${sig.lac ?: "Недоступно"} | EARFCN: ${sig.earfcn ?: "Недоступно"} | Band: ${sig.lteBand ?: "Недоступно"}")
             appendLine()
             appendLine("[Wi-Fi и трафик]")
             appendLine("SSID: ${wifi.ssid ?: "Недоступно"} | Канал: ${wifi.channel ?: "—"} | Диапазон: ${wifi.frequencyBand ?: "—"}")
@@ -330,6 +351,13 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("Трафик всего: ↓ ${NetworkUtils.formatBytes(traffic.totalDownloadBytes)} / ↑ ${NetworkUtils.formatBytes(traffic.totalUploadBytes)}")
             if (traffic.monthDownloadBytes != null || traffic.monthUploadBytes != null) {
                 appendLine("За месяц: ↓ ${NetworkUtils.formatBytes(traffic.monthDownloadBytes)} / ↑ ${NetworkUtils.formatBytes(traffic.monthUploadBytes)}")
+            }
+            if (snap.diagnosticSteps.isNotEmpty()) {
+                appendLine()
+                appendLine("[Пошаговая диагностика (13 шагов)]")
+                snap.diagnosticSteps.forEach { step ->
+                    appendLine("${step.stepNumber}. ${step.title}: ${step.status.labelRu} — ${step.detail}")
+                }
             }
             if (snap.capabilityMatrix.isNotEmpty()) {
                 appendLine()

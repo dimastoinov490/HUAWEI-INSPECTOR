@@ -2,10 +2,12 @@ package com.huawei.routerinspector
 
 import com.huawei.routerinspector.data.repository.HuaweiAuthRepository
 import com.huawei.routerinspector.diagnostics.RouterProbe
+import com.huawei.routerinspector.hilink.AuthMode
 import com.huawei.routerinspector.hilink.ApiDiscoveryService
 import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
 import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
+import com.huawei.routerinspector.hilink.HuaweiRouterDetector
 import com.huawei.routerinspector.hilink.HuaweiScramSha256
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
 import com.huawei.routerinspector.hilink.HuaweiXmlCodec
@@ -410,6 +412,174 @@ class HuaweiHiLinkIntegrationUnitTest {
         )
         assertEquals(ConnectionState.UNREACHABLE, snapshot.connectionState)
         assertNullOrBlank(snapshot.deviceInfo.model.value)
+    }
+
+    @Test
+    fun `sesTokInfo HTTP 307 redirect to index_html issues SessionID, resolves tokens, and detects lowercase sestokinfo 404`() = runTest {
+        val redirServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val redirUrl = "http://127.0.0.1:${redirServer.address.port}"
+        var bootVisited = false
+
+        redirServer.createContext("/html/index.html") { ex ->
+            bootVisited = true
+            ex.responseHeaders.add("Set-Cookie", "SessionID=BOOT_SID_307; Path=/; HttpOnly")
+            respond(ex, 200, "text/html", "<html><head><title>Mobile WiFi</title><script src=\"/js/public.js\"></script></head><body>Huawei</body></html>")
+        }
+        redirServer.createContext("/js/public.js") { ex ->
+            respond(ex, 200, "application/javascript", "function ajaxPostData() { var token = '__RequestVerificationToken'; }")
+        }
+        redirServer.createContext("/api/webserver/SesTokInfo") { ex ->
+            val cookie = ex.requestHeaders.getFirst("Cookie").orEmpty()
+            if (!bootVisited || !cookie.contains("BOOT_SID_307")) {
+                ex.responseHeaders.add("Location", "/html/index.html?origin=dGVzdA==")
+                respond(ex, 307, "text/html", "")
+            } else {
+                respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=BOOT_SID_307</SesInfo><TokInfo>TOK_AFTER_307</TokInfo></response>")
+            }
+        }
+        redirServer.createContext("/api/webserver/sestokinfo") { ex ->
+            respond(ex, 404, "text/plain", "Not Found")
+        }
+        redirServer.createContext("/api/user/state-login") { ex ->
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><state>-1</state><extern_password_type>1</extern_password_type><password_type>4</password_type><rsapadingtype>1</rsapadingtype><userName></userName></response>"
+            )
+        }
+        redirServer.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val client = HuaweiHiLinkClient(sm)
+            val profile = client.inspectWebUiAuthProfile(redirUrl)
+
+            assertEquals(AuthFamily.MBB, profile.family)
+            assertEquals(AuthProtocolKind.HILINK_SCRAM_SHA256, profile.protocolKind)
+            assertEquals(1, profile.externPasswordType)
+            assertEquals(4, profile.detectedPasswordType)
+            assertEquals(1, profile.rsaPaddingType)
+            assertEquals("HTTP 404 (регистр обязателен: используйте SesTokInfo)", profile.lowercaseSesTokInfoResult)
+            assertTrue(sm.buildCookieHeader().orEmpty().contains("BOOT_SID_307"))
+            assertTrue(sm.peekCsrfToken() == "TOK_AFTER_307")
+        } finally {
+            redirServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `api discovery classifies HTTP 307 redirects with Location and cookie diagnostics`() = runTest {
+        val redirApiServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val redirApiUrl = "http://127.0.0.1:${redirApiServer.address.port}"
+
+        redirApiServer.createContext("/api/monitoring/status") { ex ->
+            ex.responseHeaders.add("Location", "/html/index.html?origin=aHR0cDovLw==")
+            ex.responseHeaders.add("Set-Cookie", "SessionID=REDIR_SID_1; Path=/")
+            respond(ex, 307, "text/html", "")
+        }
+        redirApiServer.createContext("/api/device/basic_information") { ex ->
+            respond(ex, 200, "application/xml", "<response><devicename>B535-232</devicename></response>")
+        }
+        redirApiServer.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            sm.updateSesInfo("SessionID=EXISTING_SID")
+            sm.replaceCsrfToken("CSRF_123")
+            val client = HuaweiHiLinkClient(sm)
+            val discovery = ApiDiscoveryService(client).discover(redirApiUrl, isAuthenticated = false)
+
+            val statusEp = discovery.discoveredEndpoints.first { it.path == "/api/monitoring/status" }
+            assertEquals(ApiAvailabilityStatus.REDIRECT_307, statusEp.status)
+            assertEquals(307, statusEp.httpCode)
+            assertEquals("/html/index.html?origin=aHR0cDovLw==", statusEp.redirectLocation)
+            assertEquals(true, statusEp.cookiesPreserved)
+            assertEquals(true, statusEp.csrfPreserved)
+        } finally {
+            redirApiServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `detector distinguishes real router SCRAM signature from Legacy type=3 and executes Legacy type=3 login`() = runTest {
+        val legacyServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val legacyUrl = "http://127.0.0.1:${legacyServer.address.port}"
+        val legacyPass = "LegacyPass!"
+
+        legacyServer.createContext("/api/webserver/SesTokInfo") { ex ->
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=LEG_SID_1</SesInfo><TokInfo>LEG_TOK_1</TokInfo></response>")
+        }
+        legacyServer.createContext("/api/user/state-login") { ex ->
+            val cookie = ex.requestHeaders.getFirst("Cookie").orEmpty()
+            val state = if (cookie.contains("SessionID=LEG_AUTH_OK")) 0 else -1
+            respond(ex, 200, "application/xml", "<response><State>$state</State><password_type>3</password_type><Username>admin</Username></response>")
+        }
+        legacyServer.createContext("/api/user/login") { ex ->
+            val body = ex.requestBody.bufferedReader().readText()
+            val expectedB64 = HuaweiCryptoUtils.encodePasswordType3(legacyPass)
+            if (body.contains("<Password>$expectedB64</Password>")) {
+                ex.responseHeaders.add("Set-Cookie", "SessionID=LEG_AUTH_OK; Path=/")
+                respond(ex, 200, "application/xml", "<response>OK</response>")
+            } else {
+                respond(ex, 200, "application/xml", "<error><code>108006</code></error>")
+            }
+        }
+        legacyServer.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val client = HuaweiHiLinkClient(sm)
+            val detection = HuaweiRouterDetector(client).detect(legacyUrl)
+            assertEquals(AuthMode.LEGACY_MBB_T3, detection.authMode)
+            assertEquals(AuthProtocolKind.HILINK_LEGACY_B64, detection.profile.protocolKind)
+
+            val repo = HuaweiAuthRepository(client, sm)
+            val outcome = repo.login(
+                host = legacyUrl.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = legacyPass,
+                rememberCredentials = false
+            )
+            assertTrue(outcome is HiLinkAuthOutcome.Success)
+            assertEquals(AuthProtocolKind.HILINK_LEGACY_B64, (outcome as HiLinkAuthOutcome.Success).profile.protocolKind)
+        } finally {
+            legacyServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `persistent CSRF error 125003 reports explicit isCsrfError flag after token refresh attempt`() = runTest {
+        val csrfServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val csrfUrl = "http://127.0.0.1:${csrfServer.address.port}"
+
+        csrfServer.createContext("/api/webserver/SesTokInfo") { ex ->
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=CSRF_SID</SesInfo><TokInfo>BAD_TOKEN</TokInfo></response>")
+        }
+        csrfServer.createContext("/api/user/state-login") { ex ->
+            respond(ex, 200, "application/xml", "<response><State>-1</State><password_type>4</password_type></response>")
+        }
+        csrfServer.createContext("/api/user/login") { ex ->
+            respond(ex, 200, "application/xml", "<error><code>125003</code><message/></error>")
+        }
+        csrfServer.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val repo = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm)
+            val outcome = repo.login(
+                host = csrfUrl.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = "AnyPassword",
+                rememberCredentials = false
+            )
+            assertTrue(outcome is HiLinkAuthOutcome.Failure)
+            val fail = outcome as HiLinkAuthOutcome.Failure
+            assertTrue(fail.isCsrfError)
+            assertEquals("125003", fail.errorCode)
+        } finally {
+            csrfServer.stop(0)
+        }
     }
 
     private fun assertNullOrBlank(v: String?) {
