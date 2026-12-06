@@ -326,12 +326,20 @@ class HuaweiHiLinkClient(
             executeGet(url, includeSession = true)
         }
 
-        val needsRelogin = firstResp.statusCode in listOf(401, 403) ||
-            firstResp.apiError?.isSessionExpired == true ||
-            firstResp.apiError?.isAuthRequired == true
+        val resp = if (firstResp.apiError?.isCsrfError == true) {
+            csrfRetry(cleanBase, firstResp) { _ ->
+                sessionManager.withSessionLock { executeGet(url, includeSession = true) }
+            }
+        } else {
+            firstResp
+        }
+
+        val needsRelogin = resp.statusCode in listOf(401, 403) ||
+            resp.apiError?.isSessionExpired == true ||
+            resp.apiError?.isAuthRequired == true
 
         if (needsRelogin && reloginProvider != null) {
-            if (firstResp.apiError?.isSessionExpired == true) {
+            if (resp.apiError?.isSessionExpired == true) {
                 sessionManager.withSessionLock {
                     sessionManager.tokenManager.clear()
                 }
@@ -343,7 +351,7 @@ class HuaweiHiLinkClient(
                 }
             }
         }
-        firstResp
+        resp
     }
 
     private fun ensureMbbTokenBeforePost(baseUrl: String, profile: WebUiAuthProfile) {
@@ -352,7 +360,7 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun performMbbScramLogin(
+    private suspend fun performMbbScramLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -561,7 +569,7 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun performMbbLegacyLogin(
+    private suspend fun performMbbLegacyLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -653,7 +661,7 @@ class HuaweiHiLinkClient(
         )
     }
 
-    private fun performHomeScramLogin(
+    private suspend fun performHomeScramLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -887,44 +895,80 @@ class HuaweiHiLinkClient(
         return executeRequest(builder.build(), maxBytes, updateSession)
     }
 
-    private fun executePostXml(
+    private suspend fun executePostXml(
         url: String,
         xmlBody: String,
         csrfToken: String?
     ): HiLinkHttpResponse {
         // Content-Type confirmed in DEX (lib.d.a): text/plain;charset=UTF-8
         val mediaType = "text/plain; charset=UTF-8".toMediaType()
-        val builder = Request.Builder()
-            .url(url)
-            .post(xmlBody.toRequestBody(mediaType))
-            .header("User-Agent", USER_AGENT)
-            .header("Connection", "close")
-            .header("Accept", "application/xml, text/xml, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
+        val baseUrl = Regex("^https?://[^/]+").find(url)?.value ?: url.substringBefore("/api").trimEnd('/')
 
-        sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
-        if (!csrfToken.isNullOrBlank()) {
-            builder.header("__RequestVerificationToken", csrfToken)
+        fun buildRequest(token: String?): Request {
+            val builder = Request.Builder()
+                .url(url)
+                .post(xmlBody.toRequestBody(mediaType))
+                .header("User-Agent", USER_AGENT)
+                .header("Connection", "close")
+                .header("Accept", "application/xml, text/xml, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
+            sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
+            if (!token.isNullOrBlank()) {
+                builder.header("__RequestVerificationToken", token)
+            }
+            return builder.build()
         }
-        return executeRequest(builder.build(), 131_072, updateSession = true)
+
+        val first = executeRequest(buildRequest(csrfToken), 131_072, updateSession = true)
+        return csrfRetry(baseUrl, first) { token ->
+            executeRequest(buildRequest(token ?: csrfToken), 131_072, updateSession = true)
+        }
     }
 
-    private fun executePostJson(
+    private suspend fun executePostJson(
         url: String,
         jsonBody: String
     ): HiLinkHttpResponse {
         val mediaType = "application/json; charset=UTF-8".toMediaType()
-        val builder = Request.Builder()
-            .url(url)
-            .post(jsonBody.toRequestBody(mediaType))
-            .header("User-Agent", USER_AGENT)
-            .header("Connection", "close")
-            .header("Accept", "application/json, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
+        val baseUrl = Regex("^https?://[^/]+").find(url)?.value ?: url.substringBefore("/api").trimEnd('/')
 
-        sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
-        sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
-        return executeRequest(builder.build(), 131_072, updateSession = true)
+        fun buildRequest(token: String?): Request {
+            val builder = Request.Builder()
+                .url(url)
+                .post(jsonBody.toRequestBody(mediaType))
+                .header("User-Agent", USER_AGENT)
+                .header("Connection", "close")
+                .header("Accept", "application/json, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
+            sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
+            if (!token.isNullOrBlank()) {
+                builder.header("__RequestVerificationToken", token)
+            } else {
+                sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
+            }
+            return builder.build()
+        }
+
+        val first = executeRequest(buildRequest(null), 131_072, updateSession = true)
+        return csrfRetry(baseUrl, first) { token ->
+            executeRequest(buildRequest(token), 131_072, updateSession = true)
+        }
+    }
+
+    /**
+     * Runs [retry] at most once when [first] is a CSRF error (125001/125003): refreshes
+     * SesTokInfo tokens first and passes the refreshed token to [retry]. Returns [first]
+     * unchanged when the error is not CSRF-related or the refresh fails, so callers never
+     * loop. At most one retry is ever performed.
+     */
+    private suspend fun csrfRetry(
+        baseUrl: String,
+        first: HiLinkHttpResponse,
+        retry: suspend (String?) -> HiLinkHttpResponse
+    ): HiLinkHttpResponse {
+        if (first.apiError?.isCsrfError != true) return first
+        if (!refreshTokensInternal(baseUrl, sessionManager.sessionInfo.value.authProfile)) return first
+        return retry(sessionManager.popOrPeekCsrfToken())
     }
 
     private fun executeRequest(request: Request, maxBytes: Int, updateSession: Boolean): HiLinkHttpResponse {

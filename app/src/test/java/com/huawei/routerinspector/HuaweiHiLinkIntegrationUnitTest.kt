@@ -777,6 +777,63 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
     }
 
+    @Test
+    fun `api discovery classifies 100003 and 100002 with distinct statuses`() = runTest {
+        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val url = "http://127.0.0.1:${srv.address.port}"
+        srv.createContext("/api/device/basic_information") { ex ->
+            respond(ex, 200, "application/xml", "<response><devicename>E5576-322</devicename></response>")
+        }
+        srv.createContext("/api/device/information") { ex ->
+            respond(ex, 200, "application/xml", "<error><code>100003</code><message/></error>")
+        }
+        srv.createContext("/api/net/signal-para") { ex ->
+            respond(ex, 200, "application/xml", "<error><code>100002</code><message/></error>")
+        }
+        srv.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            sm.updateSesInfo("SessionID=TEST_SID")
+            sm.replaceCsrfToken("TEST_CSRF")
+            val client = HuaweiHiLinkClient(sm)
+            val discovery = ApiDiscoveryService(client).discover(url, isAuthenticated = true)
+            val devInfo = discovery.discoveredEndpoints.first { it.path == "/api/device/information" }
+            val signalPara = discovery.discoveredEndpoints.first { it.path == "/api/net/signal-para" }
+            assertEquals(ApiAvailabilityStatus.AUTH_REQUIRED, devInfo.status)
+            assertEquals("100003", devInfo.apiErrorCode)
+            assertEquals(ApiAvailabilityStatus.NOT_FOUND, signalPara.status)
+            assertEquals("100002", signalPara.apiErrorCode)
+        } finally {
+            srv.stop(0)
+        }
+    }
+
+    @Test
+    fun `api discovery classifies timed out endpoint as error with timeout message`() = runTest {
+        val shortClient = OkHttpClient.Builder()
+            .connectTimeout(200, TimeUnit.MILLISECONDS)
+            .readTimeout(200, TimeUnit.MILLISECONDS)
+            .callTimeout(250, TimeUnit.MILLISECONDS)
+            .build()
+        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val url = "http://127.0.0.1:${srv.address.port}"
+        srv.createContext("/api/device/basic_information") { ex ->
+            Thread.sleep(600)
+            respond(ex, 200, "application/xml", "<response><devicename>E5576-322</devicename></response>")
+        }
+        srv.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val client = HuaweiHiLinkClient(sm, shortClient)
+            val discovery = ApiDiscoveryService(client).discover(url, isAuthenticated = false)
+            val basic = discovery.discoveredEndpoints.first { it.path == "/api/device/basic_information" }
+            assertEquals(ApiAvailabilityStatus.ERROR, basic.status)
+            assertTrue(basic.note.contains("Тайм-аут", ignoreCase = true) || (basic.note.contains("не ответил", ignoreCase = true)))
+        } finally {
+            srv.stop(0)
+        }
+    }
+
     private fun assertNullOrBlank(v: String?) {
         assertTrue(v.isNullOrBlank())
     }

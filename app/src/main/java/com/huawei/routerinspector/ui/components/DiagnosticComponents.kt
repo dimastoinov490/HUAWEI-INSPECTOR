@@ -1,5 +1,6 @@
 package com.huawei.routerinspector.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -120,7 +121,7 @@ fun InspectorCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalInspectorPalette.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     val glassBrush = if (containerColor != null) {
         Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
     } else if (highlighted) {
@@ -144,6 +145,7 @@ fun InspectorCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .background(glassBrush)
                 .padding(contentPadding),
             content = content
@@ -156,6 +158,7 @@ fun InspectorCard(
             modifier = modifier.fillMaxWidth(),
             color = Color.Transparent,
             shape = shape,
+            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, borderBrush)
         ) {
             innerContent()
@@ -165,6 +168,7 @@ fun InspectorCard(
             modifier = modifier.fillMaxWidth(),
             color = Color.Transparent,
             shape = shape,
+            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, borderBrush)
         ) {
             innerContent()
