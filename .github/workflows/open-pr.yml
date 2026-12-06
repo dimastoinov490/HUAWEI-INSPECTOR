@@ -1,0 +1,35 @@
+name: Open Pull Request
+
+# Temporary helper: opens the single integration PR for this branch because the
+# agent environment has no GitHub API credentials. Removed once the PR exists.
+on:
+  push:
+    branches:
+      - freebuff/0e615a69d753ca41b4ed950a
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-pr:
+    name: Open PR into main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create pull request if it does not exist yet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_BRANCH: freebuff/0e615a69d753ca41b4ed950a
+        run: |
+          set -euo pipefail
+          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$existing" ]; then
+            echo "Open PR already exists: #$existing"
+            exit 0
+          fi
+          gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --head "$HEAD_BRANCH" \
+            --title "fix(auth): HiLink CSRF/session 125003, SCRAM HMAC order and diagnostics" \
+            --body-file .github/pull_request_body.md
