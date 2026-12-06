@@ -28,6 +28,9 @@ import org.junit.Before
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -43,6 +46,46 @@ class HuaweiHiLinkIntegrationUnitTest {
 
     private var simulateExpiredOnce = false
     private val signalHits = AtomicInteger(0)
+
+    // --- Independent SCRAM implementation used by the mock router. It deliberately does NOT call
+    // HuaweiScramSha256, so a bug in the production code cannot make these tests pass.
+    private data class WireScram(val clientProof: String, val serverSignature: String, val serverKey: ByteArray)
+
+    private fun wireHmac(key: ByteArray, message: ByteArray): ByteArray =
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(message)
+
+    private fun wireHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+
+    private fun wireHexToBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    private fun wirePbkdf2(password: ByteArray, salt: ByteArray, iterations: Int): ByteArray {
+        var u = wireHmac(password, salt + byteArrayOf(0, 0, 0, 1))
+        val t = u.copyOf()
+        repeat(iterations - 1) {
+            u = wireHmac(password, u)
+            for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte()
+        }
+        return t
+    }
+
+    /** Huawei wire order: every HMAC is HmacSHA256(message, key), i.e. key = message, msg = key. */
+    private fun huaweiWireScram(
+        password: String,
+        saltHex: String,
+        iterations: Int,
+        firstNonce: String,
+        serverNonce: String
+    ): WireScram {
+        val salted = wirePbkdf2(password.toByteArray(Charsets.UTF_8), wireHexToBytes(saltHex), iterations)
+        val clientKey = wireHmac("Client Key".toByteArray(Charsets.UTF_8), salted)
+        val serverKey = wireHmac("Server Key".toByteArray(Charsets.UTF_8), salted)
+        val authMessage = "$firstNonce,$serverNonce,$serverNonce".toByteArray(Charsets.UTF_8)
+        val storedKey = MessageDigest.getInstance("SHA-256").digest(clientKey)
+        val clientSignature = wireHmac(authMessage, storedKey)
+        val proof = ByteArray(32) { i -> (clientKey[i].toInt() xor clientSignature[i].toInt()).toByte() }
+        return WireScram(wireHex(proof), wireHex(wireHmac(authMessage, serverKey)), serverKey)
+    }
 
     @Before
     fun setUp() {
@@ -264,19 +307,17 @@ class HuaweiHiLinkIntegrationUnitTest {
         scramServer.createContext("/api/user/authentication_login") { ex ->
             val body = ex.requestBody.bufferedReader().readText()
             val fields = HuaweiXmlCodec.parseFlatFields(body)
-            val expected = HuaweiScramSha256.computeProof("TestPassw0rd", saltHex, iterations, capturedFirstNonce, serverNonce)
-            if (fields["clientproof"] == expected.clientProofHex && fields["finalnonce"] == serverNonce) {
+            val expected = huaweiWireScram("TestPassw0rd", saltHex, iterations, capturedFirstNonce, serverNonce)
+            if (fields["clientproof"] == expected.clientProof && fields["finalnonce"] == serverNonce) {
                 authenticated = true
-                val rsaSig = HuaweiScramSha256.bytesToHex(
-                    HuaweiScramSha256.hmacSha256(HuaweiScramSha256.hexToBytes(rsaNHex), expected.serverKeyBytes)
-                )
+                val rsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(rsaNHex)))
                 ex.responseHeaders.add("Set-Cookie", "SessionID=AUTH_SCRAM_OK; Path=/; HttpOnly")
                 ex.responseHeaders.add("__RequestVerificationToken", "TOK_SCRAM_3")
                 respond(
                     ex,
                     200,
                     "application/xml",
-                    "<response><errorCode>0</errorCode><serversignature>${expected.expectedServerSignatureHex}</serversignature><rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
+                    "<response><errorCode>0</errorCode><serversignature>${expected.serverSignature}</serversignature><rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
                 )
             } else {
                 respond(ex, 200, "application/xml", "<error><code>108006</code><count>2</count><waitTime>0</waitTime></error>")
@@ -353,14 +394,12 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
         homeServer.createContext("/api/system/user_login_proof") { ex ->
             val req = ex.requestBody.bufferedReader().readText()
-            val expected = HuaweiScramSha256.computeProof("HomePass1", saltHex, 50, capturedNonce, srvNonce)
-            if (req.contains(expected.clientProofHex)) {
+            val expected = huaweiWireScram("HomePass1", saltHex, 50, capturedNonce, srvNonce)
+            if (req.contains(expected.clientProof)) {
                 val homeRsaN = "c1b2a3d4e5f60718293a4b5c6d7e8f90".repeat(4)
-                val homeRsaSig = HuaweiScramSha256.bytesToHex(
-                    HuaweiScramSha256.hmacSha256(HuaweiScramSha256.hexToBytes(homeRsaN), expected.serverKeyBytes)
-                )
+                val homeRsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(homeRsaN)))
                 ex.responseHeaders.add("Set-Cookie", "SessionID=HOME_SID; Path=/")
-                respond(ex, 200, "application/json", """{"errcode":0,"serversignature":"${expected.expectedServerSignatureHex}","rsan":"$homeRsaN","rsae":"010001","rsapubkeysignature":"$homeRsaSig"}""")
+                respond(ex, 200, "application/json", """{"errcode":0,"serversignature":"${expected.serverSignature}","rsan":"$homeRsaN","rsae":"010001","rsapubkeysignature":"$homeRsaSig"}""")
             } else {
                 respond(ex, 200, "application/json", """{"errcode":108006}""")
             }

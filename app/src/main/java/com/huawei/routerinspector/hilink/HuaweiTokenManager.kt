@@ -9,6 +9,8 @@ package com.huawei.routerinspector.hilink
  * - Header values containing `#` (seen in `lib.d.a.c(String)`) are split into individual tokens
  *   safely without breaking single-token headers.
  * - `TokInfo` from `/api/webserver/SesTokInfo` seeds the token queue prior to POST requests.
+ * - The router rotates tokens FIFO: the OLDEST queued token is used for the next request,
+ *   matching `__RequestVerificationTokenone` / `__RequestVerificationTokenTwo` arrival order.
  */
 class HuaweiTokenManager {
 
@@ -47,11 +49,12 @@ class HuaweiTokenManager {
     }
 
     @Synchronized
-    fun peekToken(): String? = tokens.lastOrNull()
+    fun peekToken(): String? = tokens.firstOrNull()
 
     @Synchronized
     fun consumeOrPeekToken(): String? {
-        return if (tokens.size > 1) tokens.removeLast() else tokens.lastOrNull()
+        // FIFO: consume the oldest token, but keep the last one for reuse when the queue drains.
+        return if (tokens.size > 1) tokens.removeFirst() else tokens.firstOrNull()
     }
 
     @Synchronized

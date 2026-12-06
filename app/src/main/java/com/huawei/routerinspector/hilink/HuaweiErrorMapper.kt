@@ -38,7 +38,9 @@ object HuaweiErrorMapper {
         val isSessionId = cleanCode in setOf("125002", "125004")
         val isSessionExpired = cleanCode in setOf("125001", "125002", "125003", "125004")
         val isWrongCreds = cleanCode in setOf("108001", "108002", "108006")
-        val isLockedOut = cleanCode == "108007" || (waitTimeSeconds != null && waitTimeSeconds > 0)
+        // Only 108007 is a real lockout. HiLink returns `waitTime` (often 1s) as a throttle hint
+        // together with 108006; treating that as a lockout hid the actual authentication error.
+        val isLockedOut = cleanCode == "108007"
         val isAuthRequired = cleanCode == "100003" || isSessionExpired
         val isUnsupported = cleanCode in setOf("100002", "100006")
 
@@ -48,7 +50,7 @@ object HuaweiErrorMapper {
             if (remainingAttempts != null && remainingAttempts >= 0) {
                 append(" (осталось попыток: $remainingAttempts)")
             }
-            if (waitTimeSeconds != null && waitTimeSeconds > 0) {
+            if (isLockedOut && waitTimeSeconds != null && waitTimeSeconds > 0) {
                 append(". Подождите $waitTimeSeconds сек.")
             }
         }
@@ -99,7 +101,7 @@ object HuaweiErrorMapper {
         "108001" -> "Неверное имя пользователя"
         "108002" -> "Неверный пароль администратора"
         "108003" -> "Пользователь уже вошёл в систему или сессия занята"
-        "108006" -> "Неверный пароль"
+        "108006" -> "Роутер отклонил учётные данные: имя пользователя, пароль или SCRAM-доказательство (108006)"
         "108007" -> "Вход временно заблокирован после нескольких неудачных попыток"
         "108009" -> "Ошибка входа: учётные данные или состояние сессии отклонены (108009)"
         "108010" -> "Учётная запись уже авторизована в другой активной сессии"

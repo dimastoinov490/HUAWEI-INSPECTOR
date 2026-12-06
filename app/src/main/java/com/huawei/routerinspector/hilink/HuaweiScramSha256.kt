@@ -32,17 +32,23 @@ sealed class ScramValidationResult {
 /**
  * CONFIRMED IN DEX (HiLink 9.0.1.323: com.huawei.app.common.c.b & lib.utils.j).
  *
- * Implements Huawei HiLink SCRAM-SHA256:
+ * Implements Huawei HiLink SCRAM-SHA256.
+ *
+ * IMPORTANT: HiLink inverts the HMAC argument order relative to RFC 5802. The router calls its
+ * `HmacSHA256(message, key)` helper, so every step RFC 5802 defines as HMAC(key = X, msg = Y)
+ * is computed here as `hmacSha256(key = Y, data = X)`. Any other order is rejected by firmware
+ * with error 108006.
+ *
  * - firstnonce: 64 lowercase hex chars generated via SecureRandom (32 bytes)
  * - finalnonce: servernonce
  * - AuthMsg = firstnonce + "," + servernonce + "," + servernonce
- * - SaltedPassword = PBKDF2-HMAC-SHA256(UTF8(password), hexDecode(salt), iterations, 32)
- * - ClientKey = HMAC-SHA256(SaltedPassword, "Client Key")
- * - ServerKey = HMAC-SHA256(SaltedPassword, "Server Key")
+ * - SaltedPassword = PBKDF2-HMAC-SHA256(UTF8(password), hexDecode(salt), iterations, 32) — NOT inverted
+ * - ClientKey = HMAC(key = "Client Key", msg = SaltedPassword)
+ * - ServerKey = HMAC(key = "Server Key", msg = SaltedPassword)
  * - StoredKey = SHA-256(ClientKey)
- * - ClientSignature = HMAC-SHA256(StoredKey, AuthMsg)
+ * - ClientSignature = HMAC(key = AuthMsg, msg = StoredKey)
  * - ClientProof = hexLower(ClientKey XOR ClientSignature)
- * - ServerSignature = hexLower(HMAC-SHA256(ServerKey, AuthMsg))
+ * - ServerSignature = hexLower(HMAC(key = AuthMsg, msg = ServerKey))
  */
 object HuaweiScramSha256 {
 
@@ -158,16 +164,19 @@ object HuaweiScramSha256 {
         val saltedPassword = pbkdf2HmacSha256(pwBytes, validation.saltBytes, validation.iterations)
         Arrays.fill(pwBytes, 0.toByte())
 
-        val clientKey = hmacSha256(saltedPassword, "Client Key".toByteArray(Charsets.UTF_8))
-        val serverKey = hmacSha256(saltedPassword, "Server Key".toByteArray(Charsets.UTF_8))
+        // Huawei order: HMAC(key = label, msg = SaltedPassword)
+        val clientKey = hmacSha256("Client Key".toByteArray(Charsets.UTF_8), saltedPassword)
+        val serverKey = hmacSha256("Server Key".toByteArray(Charsets.UTF_8), saltedPassword)
         Arrays.fill(saltedPassword, 0.toByte())
 
         val storedKey = sha256(clientKey)
-        val clientSignature = hmacSha256(storedKey, authMessageBytes)
+        // Huawei order: HMAC(key = AuthMsg, msg = StoredKey)
+        val clientSignature = hmacSha256(authMessageBytes, storedKey)
         val clientProof = ByteArray(32) { i ->
             (clientKey[i].toInt() xor clientSignature[i].toInt()).toByte()
         }
-        val serverSignature = hmacSha256(serverKey, authMessageBytes)
+        // Huawei order: HMAC(key = AuthMsg, msg = ServerKey)
+        val serverSignature = hmacSha256(authMessageBytes, serverKey)
 
         Arrays.fill(clientKey, 0.toByte())
         Arrays.fill(storedKey, 0.toByte())

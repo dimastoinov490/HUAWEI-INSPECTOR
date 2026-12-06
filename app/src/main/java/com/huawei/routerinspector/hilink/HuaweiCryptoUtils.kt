@@ -65,6 +65,10 @@ object HuaweiCryptoUtils {
         }
     }
 
+    /**
+     * Raw HMAC-SHA256 primitive in RFC order (key, message). Do not build a HiLink SCRAM proof with
+     * it directly: [HuaweiScramSha256.computeProof] deliberately inverts the arguments.
+     */
     fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray =
         HuaweiScramSha256.hmacSha256(key, data)
 

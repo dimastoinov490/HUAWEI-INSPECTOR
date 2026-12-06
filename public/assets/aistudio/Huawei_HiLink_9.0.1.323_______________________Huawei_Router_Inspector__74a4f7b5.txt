@@ -115,12 +115,15 @@ finalnonce  = servernonce
 AuthMsg     = firstnonce + "," + servernonce + "," + servernonce
 saltBytes   = hexDecode(salt)                       // j.x: lowercase, пары символов
 Salted      = PBKDF2-HMAC-SHA256(utf8(password), saltBytes, iterations, dkLen = 32)
-ClientKey   = HMAC-SHA256(key=Salted, "Client Key")
-ServerKey   = HMAC-SHA256(key=Salted, "Server Key")
+
+// ВАЖНО: j.a(message, key) — это HmacSHA256(message, key), т.е. порядок аргументов
+// ОБРАТЕН RFC 5802. PBKDF2 не инвертируется (там key = password, msg = block).
+ClientKey   = HMAC-SHA256(key="Client Key", msg=Salted)
+ServerKey   = HMAC-SHA256(key="Server Key", msg=Salted)
 StoredKey   = SHA-256(ClientKey)
-ClientSig   = HMAC-SHA256(key=StoredKey, AuthMsg)
+ClientSig   = HMAC-SHA256(key=AuthMsg, msg=StoredKey)
 ClientProof = ClientKey XOR ClientSig   → hex в нижнем регистре (BigInteger.toString(16) + нули до 64 символов)
-ServerSig   = HMAC-SHA256(key=ServerKey, AuthMsg) → hex в нижнем регистре
+ServerSig   = HMAC-SHA256(key=AuthMsg, msg=ServerKey) → hex в нижнем регистре
 
 - Итерации берутся из ответа сервера (iterations), длина ключа 32 байта: CONFIRMED IN DEX. Соль — hex-строка из ответа.
 - Оговорка по PBKDF2: реализация j.a([B,[B,int,int) считает число блоков как max(dkLen, 32) (а не ceil(dkLen/32)), но возвращает первые 32 байта. Для dkLen=32 результат совпадает со стандартным PBKDF2-HMAC-SHA256. В Kotlin используйте стандартный PBKDF2WithHmacSHA256 (на Android 26+) или собственную реализацию (ниже).
@@ -131,24 +134,29 @@ ServerSig   = HMAC-SHA256(key=ServerKey, AuthMsg) → hex в нижнем рег
 
 if errorCode != 0                         -> loginFail(errorCode)
 if serversignature != ServerSig           -> loginFail   // "serversignature exame fail"
-rsaHash = hex(HMAC-SHA256(key=hexDecode(rsan), data=ServerKey))
-if rsapubkeysignature != rsaHash          -> loginFail   // "rsapubkeysignature exame fail"
+rsaHash = hex(HMAC-SHA256(key=hexDecode(rsan), data=ServerKey))   // порядок не подтверждён ответом
 RSA.publicKey = RSAPublicKey(n=rsan(hex), e=rsae(hex))  // lib.utils.v.a(n,e); utils.b.a(PublicKey)
 loginSuccess
 
-Сравнение — String.equals (регистр важен). Успешным вход считается только при errorCode == 0 и обеих подписях.
+Сравнение подписей — String.equals (регистр важен). В APK расхождение rsapubkeysignature даёт
+loginFail, но точный порядок аргументов этого HMAC снятым ответом не подтверждён, поэтому
+в HuaweiRsaVerifier подпись сверяется с ОБОИМИ порядками и вход не блокирует: обязательны
+rsan/rsae и верная serversignature, а несовпадение rsapubkeysignature — диагностический флаг
+(Verified.rsaPubKeySignatureVerified). Успех — errorCode == 0 и верная serversignature.
 
 Где RSA-ключ применяется дальше (например, при смене пароля): NOT ESTABLISHED. Для режима «только чтение» ключ достаточно проверить и сохранить. WebserverGetPublicKeyBuilder (/api/webserver/publickey) относится к несcram-пути с шифрованием; детали NOT ESTABLISHED.
 
-4.4 Контрольный вектор (синтетический, посчитан по этой реконструкции, НЕ с роутера)
+4.4 Контрольный вектор (синтетический, посчитан независимо от Kotlin-кода, НЕ с роутера)
 
 пароль TestPassw0rd, соль 0011223344556677 8899aabbccddeeff×2 (32 байта, без пробела), iterations=100, firstnonce=a×64, servernonce=a×64+b×32:
 
 - Salted: 532d5b175093d22db1f90e7c5ed4df57501e6043677576bae011e144540c20ab
-- ClientProof: c9ba73254d683fa94542c087f33d1e399afc2479ef2497535b2283487f7e0a71
-- ServerSignature: bb476a04a02832a372144ce8e489d1db68449223bfca93a40aa3090dc43f0475
+- ClientProof: 1df552ccbad5d43b8665a0ee8d52c5a8be872c70f20a85d7099a2674e4085443
+- ServerSignature: e32f2cf8b2f4600625b6faddf92558d30a1f7399f8a74e913e30cc90f812a700
 
-Вектор проверяет внутреннюю согласованность Kotlin-кода с описанием. С роутером его сравнить нельзя.
+Вектор пересчитан с инвертированным порядком HMAC (Python: hmac.new(key=AuthMsg/метка, msg=Salted/ключ))
+и проверяет внутреннюю согласованность с реализацией. Старые значения c9ba73…/bb476a… соответствуют
+порядку RFC 5802 и больше не должны воспроизводиться. С роутером вектор сравнить нельзя.
 
 5. MBB legacy /api/user/login (CONFIRMED IN DEX, entity.b.b.t.d.a())
 
@@ -234,7 +242,7 @@ TLS: lib.d.a.e(Z) подгружает root_v1.pem и router_ca.bks для HTTPS
 5. firstnonce = 64 hex, POST challenge_login {username="admin", firstnonce, mode=1}.
 6. Посчитать SCRAM по 4.2.
 7. POST authentication_login {clientproof, finalnonce=servernonce}.
-8. Проверить serversignature и rsapubkeysignature (4.3). Успех — только если обе подписи верны.
+8. Проверить serversignature (обязательно) и rsapubkeysignature (диагностика, 4.3): несовпадение RSA-подписи вход не блокирует.
 9. Для следующих запросов: обновлять cookie и токен из заголовков каждого ответа.
 
 10.2 Заголовки и формат
@@ -254,11 +262,12 @@ object HuaweiScramSha256 {
   fun proof(password: String, saltHex: String, iter: Int, first: String, server: String): Pair<String,String> {
     val auth = "$first,$server,$server".toByteArray()
     val salted = pbkdf2(password.toByteArray(Charsets.UTF_8), hex(saltHex), iter)
-    val ck = hmac(salted, "Client Key".toByteArray()); val sk = hmac(salted, "Server Key".toByteArray())
+    // Huawei order: key = метка/AuthMsg, msg = Salted/StoredKey/ServerKey (обратно RFC 5802)
+    val ck = hmac("Client Key".toByteArray(), salted); val sk = hmac("Server Key".toByteArray(), salted)
     val stored = java.security.MessageDigest.getInstance("SHA-256").digest(ck)
-    val sig = hmac(stored, auth)
+    val sig = hmac(auth, stored)
     val proof = ByteArray(32) { (ck[it].toInt() xor sig[it].toInt()).toByte() }
-    return proof.toHex() to hmac(sk, auth).toHex()   // clientproof, expectedServerSignature (lowercase hex)
+    return proof.toHex() to hmac(auth, sk).toHex()   // clientproof, expectedServerSignature (lowercase hex)
   }
 }
 
