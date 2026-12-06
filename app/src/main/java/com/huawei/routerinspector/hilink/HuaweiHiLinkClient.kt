@@ -336,7 +336,7 @@ class HuaweiHiLinkClient(
 
         val needsRelogin = resp.statusCode in listOf(401, 403) ||
             resp.apiError?.isSessionExpired == true ||
-            (resp.apiError?.isAuthRequired == true && resp.apiError?.isCsrfError != true)
+            resp.apiError?.isAuthRequired == true
 
         if (needsRelogin && reloginProvider != null) {
             if (resp.apiError?.isSessionExpired == true) {
