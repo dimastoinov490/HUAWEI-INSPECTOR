@@ -1,5 +1,6 @@
 package com.huawei.routerinspector.ui.components
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -144,6 +145,7 @@ fun InspectorCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize()
                 .background(glassBrush)
                 .padding(contentPadding),
             content = content
