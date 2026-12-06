@@ -1,15 +1,19 @@
-name: Build Signed Release APK
+name: Build Debug APK
 
 on:
   push:
     branches:
       - main
       - master
+  pull_request:
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
-  build-release:
-    name: Test & Build Signed Release APK
+  build-debug:
+    name: Test & Build Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -47,57 +51,45 @@ jobs:
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode Release Keystore from Secrets
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Prepare debug keystore
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Missing required GitHub Secrets: ANDROID_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD"
-            exit 1
-          fi
-          KEYSTORE_FILE="${RUNNER_TEMP}/upload-keystore.jks"
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
-          if [ ! -s "$KEYSTORE_FILE" ]; then
-            echo "::error::Decoded keystore is empty."
-            exit 1
-          fi
-          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias upload >/dev/null
-          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-
-      - name: Prepare debug keystore for unit tests
-        run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -s debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
+          if [ ! -s debug.keystore ]; then
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
 
-      - name: Run Unit Tests & Assemble Signed Release APK
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Run Unit Tests & Assemble Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --stacktrace
+          ./gradlew testDebugUnitTest assembleDebug --stacktrace
 
-      - name: Verify APK Signature & Prepare Artifact
+      - name: Verify Debug APK & Signature
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
-          APK_SOURCE="app/build/outputs/apk/release/app-release.apk"
-          APK_TARGET="Huawei-Router-Inspector-release.apk"
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ ! -s "$APK_SOURCE" ]; then
-            echo "::error::Release APK was not produced at $APK_SOURCE"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Debug APK was not produced at $APK_PATH"
             exit 1
           fi
-          "$APKSIGNER" verify --print-certs "$APK_SOURCE"
-          cp "$APK_SOURCE" "$APK_TARGET"
-          ls -lh "$APK_TARGET"
+          "$APKSIGNER" verify --print-certs "$APK_PATH"
+          ls -lh "$APK_PATH"
 
-      - name: Upload Signed Release APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Huawei-Router-Inspector-release
-          path: Huawei-Router-Inspector-release.apk
+          name: Huawei-Router-Inspector-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
