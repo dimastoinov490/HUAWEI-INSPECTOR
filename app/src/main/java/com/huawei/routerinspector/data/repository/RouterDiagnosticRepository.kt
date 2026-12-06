@@ -692,7 +692,7 @@ class RouterDiagnosticRepository(
                 status = DiagnosticStepStatus.PASS,
                 detail = buildString {
                     append("Авторизован (${session.username})")
-                    if (session.rsaKeyVerified) append(" • ServerSignature & RSA verified")
+                    if (session.rsaKeyVerified) append(" • ServerSignature проверена, RSA-ключ получен")
                 },
                 provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )

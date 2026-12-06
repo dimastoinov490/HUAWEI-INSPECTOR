@@ -409,7 +409,7 @@ fun RouterLoginFormContent(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "ServerSignature & rsapubkeysignature проверены",
+                        text = "ServerSignature проверена • RSA-ключ получен",
                         style = MaterialTheme.typography.bodySmall,
                         color = StatusSuccess
                     )

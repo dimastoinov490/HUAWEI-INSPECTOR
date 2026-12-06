@@ -168,6 +168,22 @@ class HuaweiScramCryptoUnitTest {
         assertTrue(verified.serverNonceMatchesPrefix)
         assertTrue(verified.rsaPubKeySignatureVerified)
 
+        // The router inverts HMAC arguments, so the RSA signature is accepted in this order too
+        val huaweiOrderRsaSig = HuaweiScramSha256.bytesToHex(
+            HuaweiScramSha256.hmacSha256(proof.serverKeyBytes, HuaweiScramSha256.hexToBytes(rsaN))
+        )
+        val huaweiOrder = HuaweiRsaVerifier.verifyServerAuthResponse(
+            errorCode = 0,
+            serverSignature = proof.expectedServerSignatureHex,
+            expectedServerSignature = proof.expectedServerSignatureHex,
+            rsaPubKeySignature = huaweiOrderRsaSig,
+            rsaNHex = rsaN,
+            rsaEHex = rsaE,
+            serverKeyBytes = proof.serverKeyBytes
+        )
+        assertTrue(huaweiOrder is ScramServerVerificationResult.Verified)
+        assertTrue((huaweiOrder as ScramServerVerificationResult.Verified).rsaPubKeySignatureVerified)
+
         // Case-sensitive serversignature failure
         val badSig = HuaweiRsaVerifier.verifyServerAuthResponse(
             errorCode = 0,
