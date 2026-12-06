@@ -7,6 +7,9 @@ import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.WebUiAuthProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -79,9 +82,46 @@ sealed class HiLinkAuthOutcome {
     ) : HiLinkAuthOutcome()
 }
 
+/**
+ * Single cookie jar for the whole authorization flow. Cookies are owned by [HuaweiSessionManager]
+ * (they must stay in sync with its CSRF token state), so the jar only bridges OkHttp and it.
+ */
+class HuaweiSessionCookieJar(
+    private val sessionManager: HuaweiSessionManager
+) : CookieJar {
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        val header = sessionManager.buildCookieHeader().orEmpty()
+        if (header.isBlank()) return emptyList()
+        return header.split(';').mapNotNull { pair ->
+            val trimmed = pair.trim()
+            val eqIdx = trimmed.indexOf('=')
+            if (eqIdx <= 0) return@mapNotNull null
+            val name = trimmed.substring(0, eqIdx).trim()
+            val value = trimmed.substring(eqIdx + 1).trim()
+            if (name.isEmpty() || value.isEmpty()) return@mapNotNull null
+            try {
+                Cookie.Builder()
+                    .name(name)
+                    .value(value)
+                    .hostOnlyDomain(url.host)
+                    .path("/")
+                    .build()
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+    }
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (cookies.isEmpty()) return
+        sessionManager.updateFromSetCookieHeaders(cookies.map { "${it.name}=${it.value}" })
+    }
+}
+
 class HuaweiHiLinkClient(
     private val sessionManager: HuaweiSessionManager,
-    private val httpClient: OkHttpClient = defaultOkHttpClient()
+    private val httpClient: OkHttpClient = defaultOkHttpClient(sessionManager)
 ) {
 
     private val detector by lazy { HuaweiRouterDetector(this) }
@@ -111,10 +151,15 @@ class HuaweiHiLinkClient(
         }
 
         val htmlBody = htmlRes.body.orEmpty()
-        val metaCsrf = extractMetaCsrfToken(htmlBody)
-        if (!metaCsrf.isNullOrBlank()) {
-            sessionManager.pushCsrfToken(metaCsrf)
-            notes.add("В HTML обнаружен <meta name=\"csrf_token\">")
+        val metaCsrfTokens = extractMetaCsrfTokens(htmlBody)
+        when {
+            metaCsrfTokens.size == 1 -> {
+                sessionManager.pushCsrfToken(metaCsrfTokens.single())
+                notes.add("В HTML обнаружен <meta name=\"csrf_token\">")
+            }
+            metaCsrfTokens.size > 1 -> notes.add(
+                "В HTML найдено несколько разных csrf_token (${metaCsrfTokens.size}); токен берётся только из SesTokInfo"
+            )
         }
 
         val candidateScripts = (extractScriptSrcs(htmlBody).filter {
@@ -444,14 +489,26 @@ class HuaweiHiLinkClient(
         }
 
         return try {
-            val csrf2 = sessionManager.popOrPeekCsrfToken() ?: csrf1
+            var csrf2 = sessionManager.popOrPeekCsrfToken()
+            if (csrf2 == null && refreshTokensInternal(baseUrl, profile)) {
+                csrf2 = sessionManager.popOrPeekCsrfToken()
+            }
             val authXml = HuaweiXmlCodec.buildRequestXml(
                 linkedMapOf(
                     "clientproof" to proofResult.clientProofHex,
                     "finalnonce" to serverNonce
                 )
             )
-            val authResp = executePostXml("$baseUrl/api/user/authentication_login", authXml, csrf2)
+            var authResp = executePostXml("$baseUrl/api/user/authentication_login", authXml, csrf2 ?: csrf1)
+            // 125003 means the CSRF token was stale or absent: refresh the session once and
+            // repeat the very same request once. A second 125003 is reported, not retried.
+            if (authResp.apiError?.isCsrfError == true && refreshTokensInternal(baseUrl, profile)) {
+                authResp = executePostXml(
+                    "$baseUrl/api/user/authentication_login",
+                    authXml,
+                    sessionManager.popOrPeekCsrfToken()
+                )
+            }
             if (!authResp.reachable) {
                 return HiLinkAuthOutcome.Failure(
                     reason = authResp.errorMessage ?: "Ошибка соединения при authentication_login",
@@ -551,7 +608,7 @@ class HuaweiHiLinkClient(
         passwordType: Int,
         profile: WebUiAuthProfile
     ): HiLinkAuthOutcome {
-        val csrfToken = sessionManager.popOrPeekCsrfToken().orEmpty()
+        var csrfToken = sessionManager.popOrPeekCsrfToken().orEmpty()
         if (csrfToken.isEmpty() && profile.tokenEndpoint != null) {
             return HiLinkAuthOutcome.Failure(
                 reason = "Ошибка CSRF: не удалось получить токен из /api/webserver/SesTokInfo",
@@ -560,21 +617,31 @@ class HuaweiHiLinkClient(
         }
 
         val normalizedType = if (passwordType == 4) 4 else 3
-        val encodedPassword = if (normalizedType == 4) {
-            HuaweiCryptoUtils.encodePasswordType4(username, password, csrfToken)
-        } else {
-            HuaweiCryptoUtils.encodePasswordType3(password)
+        // type 4 mixes the CSRF token into the hash, so the body must be rebuilt whenever the
+        // token is refreshed.
+        fun buildLoginXml(token: String): String {
+            val encodedPassword = if (normalizedType == 4) {
+                HuaweiCryptoUtils.encodePasswordType4(username, password, token)
+            } else {
+                HuaweiCryptoUtils.encodePasswordType3(password)
+            }
+            return HuaweiXmlCodec.buildRequestXml(
+                linkedMapOf(
+                    "Username" to username,
+                    "password_type" to normalizedType.toString(),
+                    "Password" to encodedPassword
+                )
+            )
         }
 
-        val requestXml = HuaweiXmlCodec.buildRequestXml(
-            linkedMapOf(
-                "Username" to username,
-                "password_type" to normalizedType.toString(),
-                "Password" to encodedPassword
-            )
-        )
-
-        val resp = executePostXml("$baseUrl/api/user/login", requestXml, csrfToken.ifEmpty { null })
+        var resp = executePostXml("$baseUrl/api/user/login", buildLoginXml(csrfToken), csrfToken.ifEmpty { null })
+        if (resp.apiError?.isCsrfError == true && refreshTokensInternal(baseUrl, profile)) {
+            val refreshedToken = sessionManager.popOrPeekCsrfToken().orEmpty()
+            if (refreshedToken.isNotEmpty()) {
+                csrfToken = refreshedToken
+                resp = executePostXml("$baseUrl/api/user/login", buildLoginXml(csrfToken), csrfToken)
+            }
+        }
         if (!resp.reachable) {
             return HiLinkAuthOutcome.Failure(
                 reason = resp.errorMessage ?: "Ошибка соединения при попытке входа",
@@ -922,7 +989,7 @@ class HuaweiHiLinkClient(
                     if (setCookies.isNotEmpty()) {
                         sessionManager.updateFromSetCookieHeaders(setCookies)
                     }
-                    tokenHeaders.forEach { sessionManager.pushCsrfToken(it) }
+                    sessionManager.acceptResponseCsrfTokens(tokenHeaders)
                 }
 
                 val headers = response.headers.names().flatMap { name ->
@@ -1045,12 +1112,23 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun extractMetaCsrfToken(html: String): String? {
+    /**
+     * Collects every distinct `csrf_token` meta value. HiLink pages can contain more than one
+     * meta tag and the first one is not necessarily the active token, so ambiguity is not
+     * resolved by guessing: TokInfo from SesTokInfo stays authoritative.
+     */
+    private fun extractMetaCsrfTokens(html: String): List<String> {
         val regex1 = Regex("<meta[^>]+name=[\"']csrf_token[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
         val regex2 = Regex("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+name=[\"']csrf_token[\"']", RegexOption.IGNORE_CASE)
-        return regex1.find(html)?.groupValues?.getOrNull(1)?.trim()
-            ?: regex2.find(html)?.groupValues?.getOrNull(1)?.trim()
+        return (regex1.findAll(html).mapNotNull { it.groupValues.getOrNull(1) } +
+            regex2.findAll(html).mapNotNull { it.groupValues.getOrNull(1) })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
     }
+
+    private fun extractMetaCsrfToken(html: String): String? = extractMetaCsrfTokens(html).singleOrNull()
 
     private fun extractScriptSrcs(html: String): List<String> {
         val regex = Regex("<script[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
@@ -1100,7 +1178,8 @@ class HuaweiHiLinkClient(
         // Confirmed in DEX (lib.d.a)
         private const val USER_AGENT = "MobileControl"
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        fun defaultOkHttpClient(sessionManager: HuaweiSessionManager): OkHttpClient = OkHttpClient.Builder()
+            .cookieJar(HuaweiSessionCookieJar(sessionManager))
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .writeTimeout(4, TimeUnit.SECONDS)
