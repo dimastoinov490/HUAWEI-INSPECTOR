@@ -526,6 +526,9 @@ class HuaweiHiLinkClient(
                     if (!verification.serverNonceMatchesPrefix) {
                         notes.add("Примечание безопасности: servernonce не начинается с firstnonce")
                     }
+                    if (!verification.rsaPubKeySignatureVerified) {
+                        notes.add("Диагностика: rsapubkeysignature не совпала ни с одним порядком HMAC (вход разрешён)")
+                    }
                     HiLinkAuthOutcome.Success(
                         baseUrl = baseUrl,
                         profile = profile.copy(
@@ -905,17 +908,21 @@ class HuaweiHiLinkClient(
             httpClient.newCall(request).execute().use { response ->
                 val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
                 val setCookies = response.headers("Set-Cookie")
-                val tokenHeader = response.header("__RequestVerificationTokenone")
-                    ?: response.header("__RequestVerificationTokenTwo")
-                    ?: response.header("__RequestVerificationToken")
+                // HiLink rotates CSRF tokens in FIFO order through `…Tokenone` and `…TokenTwo`:
+                // enqueue both in arrival order so the oldest token is used for the next request.
+                val tokenHeaders = mutableListOf<String>()
+                response.header("__RequestVerificationTokenone")?.let { tokenHeaders.add(it) }
+                response.header("__RequestVerificationTokenTwo")?.let { tokenHeaders.add(it) }
+                if (tokenHeaders.isEmpty()) {
+                    response.header("__RequestVerificationToken")?.let { tokenHeaders.add(it) }
+                }
+                val tokenHeader = tokenHeaders.firstOrNull()
 
                 if (updateSession) {
                     if (setCookies.isNotEmpty()) {
                         sessionManager.updateFromSetCookieHeaders(setCookies)
                     }
-                    if (!tokenHeader.isNullOrBlank()) {
-                        sessionManager.pushCsrfToken(tokenHeader)
-                    }
+                    tokenHeaders.forEach { sessionManager.pushCsrfToken(it) }
                 }
 
                 val headers = response.headers.names().flatMap { name ->

@@ -309,7 +309,7 @@ fun RouterLoginFormContent(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "Блокировка входа роутером (waitTime)",
+                                text = "Роутер временно блокирует вход",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = StatusWarning
                             )

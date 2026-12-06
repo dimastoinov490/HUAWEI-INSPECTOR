@@ -8,7 +8,8 @@ import java.security.spec.RSAPublicKeySpec
 sealed class ScramServerVerificationResult {
     data class Verified(
         val rsaPublicKey: RSAPublicKey?,
-        val serverNonceMatchesPrefix: Boolean
+        val serverNonceMatchesPrefix: Boolean,
+        val rsaPubKeySignatureVerified: Boolean
     ) : ScramServerVerificationResult()
 
     data class Failed(
@@ -21,8 +22,14 @@ sealed class ScramServerVerificationResult {
  * Verifies SCRAM server authentication response per HiLink 9.0.1.323 DEX (c.b$4.onResponse & lib.utils.v.a):
  * 1. errorCode == 0 (if present)
  * 2. Case-sensitive equality: serversignature == expectedServerSignature
- * 3. Case-sensitive equality: rsapubkeysignature == hex(HMAC-SHA256(key = hexDecode(rsan), data = ServerKey))
+ * 3. `rsapubkeysignature` is compared against BOTH HMAC argument orders and reported through
+ *    [Verified.rsaPubKeySignatureVerified]; a mismatch is diagnostic only and does not block login,
+ *    because the order this firmware uses is not yet confirmed by an observed successful response.
+ *    `rsan`/`rsae` are still required to build the public key.
  * 4. Constructs RSAPublicKey from hex rsan (modulus) and rsae (exponent).
+ *
+ * `serversignature` is verified against the Huawei-order value produced by
+ * [HuaweiScramSha256.computeProof] (HMAC(key = AuthMsg, msg = ServerKey)).
  *
  * Defensive enhancement (NOT confirmed in original APK): checks `serverNonce.startsWith(firstNonce)`.
  */
@@ -57,9 +64,9 @@ object HuaweiRsaVerifier {
         val cleanRsaE = rsaEHex?.trim()
         val cleanRsaSig = rsaPubKeySignature?.trim()
 
-        if (cleanRsaN.isNullOrEmpty() || cleanRsaE.isNullOrEmpty() || cleanRsaSig.isNullOrEmpty()) {
+        if (cleanRsaN.isNullOrEmpty() || cleanRsaE.isNullOrEmpty()) {
             return ScramServerVerificationResult.Failed(
-                reason = "В ответе сервера отсутствуют RSA-параметры или подпись rsapubkeysignature"
+                reason = "В ответе сервера отсутствуют RSA-параметры (rsan/rsae)"
             )
         }
 
@@ -71,14 +78,12 @@ object HuaweiRsaVerifier {
             )
         }
 
-        val computedRsaHmacHex = HuaweiScramSha256.bytesToHex(
+        // HiLink inverts HMAC arguments, so accept both orders until the router confirms one.
+        val rsaSigCandidates = listOf(
+            HuaweiScramSha256.hmacSha256(key = serverKeyBytes, data = rsaNBytes),
             HuaweiScramSha256.hmacSha256(key = rsaNBytes, data = serverKeyBytes)
-        )
-        if (cleanRsaSig != computedRsaHmacHex) {
-            return ScramServerVerificationResult.Failed(
-                reason = "Проверка подписи RSA-ключа (rsapubkeysignature) не пройдена"
-            )
-        }
+        ).map { HuaweiScramSha256.bytesToHex(it) }
+        val rsaPubKeySignatureVerified = !cleanRsaSig.isNullOrEmpty() && cleanRsaSig in rsaSigCandidates
 
         val publicKey = buildRsaPublicKey(cleanRsaN, cleanRsaE)
             ?: return ScramServerVerificationResult.Failed(
@@ -93,7 +98,8 @@ object HuaweiRsaVerifier {
 
         return ScramServerVerificationResult.Verified(
             rsaPublicKey = publicKey,
-            serverNonceMatchesPrefix = prefixMatches
+            serverNonceMatchesPrefix = prefixMatches,
+            rsaPubKeySignatureVerified = rsaPubKeySignatureVerified
         )
     }
 

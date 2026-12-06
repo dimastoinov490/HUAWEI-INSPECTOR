@@ -367,7 +367,8 @@ class HuaweiSessionManager(
         remainingAttempts: Int? = null,
         waitTimeSeconds: Int? = null
     ) {
-        val lockoutUntil = if (waitTimeSeconds != null && waitTimeSeconds > 0) {
+        // `waitTime` alone (1s etc.) is a throttle hint, not a lockout: only 108007 blocks retries.
+        val lockoutUntil = if (errorCode == "108007" && waitTimeSeconds != null && waitTimeSeconds > 0) {
             System.currentTimeMillis() + waitTimeSeconds * 1000L
         } else {
             null

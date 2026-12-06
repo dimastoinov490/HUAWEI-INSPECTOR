@@ -5,6 +5,7 @@ import com.huawei.routerinspector.hilink.HuaweiErrorMapper
 import com.huawei.routerinspector.hilink.HuaweiJsonCodec
 import com.huawei.routerinspector.hilink.HuaweiRsaVerifier
 import com.huawei.routerinspector.hilink.HuaweiScramSha256
+import com.huawei.routerinspector.hilink.HuaweiTokenManager
 import com.huawei.routerinspector.hilink.HuaweiXmlCodec
 import com.huawei.routerinspector.hilink.JsonParseResult
 import com.huawei.routerinspector.hilink.ScramServerVerificationResult
@@ -23,7 +24,7 @@ import java.util.Base64
 class HuaweiScramCryptoUnitTest {
 
     @Test
-    fun `synthetic scram sha256 test vector matches exact report output`() {
+    fun `synthetic scram sha256 test vector matches independently computed Huawei-order vector`() {
         val password = "TestPassw0rd"
         val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
         val iterations = 100
@@ -47,13 +48,19 @@ class HuaweiScramCryptoUnitTest {
             firstNonce = firstNonce,
             serverNonce = serverNonce
         )
+        // Computed independently of this code base (Python: hashlib.pbkdf2_hmac + hmac.new with the
+        // reversed argument order the router uses: hmac.new(key, msg), i.e. key = AuthMsg / labels).
         assertEquals(
-            "c9ba73254d683fa94542c087f33d1e399afc2479ef2497535b2283487f7e0a71",
+            "1df552ccbad5d43b8665a0ee8d52c5a8be872c70f20a85d7099a2674e4085443",
             proof.clientProofHex
         )
         assertEquals(
-            "bb476a04a02832a372144ce8e489d1db68449223bfca93a40aa3090dc43f0475",
+            "e32f2cf8b2f4600625b6faddf92558d30a1f7399f8a74e913e30cc90f812a700",
             proof.expectedServerSignatureHex
+        )
+        // RFC 5802 order (the old implementation) must NOT be produced anymore.
+        assertFalse(
+            proof.clientProofHex == "c9ba73254d683fa94542c087f33d1e399afc2479ef2497535b2283487f7e0a71"
         )
     }
 
@@ -159,6 +166,7 @@ class HuaweiScramCryptoUnitTest {
         assertNotNull(verified.rsaPublicKey)
         assertEquals(BigInteger(rsaE, 16), verified.rsaPublicKey?.publicExponent)
         assertTrue(verified.serverNonceMatchesPrefix)
+        assertTrue(verified.rsaPubKeySignatureVerified)
 
         // Case-sensitive serversignature failure
         val badSig = HuaweiRsaVerifier.verifyServerAuthResponse(
@@ -172,7 +180,7 @@ class HuaweiScramCryptoUnitTest {
         )
         assertTrue(badSig is ScramServerVerificationResult.Failed)
 
-        // Tampered rsapubkeysignature failure
+        // Tampered rsapubkeysignature is reported as a diagnostic flag, not as a login blocker
         val badRsa = HuaweiRsaVerifier.verifyServerAuthResponse(
             errorCode = 0,
             serverSignature = proof.expectedServerSignatureHex,
@@ -182,7 +190,9 @@ class HuaweiScramCryptoUnitTest {
             rsaEHex = rsaE,
             serverKeyBytes = proof.serverKeyBytes
         )
-        assertTrue(badRsa is ScramServerVerificationResult.Failed)
+        assertTrue(badRsa is ScramServerVerificationResult.Verified)
+        assertFalse((badRsa as ScramServerVerificationResult.Verified).rsaPubKeySignatureVerified)
+        assertNotNull(badRsa.rsaPublicKey)
 
         // Non-zero errorCode failure
         val badCode = HuaweiRsaVerifier.verifyServerAuthResponse(
@@ -245,5 +255,31 @@ class HuaweiScramCryptoUnitTest {
         assertTrue(HuaweiErrorMapper.fromCode("100002").isUnsupportedApi)
         assertTrue(HuaweiErrorMapper.fromCode("100003").isAuthRequired)
         assertFalse(HuaweiErrorMapper.fromCode("108006").isLockedOut)
+
+        // `waitTime` next to 108006 is a throttle hint, not a lockout
+        val throttled = HuaweiErrorMapper.fromCode("108006", remainingAttempts = 2, waitTimeSeconds = 1)
+        assertFalse(throttled.isLockedOut)
+        assertTrue(throttled.isWrongCredentials)
+        assertTrue(throttled.userMessage.contains("108006"))
+    }
+
+    @Test
+    fun `csrf token queue is FIFO and consumes the oldest token first`() {
+        val manager = HuaweiTokenManager()
+        manager.pushTokenHeader("TOK_A#TOK_B#TOK_C")
+        assertEquals("TOK_A", manager.peekToken())
+        assertEquals("TOK_A", manager.consumeOrPeekToken())
+
+        manager.pushTokenHeader("TOK_D")
+        assertEquals("TOK_B", manager.consumeOrPeekToken())
+        assertEquals("TOK_C", manager.consumeOrPeekToken())
+
+        // The last queued token is reused instead of being dropped
+        assertEquals("TOK_D", manager.consumeOrPeekToken())
+        assertEquals("TOK_D", manager.consumeOrPeekToken())
+
+        // A new Set-Cookie means a new session: stale tokens are dropped
+        manager.onSetCookieReceived()
+        assertNull(manager.peekToken())
     }
 }
