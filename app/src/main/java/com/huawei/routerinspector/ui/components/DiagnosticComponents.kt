@@ -120,7 +120,7 @@ fun InspectorCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalInspectorPalette.current
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     val glassBrush = if (containerColor != null) {
         Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
     } else if (highlighted) {
@@ -156,6 +156,7 @@ fun InspectorCard(
             modifier = modifier.fillMaxWidth(),
             color = Color.Transparent,
             shape = shape,
+            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, borderBrush)
         ) {
             innerContent()
@@ -165,6 +166,7 @@ fun InspectorCard(
             modifier = modifier.fillMaxWidth(),
             color = Color.Transparent,
             shape = shape,
+            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, borderBrush)
         ) {
             innerContent()
