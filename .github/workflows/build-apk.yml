@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - master
+      - freebuff/0e615a69d753ca41b4ed950a
   pull_request:
     branches:
       - main
