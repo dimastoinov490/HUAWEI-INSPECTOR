@@ -19,7 +19,14 @@ data class InspectorPalette(
     val cardSurface: Color,
     val secondarySurface: Color,
     val elevatedSurface: Color,
-    val borderSubtle: Color
+    val borderSubtle: Color,
+    val backdropTop: Color,
+    val backdropBottom: Color,
+    val glassTop: Color,
+    val glassBottom: Color,
+    val glassBorderStart: Color,
+    val glassBorderEnd: Color,
+    val ambientGlow: Color
 )
 
 val DeepTechNavyPalette = InspectorPalette(
@@ -28,7 +35,14 @@ val DeepTechNavyPalette = InspectorPalette(
     cardSurface = CardSurface,
     secondarySurface = SecondarySurface,
     elevatedSurface = ElevatedSurface,
-    borderSubtle = BorderSubtle
+    borderSubtle = BorderSubtle,
+    backdropTop = BackdropTop,
+    backdropBottom = BackdropBottom,
+    glassTop = GlassCardTop,
+    glassBottom = GlassCardBottom,
+    glassBorderStart = GlassBorderStart,
+    glassBorderEnd = GlassBorderEnd,
+    ambientGlow = AmbientGlowBlue
 )
 
 val AmoledDarkPalette = InspectorPalette(
@@ -37,7 +51,14 @@ val AmoledDarkPalette = InspectorPalette(
     cardSurface = AmoledCardSurface,
     secondarySurface = AmoledSecondarySurface,
     elevatedSurface = AmoledElevatedSurface,
-    borderSubtle = AmoledBorderSubtle
+    borderSubtle = AmoledBorderSubtle,
+    backdropTop = AmoledBackdropTop,
+    backdropBottom = AmoledBackground,
+    glassTop = AmoledGlassTop,
+    glassBottom = AmoledGlassBottom,
+    glassBorderStart = AmoledGlowBorderStart,
+    glassBorderEnd = AmoledGlowBorderEnd,
+    ambientGlow = BlueMuted.copy(alpha = 0.25f)
 )
 
 val LocalInspectorPalette = staticCompositionLocalOf { DeepTechNavyPalette }
@@ -76,9 +97,9 @@ private fun buildColorScheme(palette: InspectorPalette) = darkColorScheme(
 
 private val InspectorShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(26.dp)
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

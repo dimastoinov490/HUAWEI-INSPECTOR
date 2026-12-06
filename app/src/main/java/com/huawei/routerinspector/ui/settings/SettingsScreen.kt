@@ -1,9 +1,8 @@
 package com.huawei.routerinspector.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +59,7 @@ import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 
@@ -137,13 +135,14 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Password-only Auth & Router IP Card
+        // 2. Auth & Router IP Card
         item {
             InspectorCard {
                 SectionHeader(
                     title = "Роутер и авторизация",
                     subtitle = "Адрес EMUI WebUI, протокол и пароль администратора",
-                    icon = Icons.Filled.Key
+                    icon = Icons.Filled.Key,
+                    accentColor = CyanAccent
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -232,13 +231,14 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Auto-Refresh Telemetry Interval
+        // 3. Auto-Refresh Interval
         item {
             InspectorCard {
                 SectionHeader(
                     title = "Интервал автообновления",
                     subtitle = "Периодический опрос телеметрии без повторного входа",
-                    icon = Icons.Filled.Autorenew
+                    icon = Icons.Filled.Autorenew,
+                    accentColor = BlueAccent
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
@@ -269,7 +269,8 @@ fun SettingsScreen(
                 SectionHeader(
                     title = "Тема оформления",
                     subtitle = "Цветовая палитра интерфейса",
-                    icon = Icons.Filled.ColorLens
+                    icon = Icons.Filled.ColorLens,
+                    accentColor = PurpleAccent
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
@@ -300,7 +301,8 @@ fun SettingsScreen(
                 SectionHeader(
                     title = "Диагностика API и отчёт",
                     subtitle = "Детальная матрица эндпоинтов, заголовков и протокола",
-                    icon = Icons.Filled.BugReport
+                    icon = Icons.Filled.BugReport,
+                    accentColor = CyanAccent
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = palette.borderSubtle)
@@ -335,7 +337,8 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, palette.glassBorderStart)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ContentCopy,

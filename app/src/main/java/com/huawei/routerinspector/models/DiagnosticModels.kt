@@ -354,6 +354,12 @@ data class DailyTrafficEntry(
     val totalBytes: Long get() = downloadBytes + uploadBytes
 }
 
+data class SpeedSample(
+    val timestampMillis: Long,
+    val downloadBytesPerSec: Long,
+    val uploadBytesPerSec: Long
+)
+
 data class TrafficStatsInfo(
     val available: Boolean = false,
     val currentDownloadRateBytesPerSec: Long? = null,
@@ -424,6 +430,7 @@ data class DiagnosticSnapshot(
     val mobileNetwork: MobileNetworkInfo = MobileNetworkInfo(),
     val radioSignal: RadioSignalInfo = RadioSignalInfo(),
     val trafficStats: TrafficStatsInfo = TrafficStatsInfo(),
+    val speedHistory: List<SpeedSample> = emptyList(),
     val wifiInfo: WifiInfo = WifiInfo(),
     val capabilityMatrix: List<CapabilityEntry> = emptyList(),
     val discoveredApis: List<DiscoveredApiEndpoint> = emptyList(),

@@ -94,4 +94,17 @@ class RouterDiagnosticsUnitTest {
         assertEquals(ConfidenceStatus.CONFIRMED, identity.firmwareVersion.confidence)
         assertEquals("CL1E5576M", identity.hardwareVersion.value)
     }
+
+    @Test
+    fun `diagnostic snapshot starts with empty real speedHistory and records real samples only`() {
+        val initial = com.huawei.routerinspector.models.DiagnosticSnapshot()
+        assertTrue(initial.speedHistory.isEmpty())
+
+        val s1 = com.huawei.routerinspector.models.SpeedSample(1000L, 2_500_000L, 450_000L)
+        val s2 = com.huawei.routerinspector.models.SpeedSample(2000L, 3_100_000L, 520_000L)
+        val updated = initial.copy(speedHistory = listOf(s1, s2))
+        assertEquals(2, updated.speedHistory.size)
+        assertEquals(2_500_000L, updated.speedHistory.first().downloadBytesPerSec)
+        assertEquals(520_000L, updated.speedHistory.last().uploadBytesPerSec)
+    }
 }

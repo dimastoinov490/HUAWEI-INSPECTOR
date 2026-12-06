@@ -26,6 +26,7 @@ import com.huawei.routerinspector.models.ProtocolScheme
 import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.RadioSignalInfo
 import com.huawei.routerinspector.models.SessionInfo
+import com.huawei.routerinspector.models.SpeedSample
 import com.huawei.routerinspector.models.TrafficStatsInfo
 import com.huawei.routerinspector.models.WifiInfo
 import com.huawei.routerinspector.utils.NetworkUtils
@@ -100,6 +101,7 @@ class RouterDiagnosticRepository(
                     targetHost = newGateway,
                     connectionState = ConnectionState.IDLE,
                     timestampMillis = null,
+                    speedHistory = emptyList(),
                     sessionInfo = sessionManager.sessionInfo.value,
                     summaryMessage = "Обнаружена смена Wi-Fi: шлюз $newGateway"
                 )
@@ -187,6 +189,7 @@ class RouterDiagnosticRepository(
                     available = false,
                     unavailableReason = "Роутер недоступен"
                 ),
+                speedHistory = emptyList(),
                 wifiInfo = WifiInfo(
                     available = false,
                     unavailableReason = "Роутер недоступен"
@@ -318,6 +321,7 @@ class RouterDiagnosticRepository(
                     mobileNetwork = MobileNetworkInfo(available = false, unavailableReason = "Сессия завершена"),
                     radioSignal = RadioSignalInfo(available = false, unavailableReason = "Сессия завершена"),
                     trafficStats = TrafficStatsInfo(available = false, unavailableReason = "Сессия завершена"),
+                    speedHistory = emptyList(),
                     wifiInfo = WifiInfo(available = false, unavailableReason = "Сессия завершена")
                 )
                 updated.copy(diagnosticSteps = buildDiagnosticSteps(updated, null))
@@ -399,14 +403,30 @@ class RouterDiagnosticRepository(
             addAll(discovery.errors)
         }
 
+        val nowMillis = System.currentTimeMillis()
+        val updatedSpeedHistory = if (traffic.available &&
+            (traffic.currentDownloadRateBytesPerSec != null || traffic.currentUploadRateBytesPerSec != null)
+        ) {
+            (baseSnapshot.speedHistory + SpeedSample(
+                timestampMillis = nowMillis,
+                downloadBytesPerSec = (traffic.currentDownloadRateBytesPerSec ?: 0L).coerceAtLeast(0L),
+                uploadBytesPerSec = (traffic.currentUploadRateBytesPerSec ?: 0L).coerceAtLeast(0L)
+            )).takeLast(24)
+        } else if (!effectiveAuth && !traffic.available) {
+            emptyList()
+        } else {
+            baseSnapshot.speedHistory
+        }
+
         val result = baseSnapshot.copy(
-            timestampMillis = System.currentTimeMillis(),
+            timestampMillis = nowMillis,
             sessionInfo = currentSession,
             deviceInfo = deviceInfo,
             monitoringStatus = monStatus,
             mobileNetwork = mobileNet,
             radioSignal = radioSignal,
             trafficStats = traffic,
+            speedHistory = updatedSpeedHistory,
             wifiInfo = wifiInfo,
             capabilityMatrix = discovery.capabilityMatrix,
             discoveredApis = discovery.discoveredEndpoints,

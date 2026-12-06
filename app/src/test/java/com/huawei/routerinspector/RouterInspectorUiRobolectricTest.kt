@@ -163,4 +163,35 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithText("Пошаговая диагностика (13 шагов)").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Location: /html/index.html?origin=abc").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `dashboard quick wifi tile opens dedicated WifiScreen and back button returns`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dashboard_screen_list")
+            .performScrollToNode(hasTestTag("quick_tile_wifi"))
+        composeTestRule.onNodeWithTag("quick_tile_wifi").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Параметры Wi-Fi").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wifi_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("nav_overview").assertIsDisplayed()
+    }
+
+    @Test
+    fun `traffic screen switches period filter tabs cleanly`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("nav_traffic").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("traffic_period_daily").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Суточная статистика").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("traffic_period_monthly").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Месячная статистика").assertIsDisplayed()
+    }
 }

@@ -1,7 +1,11 @@
 package com.huawei.routerinspector.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -26,7 +31,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
@@ -34,13 +41,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DailyTrafficEntry
+import com.huawei.routerinspector.models.SpeedSample
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BrandEmblemCoral
 import com.huawei.routerinspector.ui.theme.BrandEmblemRed
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.StatusWarning
@@ -82,6 +92,239 @@ fun HuaweiFanEmblem(
                 drawPath(path = petalPath, brush = brush)
             }
         }
+    }
+}
+
+/**
+ * Pure Jetpack Compose hardware visualization of a modern dual-antenna Huawei LTE/Wi-Fi router
+ * resting inside concentric cyan holographic network rings and subtle reactive LED glow.
+ */
+@Composable
+fun HuaweiRouterHeroCanvas(
+    connectionState: ConnectionState,
+    isAuthenticated: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "routerPulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseAlpha"
+    )
+
+    val ringAccent = when {
+        connectionState == ConnectionState.UNREACHABLE -> StatusError
+        connectionState == ConnectionState.PROBING -> CyanAccent
+        connectionState == ConnectionState.CONNECTED && isAuthenticated -> CyanAccent
+        connectionState == ConnectionState.CONNECTED || connectionState == ConnectionState.PARTIAL -> BlueAccent
+        else -> BlueAccent.copy(alpha = 0.7f)
+    }
+
+    val ledColor = when {
+        connectionState == ConnectionState.UNREACHABLE -> StatusError
+        connectionState == ConnectionState.PROBING -> CyanAccent
+        connectionState == ConnectionState.CONNECTED && isAuthenticated -> StatusSuccess
+        connectionState == ConnectionState.CONNECTED || connectionState == ConnectionState.PARTIAL -> StatusWarning
+        else -> TextTertiary
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Ambient radial aura behind router
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    ringAccent.copy(alpha = 0.24f * pulse),
+                    PurpleAccent.copy(alpha = 0.10f),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.50f, h * 0.56f),
+                radius = w * 0.58f
+            ),
+            radius = w * 0.58f,
+            center = Offset(w * 0.50f, h * 0.56f)
+        )
+
+        // Concentric glowing base holographic rings
+        val baseCenterY = h * 0.72f
+        val ringSpecs = listOf(
+            Triple(0.92f, 0.28f, 0.24f * pulse),
+            Triple(0.76f, 0.22f, 0.46f * pulse),
+            Triple(0.60f, 0.17f, 0.72f * pulse)
+        )
+        ringSpecs.forEach { (wFrac, hFrac, alpha) ->
+            val rw = w * wFrac
+            val rh = h * hFrac
+            drawOval(
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        ringAccent.copy(alpha = alpha * 0.3f),
+                        CyanAccent.copy(alpha = alpha),
+                        ringAccent.copy(alpha = alpha * 0.3f)
+                    )
+                ),
+                topLeft = Offset((w - rw) / 2f, baseCenterY - rh / 2f),
+                size = Size(rw, rh),
+                style = Stroke(width = 1.6.dp.toPx())
+            )
+        }
+
+        // Back subtle wave arcs behind antennas
+        val wavePath1 = Path().apply {
+            moveTo(w * 0.04f, h * 0.34f)
+            cubicTo(w * 0.28f, h * 0.20f, w * 0.55f, h * 0.45f, w * 0.96f, h * 0.24f)
+        }
+        val wavePath2 = Path().apply {
+            moveTo(w * 0.06f, h * 0.44f)
+            cubicTo(w * 0.32f, h * 0.30f, w * 0.62f, h * 0.52f, w * 0.95f, h * 0.36f)
+        }
+        drawPath(
+            path = wavePath1,
+            color = CyanAccent.copy(alpha = 0.22f * pulse),
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = wavePath2,
+            color = PurpleAccent.copy(alpha = 0.18f * pulse),
+            style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // Left & Right dual upright router antennas
+        val antBodyBrush = Brush.verticalGradient(
+            listOf(Color(0xFFF6F9FF), Color(0xFFD6E2F5), Color(0xFFA7B8D6))
+        )
+        val leftAntX = w * 0.27f
+        val rightAntX = w * 0.74f
+        val antW = w * 0.056f
+
+        // Left antenna (taller back-left perspective)
+        drawRoundRect(
+            brush = antBodyBrush,
+            topLeft = Offset(leftAntX, h * 0.14f),
+            size = Size(antW, h * 0.42f),
+            cornerRadius = CornerRadius(antW * 0.5f, antW * 0.5f)
+        )
+        // Right antenna (slightly lower front-right perspective)
+        drawRoundRect(
+            brush = antBodyBrush,
+            topLeft = Offset(rightAntX, h * 0.22f),
+            size = Size(antW, h * 0.40f),
+            cornerRadius = CornerRadius(antW * 0.5f, antW * 0.5f)
+        )
+
+        // Isometric router chassis points
+        val pTop = Offset(w * 0.44f, h * 0.46f)
+        val pRight = Offset(w * 0.85f, h * 0.59f)
+        val pBottom = Offset(w * 0.54f, h * 0.77f)
+        val pLeft = Offset(w * 0.16f, h * 0.61f)
+        val thickness = h * 0.085f
+
+        // Drop shadow under chassis
+        val shadowPath = Path().apply {
+            moveTo(pLeft.x, pLeft.y + thickness * 1.15f)
+            lineTo(pBottom.x, pBottom.y + thickness * 1.25f)
+            lineTo(pRight.x, pRight.y + thickness * 1.15f)
+            lineTo(pTop.x, pTop.y + thickness)
+            close()
+        }
+        drawPath(shadowPath, color = Color(0xFF01040B).copy(alpha = 0.72f))
+
+        // Front-left bevel face
+        val frontLeftFace = Path().apply {
+            moveTo(pLeft.x, pLeft.y)
+            lineTo(pBottom.x, pBottom.y)
+            lineTo(pBottom.x, pBottom.y + thickness)
+            lineTo(pLeft.x, pLeft.y + thickness)
+            close()
+        }
+        drawPath(
+            path = frontLeftFace,
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFB7C6E0), Color(0xFF8396BA)),
+                start = pLeft,
+                end = pBottom
+            )
+        )
+
+        // Front-right bevel face
+        val frontRightFace = Path().apply {
+            moveTo(pBottom.x, pBottom.y)
+            lineTo(pRight.x, pRight.y)
+            lineTo(pRight.x, pRight.y + thickness)
+            lineTo(pBottom.x, pBottom.y + thickness)
+            close()
+        }
+        drawPath(
+            path = frontRightFace,
+            brush = Brush.linearGradient(
+                listOf(Color(0xFF9FB0D1), Color(0xFF6B7FA3)),
+                start = pBottom,
+                end = pRight
+            )
+        )
+
+        // Top glossy white/silver deck
+        val topDeck = Path().apply {
+            moveTo(pTop.x, pTop.y)
+            lineTo(pRight.x, pRight.y)
+            lineTo(pBottom.x, pBottom.y)
+            lineTo(pLeft.x, pLeft.y)
+            close()
+        }
+        drawPath(
+            path = topDeck,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFFFFF), Color(0xFFE6EEFA), Color(0xFFC8D7EF)),
+                start = pTop,
+                end = pBottom
+            )
+        )
+        drawPath(
+            path = topDeck,
+            color = Color.White.copy(alpha = 0.65f),
+            style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round)
+        )
+
+        // Subtle center emblem dot/mark on router top deck
+        val centerDeck = Offset(
+            (pTop.x + pBottom.x + pLeft.x + pRight.x) / 4f,
+            (pTop.y + pBottom.y + pLeft.y + pRight.y) / 4f
+        )
+        drawCircle(
+            color = BrandEmblemRed.copy(alpha = 0.78f),
+            radius = w * 0.025f,
+            center = centerDeck
+        )
+
+        // Glowing reactive front LED status strip
+        val ledStart = Offset(
+            pLeft.x + (pBottom.x - pLeft.x) * 0.34f,
+            pLeft.y + (pBottom.y - pLeft.y) * 0.34f + thickness * 0.52f
+        )
+        val ledEnd = Offset(
+            pLeft.x + (pBottom.x - pLeft.x) * 0.64f,
+            pLeft.y + (pBottom.y - pLeft.y) * 0.64f + thickness * 0.52f
+        )
+        drawLine(
+            color = ledColor.copy(alpha = 0.45f * pulse),
+            start = ledStart,
+            end = ledEnd,
+            strokeWidth = 6.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = ledColor,
+            start = ledStart,
+            end = ledEnd,
+            strokeWidth = 2.6.dp.toPx(),
+            cap = StrokeCap.Round
+        )
     }
 }
 
@@ -132,7 +375,7 @@ fun CircularSignalGauge(
     val palette = LocalInspectorPalette.current
     val animatedProgress by animateFloatAsState(
         targetValue = if (hasData) progressFraction.coerceIn(0.06f, 1f) else 0f,
-        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
         label = "signalGaugeProgress"
     )
 
@@ -142,15 +385,15 @@ fun CircularSignalGauge(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 11.dp.toPx()
-            val inset = strokePx / 2f + 4.dp.toPx()
+            val inset = strokePx / 2f + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
 
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        if (hasData) BlueAccent.copy(alpha = 0.16f) else palette.secondarySurface.copy(alpha = 0.25f),
-                        palette.cardSurface.copy(alpha = 0.55f),
+                        if (hasData) CyanAccent.copy(alpha = 0.16f) else palette.secondarySurface.copy(alpha = 0.25f),
+                        palette.cardSurface.copy(alpha = 0.65f),
                         Color.Transparent
                     ),
                     radius = size.minDimension * 0.52f
@@ -159,7 +402,7 @@ fun CircularSignalGauge(
             )
 
             drawCircle(
-                color = palette.cardSurface.copy(alpha = 0.92f),
+                color = palette.cardSurface.copy(alpha = 0.90f),
                 radius = (size.minDimension - inset * 2f) * 0.47f
             )
 
@@ -175,7 +418,7 @@ fun CircularSignalGauge(
 
             if (animatedProgress > 0f) {
                 drawArc(
-                    color = accentColor.copy(alpha = 0.20f),
+                    color = accentColor.copy(alpha = 0.22f),
                     startAngle = 135f,
                     sweepAngle = 270f * animatedProgress,
                     useCenter = false,
@@ -187,6 +430,7 @@ fun CircularSignalGauge(
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(
+                            PurpleAccent,
                             BlueAccent,
                             CyanAccent,
                             accentColor
@@ -209,18 +453,18 @@ fun CircularSignalGauge(
             SignalBarsIndicator(
                 activeBars = activeBars,
                 totalBars = 5,
-                activeColor = if (hasData) BlueAccent else TextTertiary,
+                activeColor = if (hasData) CyanAccent else TextTertiary,
                 inactiveColor = palette.borderSubtle,
                 barWidth = 6.dp,
-                maxHeight = 32.dp,
+                maxHeight = 30.dp,
                 spacing = 4.dp
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = primarySignalText,
                 style = MonoTextStyle.copy(
-                    fontSize = 26.sp,
-                    lineHeight = 30.sp,
+                    fontSize = 25.sp,
+                    lineHeight = 29.sp,
                     fontWeight = FontWeight.Bold
                 ),
                 color = if (hasData) TextPrimary else TextSecondary
@@ -235,44 +479,125 @@ fun CircularSignalGauge(
     }
 }
 
+/**
+ * Dual-wave smooth speed chart driven exclusively by real SpeedSample readings from the router.
+ * Never fabricates wave spikes when fewer than 2 real samples exist.
+ */
 @Composable
-fun TrafficAreaWave(
+fun DualTrafficWaveChart(
+    samples: List<SpeedSample>,
     hasData: Boolean,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val lineColor = if (hasData) CyanAccent else palette.borderSubtle
+    Box(modifier = modifier) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val padTop = 6.dp.toPx()
+            val padBottom = 4.dp.toPx()
+            val usableH = (h - padTop - padBottom).coerceAtLeast(8f)
 
-        val linePath = Path().apply {
-            moveTo(0f, h * 0.85f)
-            cubicTo(w * 0.20f, h * 0.72f, w * 0.34f, h * 0.82f, w * 0.50f, h * 0.52f)
-            cubicTo(w * 0.64f, h * 0.28f, w * 0.78f, h * 0.45f, w, h * 0.16f)
-        }
+            // Horizontal subtle reference lines
+            listOf(0.28f, 0.62f).forEach { yFrac ->
+                val y = padTop + usableH * yFrac
+                drawLine(
+                    color = palette.borderSubtle.copy(alpha = 0.40f),
+                    start = Offset(0f, y),
+                    end = Offset(w, y),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                )
+            }
 
-        val fillPath = Path().apply {
-            addPath(linePath)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
+            if (!hasData || samples.size < 2) {
+                // Honest calm baseline when fewer than 2 real telemetry points exist
+                val baseDlY = h - padBottom - usableH * 0.22f
+                val baseUlY = h - padBottom - usableH * 0.10f
+                drawLine(
+                    color = CyanAccent.copy(alpha = if (hasData) 0.55f else 0.24f),
+                    start = Offset(0f, baseDlY),
+                    end = Offset(w, baseDlY),
+                    strokeWidth = 1.8.dp.toPx()
+                )
+                drawLine(
+                    color = PurpleAccent.copy(alpha = if (hasData) 0.45f else 0.20f),
+                    start = Offset(0f, baseUlY),
+                    end = Offset(w, baseUlY),
+                    strokeWidth = 1.5.dp.toPx()
+                )
+                return@Canvas
+            }
 
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    lineColor.copy(alpha = if (hasData) 0.28f else 0.08f),
-                    Color.Transparent
+            val maxRate = samples.maxOf { maxOf(it.downloadBytesPerSec, it.uploadBytesPerSec) }
+                .coerceAtLeast(1024L)
+                .toFloat()
+
+            fun buildSmoothLine(values: List<Float>): Pair<Path, Path> {
+                val points = values.mapIndexed { idx, v ->
+                    val x = if (values.size == 1) w else w * idx.toFloat() / (values.size - 1).toFloat()
+                    val norm = (v / maxRate).coerceIn(0.03f, 0.96f)
+                    val y = h - padBottom - usableH * norm
+                    Offset(x, y)
+                }
+                val line = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    for (i in 0 until points.lastIndex) {
+                        val p0 = points[i]
+                        val p1 = points[i + 1]
+                        val ctrlX = (p0.x + p1.x) / 2f
+                        cubicTo(ctrlX, p0.y, ctrlX, p1.y, p1.x, p1.y)
+                    }
+                }
+                val area = Path().apply {
+                    addPath(line)
+                    lineTo(points.last().x, h)
+                    lineTo(points.first().x, h)
+                    close()
+                }
+                return line to area
+            }
+
+            val (dlLine, dlArea) = buildSmoothLine(samples.map { it.downloadBytesPerSec.toFloat() })
+            val (ulLine, ulArea) = buildSmoothLine(samples.map { it.uploadBytesPerSec.toFloat() })
+
+            // Download fill + stroke (Cyan / Blue)
+            drawPath(
+                path = dlArea,
+                brush = Brush.verticalGradient(
+                    listOf(CyanAccent.copy(alpha = 0.28f), BlueAccent.copy(alpha = 0.06f), Color.Transparent)
                 )
             )
-        )
-        drawPath(
-            path = linePath,
-            color = lineColor.copy(alpha = if (hasData) 0.85f else 0.35f),
-            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-        )
+            drawPath(
+                path = dlLine,
+                color = CyanAccent,
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+
+            // Upload fill + stroke (Purple)
+            drawPath(
+                path = ulArea,
+                brush = Brush.verticalGradient(
+                    listOf(PurpleAccent.copy(alpha = 0.25f), Color.Transparent)
+                )
+            )
+            drawPath(
+                path = ulLine,
+                color = PurpleAccent,
+                style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        if (samples.size < 2) {
+            Text(
+                text = if (hasData) "Накопление динамики скорости…" else "Ожидание данных скорости",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextTertiary,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 4.dp)
+            )
+        }
     }
 }
 
@@ -289,7 +614,7 @@ fun DailyTrafficBarChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(124.dp),
+                .height(128.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
@@ -307,7 +632,7 @@ fun DailyTrafficBarChart(
                     Canvas(
                         modifier = Modifier
                             .width(22.dp)
-                            .height(94.dp)
+                            .height(96.dp)
                     ) {
                         drawRoundRect(
                             color = palette.secondarySurface,
@@ -320,7 +645,7 @@ fun DailyTrafficBarChart(
 
                         if (ulH > 0f) {
                             drawRoundRect(
-                                color = BlueAccent,
+                                brush = Brush.verticalGradient(listOf(PurpleAccent, BlueAccent)),
                                 topLeft = Offset(0f, topY),
                                 size = Size(size.width, ulH + 2f),
                                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
@@ -328,7 +653,7 @@ fun DailyTrafficBarChart(
                         }
                         if (dlH > 0f) {
                             drawRoundRect(
-                                color = CyanAccent,
+                                brush = Brush.verticalGradient(listOf(CyanAccent, BlueAccent)),
                                 topLeft = Offset(0f, topY + ulH),
                                 size = Size(size.width, dlH),
                                 cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())

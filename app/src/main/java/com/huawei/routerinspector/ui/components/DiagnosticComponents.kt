@@ -5,12 +5,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,12 +33,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConfidenceStatus
@@ -44,11 +53,13 @@ import com.huawei.routerinspector.models.DiagnosticFailureCategory
 import com.huawei.routerinspector.models.DiagnosticStepResult
 import com.huawei.routerinspector.models.DiagnosticStepStatus
 import com.huawei.routerinspector.models.ProvenanceTag
+import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
@@ -67,46 +78,212 @@ enum class CheckIndicatorState {
 }
 
 @Composable
+fun NextGenBackdropBox(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = LocalInspectorPalette.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(palette.backdropTop, palette.background, palette.backdropBottom)
+                )
+            )
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            palette.ambientGlow,
+                            PurpleAccent.copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.28f, size.height * 0.14f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.28f, size.height * 0.14f)
+                )
+            },
+        content = content
+    )
+}
+
+@Composable
 fun InspectorCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     containerColor: Color? = null,
+    contentPadding: Dp = 16.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalInspectorPalette.current
-    val shape = RoundedCornerShape(18.dp)
-    val baseColor = containerColor ?: palette.cardSurface
-    val bg = if (highlighted) palette.elevatedSurface.copy(alpha = 0.82f) else baseColor
-    val borderColor = if (highlighted) CyanAccent.copy(alpha = 0.35f) else palette.borderSubtle
+    val shape = RoundedCornerShape(20.dp)
+    val glassBrush = if (containerColor != null) {
+        Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
+    } else if (highlighted) {
+        Brush.verticalGradient(
+            listOf(
+                palette.elevatedSurface.copy(alpha = 0.85f),
+                palette.glassBottom
+            )
+        )
+    } else {
+        Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom))
+    }
+
+    val borderBrush = if (highlighted) {
+        Brush.linearGradient(listOf(CyanAccent.copy(alpha = 0.55f), BlueAccent.copy(alpha = 0.28f)))
+    } else {
+        Brush.linearGradient(listOf(palette.glassBorderStart, palette.glassBorderEnd))
+    }
+
+    val innerContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(glassBrush)
+                .padding(contentPadding),
+            content = content
+        )
+    }
 
     if (onClick != null) {
         Surface(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
-            color = bg,
+            color = Color.Transparent,
             shape = shape,
-            border = BorderStroke(1.dp, borderColor),
-            tonalElevation = if (highlighted) 2.dp else 0.dp
+            border = BorderStroke(1.dp, borderBrush)
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                content = content
-            )
+            innerContent()
         }
     } else {
         Surface(
             modifier = modifier.fillMaxWidth(),
-            color = bg,
+            color = Color.Transparent,
             shape = shape,
-            border = BorderStroke(1.dp, borderColor),
-            tonalElevation = if (highlighted) 2.dp else 0.dp
+            border = BorderStroke(1.dp, borderBrush)
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                content = content
+            innerContent()
+        }
+    }
+}
+
+@Composable
+fun NextGenIconBadge(
+    icon: ImageVector,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accentColor.copy(alpha = 0.22f),
+                        accentColor.copy(alpha = 0.08f)
+                    )
+                )
+            )
+            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+@Composable
+fun NextGenGlassTile(
+    title: String,
+    icon: ImageVector,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    testTag: String? = null
+) {
+    val palette = LocalInspectorPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .heightIn(min = 76.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        color = Color.Transparent,
+        shape = shape,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(accentColor.copy(alpha = 0.36f), palette.glassBorderEnd))
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom)))
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            NextGenIconBadge(
+                icon = icon,
+                accentColor = accentColor,
+                size = 36.dp,
+                iconSize = 18.dp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+@Composable
+fun GlassMetricColumnCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = TextPrimary,
+    monospace: Boolean = false
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = if (monospace) {
+                MonoTextStyle.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            } else {
+                MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+            },
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -115,27 +292,19 @@ fun SectionHeader(
     title: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    subtitle: String? = null
+    subtitle: String? = null,
+    accentColor: Color = CyanAccent
 ) {
-    val palette = LocalInspectorPalette.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(palette.secondarySurface),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = CyanAccent,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        NextGenIconBadge(
+            icon = icon,
+            accentColor = accentColor,
+            size = 36.dp,
+            iconSize = 18.dp
+        )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -168,8 +337,8 @@ fun StatusPill(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(containerColor)
-            .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(50))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leadingCheck) {
@@ -493,8 +662,12 @@ fun CompactMetricBox(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(palette.secondarySurface)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
+            .background(palette.secondarySurface.copy(alpha = 0.72f))
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(palette.glassBorderStart.copy(alpha = 0.45f), palette.borderSubtle)),
+                RoundedCornerShape(14.dp)
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
@@ -531,10 +704,10 @@ fun DiagnosticStepRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.secondarySurface)
-            .border(1.dp, palette.borderSubtle, RoundedCornerShape(12.dp))
-            .padding(10.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.secondarySurface.copy(alpha = 0.65f))
+            .border(1.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(

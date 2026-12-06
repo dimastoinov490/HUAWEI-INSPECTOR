@@ -1,7 +1,9 @@
 package com.huawei.routerinspector.ui.diagnostics
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -59,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +78,7 @@ import com.huawei.routerinspector.ui.components.DiagnosticCheckRow
 import com.huawei.routerinspector.ui.components.DiagnosticStepRow
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
+import com.huawei.routerinspector.ui.components.NextGenIconBadge
 import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.RouterLoginFormContent
 import com.huawei.routerinspector.ui.components.SectionHeader
@@ -84,6 +88,7 @@ import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
@@ -149,11 +154,18 @@ fun DiagnosticsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Диагностика",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary
-                )
+                Column {
+                    Text(
+                        text = "Диагностика",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "13-шаговая проверка протокола HiLink",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onOpenSettings,
@@ -167,20 +179,12 @@ fun DiagnosticsScreen(
                             tint = CyanAccent
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(BlueMuted),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.BarChart,
-                            contentDescription = null,
-                            tint = BlueAccent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
+                    NextGenIconBadge(
+                        icon = Icons.Filled.MonitorHeart,
+                        accentColor = CyanAccent,
+                        size = 42.dp,
+                        iconSize = 22.dp
+                    )
                 }
             }
         }
@@ -221,7 +225,7 @@ fun DiagnosticsScreen(
                 )
             }
 
-            InspectorCard {
+            InspectorCard(highlighted = isProbing || snapshot.connectionState == ConnectionState.CONNECTED) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
@@ -230,22 +234,31 @@ fun DiagnosticsScreen(
                         modifier = Modifier
                             .size(56.dp)
                             .clip(CircleShape)
-                            .background(badgeBg),
+                            .background(badgeBg)
+                            .border(1.5.dp, badgeColor.copy(alpha = 0.5f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(badgeColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = iconVec,
-                                contentDescription = null,
-                                tint = Color(0xFF06131C),
-                                modifier = Modifier.size(22.dp)
+                        if (isProbing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.5.dp,
+                                color = CyanAccent
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(badgeColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = iconVec,
+                                    contentDescription = null,
+                                    tint = Color(0xFF06131C),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.width(16.dp))
@@ -352,20 +365,12 @@ fun DiagnosticsScreen(
         item {
             InspectorCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(BlueMuted),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Schedule,
-                            contentDescription = null,
-                            tint = CyanAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    NextGenIconBadge(
+                        icon = Icons.Filled.Schedule,
+                        accentColor = CyanAccent,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
@@ -408,7 +413,7 @@ fun DiagnosticsScreen(
                                 if (isProbing) {
                                     Brush.horizontalGradient(listOf(palette.secondarySurface, palette.secondarySurface))
                                 } else {
-                                    Brush.horizontalGradient(listOf(Color(0xFF1F54C7), BlueAccent))
+                                    Brush.horizontalGradient(listOf(BlueAccent, CyanAccent.copy(alpha = 0.85f)))
                                 }
                             ),
                         contentAlignment = Alignment.Center
@@ -441,26 +446,18 @@ fun DiagnosticsScreen(
         item {
             val hasErrors = snapshot.diagnosticErrors.isNotEmpty()
             InspectorCard(
-                containerColor = if (hasErrors) StatusErrorContainer.copy(alpha = 0.55f) else palette.secondarySurface
+                containerColor = if (hasErrors) StatusErrorContainer.copy(alpha = 0.55f) else null
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(if (hasErrors) StatusErrorContainer else BlueMuted),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lightbulb,
-                            contentDescription = null,
-                            tint = if (hasErrors) StatusError else StatusWarning,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    NextGenIconBadge(
+                        icon = Icons.Filled.Lightbulb,
+                        accentColor = if (hasErrors) StatusError else StatusWarning,
+                        size = 36.dp,
+                        iconSize = 18.dp
+                    )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -486,7 +483,7 @@ fun DiagnosticsScreen(
                         Icon(
                             imageVector = Icons.Filled.Check,
                             contentDescription = null,
-                            tint = BlueAccent,
+                            tint = StatusSuccess,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -500,7 +497,8 @@ fun DiagnosticsScreen(
                 SectionHeader(
                     title = "Подключение и авторизация",
                     subtitle = "Адрес WebUI, режим протокола и сессия администратора",
-                    icon = Icons.Filled.Key
+                    icon = Icons.Filled.Key,
+                    accentColor = CyanAccent
                 )
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -593,7 +591,8 @@ fun DiagnosticsScreen(
                     SectionHeader(
                         title = "Возможности устройства",
                         subtitle = "Статус групп API для обнаруженной прошивки",
-                        icon = Icons.AutoMirrored.Filled.FactCheck
+                        icon = Icons.AutoMirrored.Filled.FactCheck,
+                        accentColor = PurpleAccent
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = palette.borderSubtle)
@@ -638,7 +637,8 @@ fun DiagnosticsScreen(
                     SectionHeader(
                         title = "Пошаговая диагностика (13 шагов)",
                         subtitle = "Последовательность Wi-Fi -> WebUI -> SessionID -> CSRF -> Авторизация -> API",
-                        icon = Icons.AutoMirrored.Filled.FactCheck
+                        icon = Icons.AutoMirrored.Filled.FactCheck,
+                        accentColor = CyanAccent
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     KeyValueRow(
@@ -668,10 +668,10 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 8. Expandable Technical Details with Provenance Badges
+        // 8. Expandable Technical Details
         if (snapshot.discoveredApis.isNotEmpty() || snapshot.httpProbe != null || snapshot.httpsProbe != null) {
             item {
-                InspectorCard(containerColor = palette.secondarySurface) {
+                InspectorCard {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -683,11 +683,11 @@ fun DiagnosticsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.Build,
-                                contentDescription = null,
-                                tint = CyanAccent,
-                                modifier = Modifier.size(18.dp)
+                            NextGenIconBadge(
+                                icon = Icons.Filled.Build,
+                                accentColor = CyanAccent,
+                                size = 32.dp,
+                                iconSize = 17.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -751,7 +751,7 @@ fun DiagnosticsScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(MaterialTheme.colorScheme.surface)
+                                            .background(palette.secondarySurface.copy(alpha = 0.65f))
                                             .padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -823,7 +823,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 9. Export Sanitized Report + Open Settings
+        // 9. Export Report
         if (snapshot.timestampMillis != null) {
             item {
                 OutlinedButton(
@@ -832,7 +832,8 @@ fun DiagnosticsScreen(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("export_report_button"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, palette.glassBorderStart)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.ContentCopy,
@@ -851,7 +852,7 @@ fun DiagnosticsScreen(
 private data class StatusHeroData(
     val color: Color,
     val containerColor: Color,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val icon: ImageVector,
     val title: String,
     val subtitle: String
 )

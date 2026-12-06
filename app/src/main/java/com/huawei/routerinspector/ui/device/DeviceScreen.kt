@@ -49,14 +49,16 @@ import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.VerifiedField
 import com.huawei.routerinspector.ui.components.HuaweiFanEmblem
+import com.huawei.routerinspector.ui.components.HuaweiRouterHeroCanvas
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
+import com.huawei.routerinspector.ui.components.NextGenIconBadge
 import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.SectionHeader
-import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.utils.NetworkUtils
@@ -77,7 +79,9 @@ fun DeviceScreen(
     var htmlExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("device_screen_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -88,11 +92,18 @@ fun DeviceScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Устройство",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary
-                )
+                Column {
+                    Text(
+                        text = "Устройство",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Аппаратные идентификаторы и WebUI",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
                 IconButton(
                     onClick = onCopyAllDeviceInfo,
                     modifier = Modifier
@@ -108,27 +119,33 @@ fun DeviceScreen(
             }
         }
 
-        // 2. Hero Card
+        // 2. Hero Device Visual Card
         item {
-            InspectorCard {
+            InspectorCard(highlighted = info.model.value != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.secondarySurface),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        HuaweiFanEmblem(size = 44.dp)
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
+                    HuaweiRouterHeroCanvas(
+                        connectionState = snapshot.connectionState,
+                        isAuthenticated = isAuthenticated,
+                        modifier = Modifier.size(width = 104.dp, height = 88.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HuaweiFanEmblem(size = 22.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = info.manufacturer.value ?: "HUAWEI",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyanAccent
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = info.model.value ?: "Модель не определена",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -206,7 +223,7 @@ fun DeviceScreen(
             }
         }
 
-        // 4. Expandable Technical Attributes (IMSI, ICCID, MAC1/MAC2, etc.)
+        // 4. Expandable Technical Attributes
         item {
             InspectorCard {
                 Row(
@@ -220,20 +237,12 @@ fun DeviceScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(BlueMuted),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeveloperBoard,
-                                contentDescription = null,
-                                tint = CyanAccent,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
+                        NextGenIconBadge(
+                            icon = Icons.Filled.DeveloperBoard,
+                            accentColor = PurpleAccent,
+                            size = 32.dp,
+                            iconSize = 17.dp
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "Технические характеристики",
@@ -281,13 +290,14 @@ fun DeviceScreen(
             }
         }
 
-        // 5. Provenance & Verification Legend
+        // 5. Provenance Legend
         item {
-            InspectorCard(containerColor = palette.secondarySurface) {
+            InspectorCard {
                 SectionHeader(
                     title = "Источники сведений",
                     subtitle = "Строгое разделение подтверждённых фактов и гипотез",
-                    icon = Icons.Filled.VerifiedUser
+                    icon = Icons.Filled.VerifiedUser,
+                    accentColor = CyanAccent
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -311,10 +321,10 @@ fun DeviceScreen(
             }
         }
 
-        // 6. Optional HTML / WebUI Inspection
+        // 6. Optional HTML Inspection
         if (html != null) {
             item {
-                InspectorCard(containerColor = palette.secondarySurface) {
+                InspectorCard {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -326,11 +336,11 @@ fun DeviceScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Filled.Code,
-                                contentDescription = null,
-                                tint = CyanAccent,
-                                modifier = Modifier.size(18.dp)
+                            NextGenIconBadge(
+                                icon = Icons.Filled.Code,
+                                accentColor = CyanAccent,
+                                size = 32.dp,
+                                iconSize = 17.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -395,7 +405,7 @@ fun DeviceScreen(
                     .heightIn(min = 50.dp)
                     .testTag("copy_all_device_button"),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, palette.borderSubtle)
+                border = BorderStroke(1.dp, palette.glassBorderStart)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
