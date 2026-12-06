@@ -621,6 +621,162 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
     }
 
+    @Test
+    fun `scram auth sends the token rotated by challenge response instead of the stale bootstrap token`() = runTest {
+        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val url = "http://127.0.0.1:${srv.address.port}"
+        val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+        val iterations = 100
+        val rsaNHex = "c1b2a3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91".repeat(2)
+        val rsaEHex = "010001"
+        var firstNonce = ""
+        var serverNonce = ""
+        var authenticated = false
+        var authToken = ""
+
+        srv.createContext("/api/webserver/SesTokInfo") { ex ->
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=SID_ROTATE</SesInfo><TokInfo>TOK_BOOTSTRAP</TokInfo></response>")
+        }
+        srv.createContext("/api/user/state-login") { ex ->
+            val state = if (authenticated) 0 else -1
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><State>$state</State><extern_password_type>1</extern_password_type><password_type>4</password_type></response>"
+            )
+        }
+        srv.createContext("/api/user/challenge_login") { ex ->
+            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
+            firstNonce = fields["firstnonce"].orEmpty()
+            serverNonce = firstNonce + "a".repeat(32)
+            ex.responseHeaders.add("__RequestVerificationToken", "TOK_AFTER_CHALLENGE")
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><salt>$saltHex</salt><iterations>$iterations</iterations><servernonce>$serverNonce</servernonce></response>"
+            )
+        }
+        srv.createContext("/api/user/authentication_login") { ex ->
+            authToken = ex.requestHeaders.getFirst("__RequestVerificationToken").orEmpty()
+            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
+            val expected = huaweiWireScram("RotatePass1", saltHex, iterations, firstNonce, serverNonce)
+            when {
+                authToken != "TOK_AFTER_CHALLENGE" ->
+                    respond(ex, 200, "application/xml", "<error><code>125003</code><message/></error>")
+                fields["clientproof"] == expected.clientProof -> {
+                    authenticated = true
+                    val rsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(rsaNHex)))
+                    respond(
+                        ex,
+                        200,
+                        "application/xml",
+                        "<response><errorCode>0</errorCode><serversignature>${expected.serverSignature}</serversignature>" +
+                            "<rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
+                    )
+                }
+                else -> respond(ex, 200, "application/xml", "<error><code>108006</code></error>")
+            }
+        }
+        srv.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val outcome = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm).login(
+                host = url.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = "RotatePass1",
+                rememberCredentials = false
+            )
+            assertTrue(outcome is HiLinkAuthOutcome.Success)
+            assertEquals("TOK_AFTER_CHALLENGE", authToken)
+        } finally {
+            srv.stop(0)
+        }
+    }
+
+    @Test
+    fun `csrf 125003 on authentication_login refreshes the session once and retries the request`() = runTest {
+        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val url = "http://127.0.0.1:${srv.address.port}"
+        val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+        val iterations = 100
+        val rsaNHex = "c1b2a3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91".repeat(2)
+        val rsaEHex = "010001"
+        var firstNonce = ""
+        var serverNonce = ""
+        var sesTokHits = 0
+        var authAttempts = 0
+        var authenticated = false
+
+        srv.createContext("/api/webserver/SesTokInfo") { ex ->
+            sesTokHits++
+            val token = if (sesTokHits == 1) "TOK_BOOTSTRAP" else "TOK_REFRESHED"
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=SID_RETRY</SesInfo><TokInfo>$token</TokInfo></response>")
+        }
+        srv.createContext("/api/user/state-login") { ex ->
+            val state = if (authenticated) 0 else -1
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><State>$state</State><extern_password_type>1</extern_password_type><password_type>4</password_type></response>"
+            )
+        }
+        srv.createContext("/api/user/challenge_login") { ex ->
+            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
+            firstNonce = fields["firstnonce"].orEmpty()
+            serverNonce = firstNonce + "b".repeat(32)
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><salt>$saltHex</salt><iterations>$iterations</iterations><servernonce>$serverNonce</servernonce></response>"
+            )
+        }
+        srv.createContext("/api/user/authentication_login") { ex ->
+            authAttempts++
+            val token = ex.requestHeaders.getFirst("__RequestVerificationToken").orEmpty()
+            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
+            val expected = huaweiWireScram("RetryPass1", saltHex, iterations, firstNonce, serverNonce)
+            when {
+                token != "TOK_REFRESHED" ->
+                    respond(ex, 200, "application/xml", "<error><code>125003</code><message/></error>")
+                fields["clientproof"] == expected.clientProof -> {
+                    authenticated = true
+                    val rsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(rsaNHex)))
+                    respond(
+                        ex,
+                        200,
+                        "application/xml",
+                        "<response><errorCode>0</errorCode><serversignature>${expected.serverSignature}</serversignature>" +
+                            "<rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
+                    )
+                }
+                else -> respond(ex, 200, "application/xml", "<error><code>108006</code></error>")
+            }
+        }
+        srv.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val outcome = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm).login(
+                host = url.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = "RetryPass1",
+                rememberCredentials = false
+            )
+            assertTrue(outcome is HiLinkAuthOutcome.Success)
+            assertEquals(2, authAttempts)
+            assertTrue(sesTokHits >= 2)
+        } finally {
+            srv.stop(0)
+        }
+    }
+
     private fun assertNullOrBlank(v: String?) {
         assertTrue(v.isNullOrBlank())
     }

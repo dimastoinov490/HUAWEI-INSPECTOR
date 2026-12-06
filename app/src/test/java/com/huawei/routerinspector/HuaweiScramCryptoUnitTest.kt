@@ -280,22 +280,32 @@ class HuaweiScramCryptoUnitTest {
     }
 
     @Test
-    fun `csrf token queue is FIFO and consumes the oldest token first`() {
+    fun `csrf token selection never replays a superseded token before a fresh one`() {
         val manager = HuaweiTokenManager()
         manager.pushTokenHeader("TOK_A#TOK_B#TOK_C")
         assertEquals("TOK_A", manager.peekToken())
         assertEquals("TOK_A", manager.consumeOrPeekToken())
 
-        manager.pushTokenHeader("TOK_D")
+        // Tokens issued in one response are consumed in issue order
         assertEquals("TOK_B", manager.consumeOrPeekToken())
         assertEquals("TOK_C", manager.consumeOrPeekToken())
 
-        // The last queued token is reused instead of being dropped
+        // Drain: the last sent token is only a fallback until the router rotates it
+        assertEquals("TOK_C", manager.consumeOrPeekToken())
+
+        // A token from a newer response supersedes every earlier token: TOK_C must not win
+        manager.acceptResponseTokens(listOf("TOK_D"))
         assertEquals("TOK_D", manager.consumeOrPeekToken())
         assertEquals("TOK_D", manager.consumeOrPeekToken())
+
+        // Two headers of one rotation stay ordered
+        manager.acceptResponseTokens(listOf("TOK_E", "TOK_F"))
+        assertEquals("TOK_E", manager.consumeOrPeekToken())
+        assertEquals("TOK_F", manager.consumeOrPeekToken())
 
         // A new Set-Cookie means a new session: stale tokens are dropped
         manager.onSetCookieReceived()
         assertNull(manager.peekToken())
+        assertFalse(manager.hasToken())
     }
 }

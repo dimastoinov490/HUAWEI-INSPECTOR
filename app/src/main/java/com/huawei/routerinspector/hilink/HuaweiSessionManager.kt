@@ -213,24 +213,46 @@ class HuaweiSessionManager(
         val raw = sesInfo?.trim().orEmpty()
         if (raw.isEmpty()) return
         rawSetCookieHeader = raw
-        if (raw.contains("=")) {
+        val previousSessionId = cookies["SessionID"]
+        val newSessionId: String? = if (raw.contains("=")) {
             val firstPair = raw.substringBefore(";").trim()
             val eqIdx = firstPair.indexOf('=')
-            if (eqIdx > 0) {
+            if (eqIdx <= 0) {
+                null
+            } else {
                 val name = firstPair.substring(0, eqIdx).trim()
                 val value = firstPair.substring(eqIdx + 1).trim()
-                if (value.isNotEmpty() && !value.equals("deleted", ignoreCase = true)) {
-                    cookies[name] = value
+                when {
+                    value.isEmpty() || value.equals("deleted", ignoreCase = true) -> {
+                        cookies.remove(name)
+                        null
+                    }
+                    else -> {
+                        cookies[name] = value
+                        if (name.equals("SessionID", ignoreCase = true)) value else null
+                    }
                 }
             }
         } else {
             cookies["SessionID"] = raw
+            raw
+        }
+        // A different SessionID means a different session: tokens issued for the old cookie are
+        // not valid any more. Keeping them would make the next POST fail with 125003.
+        if (newSessionId != null && !previousSessionId.isNullOrEmpty() && previousSessionId != newSessionId) {
+            tokenManager.onSetCookieReceived()
         }
         syncTokenPresenceFlags()
     }
 
     fun pushCsrfToken(token: String?) {
         tokenManager.pushTokenHeader(token)
+        syncTokenPresenceFlags()
+    }
+
+    /** Response token headers supersede every token issued before them (router rotation). */
+    fun acceptResponseCsrfTokens(tokens: List<String>) {
+        tokenManager.acceptResponseTokens(tokens)
         syncTokenPresenceFlags()
     }
 

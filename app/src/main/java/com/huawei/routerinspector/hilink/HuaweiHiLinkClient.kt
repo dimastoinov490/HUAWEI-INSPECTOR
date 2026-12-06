@@ -111,10 +111,15 @@ class HuaweiHiLinkClient(
         }
 
         val htmlBody = htmlRes.body.orEmpty()
-        val metaCsrf = extractMetaCsrfToken(htmlBody)
-        if (!metaCsrf.isNullOrBlank()) {
-            sessionManager.pushCsrfToken(metaCsrf)
-            notes.add("В HTML обнаружен <meta name=\"csrf_token\">")
+        val metaCsrfTokens = extractMetaCsrfTokens(htmlBody)
+        when {
+            metaCsrfTokens.size == 1 -> {
+                sessionManager.pushCsrfToken(metaCsrfTokens.single())
+                notes.add("В HTML обнаружен <meta name=\"csrf_token\">")
+            }
+            metaCsrfTokens.size > 1 -> notes.add(
+                "В HTML найдено несколько разных csrf_token (${metaCsrfTokens.size}); токен берётся только из SesTokInfo"
+            )
         }
 
         val candidateScripts = (extractScriptSrcs(htmlBody).filter {
@@ -444,14 +449,26 @@ class HuaweiHiLinkClient(
         }
 
         return try {
-            val csrf2 = sessionManager.popOrPeekCsrfToken() ?: csrf1
+            var csrf2 = sessionManager.popOrPeekCsrfToken()
+            if (csrf2 == null && refreshTokensInternal(baseUrl, profile)) {
+                csrf2 = sessionManager.popOrPeekCsrfToken()
+            }
             val authXml = HuaweiXmlCodec.buildRequestXml(
                 linkedMapOf(
                     "clientproof" to proofResult.clientProofHex,
                     "finalnonce" to serverNonce
                 )
             )
-            val authResp = executePostXml("$baseUrl/api/user/authentication_login", authXml, csrf2)
+            var authResp = executePostXml("$baseUrl/api/user/authentication_login", authXml, csrf2 ?: csrf1)
+            // 125003 means the CSRF token was stale or absent: refresh the session once and
+            // repeat the very same request once. A second 125003 is reported, not retried.
+            if (authResp.apiError?.isCsrfError == true && refreshTokensInternal(baseUrl, profile)) {
+                authResp = executePostXml(
+                    "$baseUrl/api/user/authentication_login",
+                    authXml,
+                    sessionManager.popOrPeekCsrfToken()
+                )
+            }
             if (!authResp.reachable) {
                 return HiLinkAuthOutcome.Failure(
                     reason = authResp.errorMessage ?: "Ошибка соединения при authentication_login",
@@ -551,7 +568,7 @@ class HuaweiHiLinkClient(
         passwordType: Int,
         profile: WebUiAuthProfile
     ): HiLinkAuthOutcome {
-        val csrfToken = sessionManager.popOrPeekCsrfToken().orEmpty()
+        var csrfToken = sessionManager.popOrPeekCsrfToken().orEmpty()
         if (csrfToken.isEmpty() && profile.tokenEndpoint != null) {
             return HiLinkAuthOutcome.Failure(
                 reason = "Ошибка CSRF: не удалось получить токен из /api/webserver/SesTokInfo",
@@ -560,21 +577,31 @@ class HuaweiHiLinkClient(
         }
 
         val normalizedType = if (passwordType == 4) 4 else 3
-        val encodedPassword = if (normalizedType == 4) {
-            HuaweiCryptoUtils.encodePasswordType4(username, password, csrfToken)
-        } else {
-            HuaweiCryptoUtils.encodePasswordType3(password)
+        // type 4 mixes the CSRF token into the hash, so the body must be rebuilt whenever the
+        // token is refreshed.
+        fun buildLoginXml(token: String): String {
+            val encodedPassword = if (normalizedType == 4) {
+                HuaweiCryptoUtils.encodePasswordType4(username, password, token)
+            } else {
+                HuaweiCryptoUtils.encodePasswordType3(password)
+            }
+            return HuaweiXmlCodec.buildRequestXml(
+                linkedMapOf(
+                    "Username" to username,
+                    "password_type" to normalizedType.toString(),
+                    "Password" to encodedPassword
+                )
+            )
         }
 
-        val requestXml = HuaweiXmlCodec.buildRequestXml(
-            linkedMapOf(
-                "Username" to username,
-                "password_type" to normalizedType.toString(),
-                "Password" to encodedPassword
-            )
-        )
-
-        val resp = executePostXml("$baseUrl/api/user/login", requestXml, csrfToken.ifEmpty { null })
+        var resp = executePostXml("$baseUrl/api/user/login", buildLoginXml(csrfToken), csrfToken.ifEmpty { null })
+        if (resp.apiError?.isCsrfError == true && refreshTokensInternal(baseUrl, profile)) {
+            val refreshedToken = sessionManager.popOrPeekCsrfToken().orEmpty()
+            if (refreshedToken.isNotEmpty()) {
+                csrfToken = refreshedToken
+                resp = executePostXml("$baseUrl/api/user/login", buildLoginXml(csrfToken), csrfToken)
+            }
+        }
         if (!resp.reachable) {
             return HiLinkAuthOutcome.Failure(
                 reason = resp.errorMessage ?: "Ошибка соединения при попытке входа",
@@ -922,7 +949,7 @@ class HuaweiHiLinkClient(
                     if (setCookies.isNotEmpty()) {
                         sessionManager.updateFromSetCookieHeaders(setCookies)
                     }
-                    tokenHeaders.forEach { sessionManager.pushCsrfToken(it) }
+                    sessionManager.acceptResponseCsrfTokens(tokenHeaders)
                 }
 
                 val headers = response.headers.names().flatMap { name ->
@@ -1045,12 +1072,23 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun extractMetaCsrfToken(html: String): String? {
+    /**
+     * Collects every distinct `csrf_token` meta value. HiLink pages can contain more than one
+     * meta tag and the first one is not necessarily the active token, so ambiguity is not
+     * resolved by guessing: TokInfo from SesTokInfo stays authoritative.
+     */
+    private fun extractMetaCsrfTokens(html: String): List<String> {
         val regex1 = Regex("<meta[^>]+name=[\"']csrf_token[\"'][^>]+content=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
         val regex2 = Regex("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+name=[\"']csrf_token[\"']", RegexOption.IGNORE_CASE)
-        return regex1.find(html)?.groupValues?.getOrNull(1)?.trim()
-            ?: regex2.find(html)?.groupValues?.getOrNull(1)?.trim()
+        return (regex1.findAll(html).mapNotNull { it.groupValues.getOrNull(1) } +
+            regex2.findAll(html).mapNotNull { it.groupValues.getOrNull(1) })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .toList()
     }
+
+    private fun extractMetaCsrfToken(html: String): String? = extractMetaCsrfTokens(html).singleOrNull()
 
     private fun extractScriptSrcs(html: String): List<String> {
         val regex = Regex("<script[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
