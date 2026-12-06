@@ -1,8 +1,8 @@
 package com.huawei.routerinspector.ui.dashboard
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +24,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.R
+import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
@@ -62,18 +67,18 @@ import com.huawei.routerinspector.ui.components.ConnectionStatusBadge
 import com.huawei.routerinspector.ui.components.HuaweiFanEmblem
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.SignalBarsIndicator
+import com.huawei.routerinspector.ui.components.StatusPill
 import com.huawei.routerinspector.ui.components.TrafficAreaWave
 import com.huawei.routerinspector.ui.components.computeSignalColor
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
-import com.huawei.routerinspector.ui.theme.BorderSubtle
-import com.huawei.routerinspector.ui.theme.CardSurface
 import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.CyanMuted
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.PrimaryBackground
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
@@ -84,17 +89,21 @@ fun DashboardScreen(
     snapshot: DiagnosticSnapshot,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenNetworkMobile: () -> Unit,
     onOpenNetworkWifi: () -> Unit,
+    onOpenTraffic: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val isProbing = snapshot.connectionState == ConnectionState.PROBING
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     val mobile = snapshot.mobileNetwork
     val signal = snapshot.radioSignal
     val wifi = snapshot.wifiInfo
     val traffic = snapshot.trafficStats
+    val monitoring = snapshot.monitoringStatus
 
     val modelTitle = snapshot.deviceInfo.model.value ?: "Модель не определена"
     val bars = mobile.signalBars ?: deriveBarsFromSignal(signal.rsrpDbm, signal.rssiDbm)
@@ -105,7 +114,7 @@ fun DashboardScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Top Header with Huawei-style emblem, Title, Refresh & Settings/Auth
+        // 1. Top Header with Huawei emblem, Title, Refresh & Settings
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -150,14 +159,14 @@ fun DashboardScreen(
                         }
                     }
                     IconButton(
-                        onClick = onOpenLogin,
+                        onClick = onOpenSettings,
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("overview_settings_auth_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
-                            contentDescription = "Настройки входа и роутера",
+                            contentDescription = "Настройки роутера и приложения",
                             tint = TextSecondary
                         )
                     }
@@ -176,7 +185,7 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .height(166.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(PrimaryBackground),
+                        .background(palette.background),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -185,16 +194,15 @@ fun DashboardScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                    // Seamless edge blending into PrimaryBackground
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        PrimaryBackground.copy(alpha = 0.35f),
+                                        palette.background.copy(alpha = 0.35f),
                                         Color.Transparent,
-                                        PrimaryBackground.copy(alpha = 0.88f)
+                                        palette.background.copy(alpha = 0.90f)
                                     )
                                 )
                             )
@@ -202,13 +210,20 @@ fun DashboardScreen(
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp),
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ConnectionStatusBadge(state = snapshot.connectionState)
                         if (isAuthenticated) {
                             AuthStatusBadge(state = snapshot.sessionInfo.state)
+                        }
+                        if (snapshot.sessionInfo.authProfile.family != AuthFamily.UNKNOWN) {
+                            StatusPill(
+                                text = snapshot.sessionInfo.authProfile.family.name,
+                                color = CyanAccent,
+                                containerColor = CyanMuted
+                            )
                         }
                     }
                 }
@@ -269,7 +284,7 @@ fun DashboardScreen(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Войдите для просмотра LTE, Wi-Fi и трафика",
+                                    text = "Войдите по паролю WebUI для полного опроса API",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -294,7 +309,7 @@ fun DashboardScreen(
             }
         }
 
-        // 3. 2x2 Quick Metric Grid (Network / Internet / Download Speed / Upload Speed)
+        // 3. Quick Metric Grid: Row 1 (Network / Internet), Row 2 (DL / UL), Row 3 (Battery / Uptime), Row 4 (WAN IP / Wi-Fi clients)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -312,10 +327,10 @@ fun DashboardScreen(
                                 maxHeight = 20.dp
                             )
                         },
-                        title = mobile.networkType ?: "Мобильная сеть",
+                        title = mobile.operatorName ?: "Мобильная сеть",
                         value = when {
                             mobile.networkType != null -> mobile.networkType
-                            isAuthenticated -> "Недоступно"
+                            isAuthenticated -> "Нет данных"
                             else -> "Требуется вход"
                         },
                         valueColor = if (mobile.networkType != null) CyanAccent else TextSecondary,
@@ -323,9 +338,9 @@ fun DashboardScreen(
                     )
 
                     val internetLabel = when (mobile.internetConnected) {
-                        true -> "Доступен"
+                        true -> "Подключён"
                         false -> "Отключён"
-                        null -> if (isAuthenticated) "Недоступно" else "Требуется вход"
+                        null -> if (isAuthenticated) "Нет данных" else "Требуется вход"
                     }
                     val internetColor = when (mobile.internetConnected) {
                         true -> StatusSuccess
@@ -375,9 +390,10 @@ fun DashboardScreen(
                         value = if (traffic.available) {
                             NetworkUtils.formatSpeedBytesPerSec(traffic.currentDownloadRateBytesPerSec)
                         } else {
-                            "Недоступно"
+                            "Нет данных"
                         },
-                        valueColor = if (traffic.available) TextPrimary else TextSecondary
+                        valueColor = if (traffic.available) TextPrimary else TextSecondary,
+                        onClick = onOpenTraffic
                     )
 
                     OverviewQuickTile(
@@ -394,9 +410,101 @@ fun DashboardScreen(
                         value = if (traffic.available) {
                             NetworkUtils.formatSpeedBytesPerSec(traffic.currentUploadRateBytesPerSec)
                         } else {
-                            "Недоступно"
+                            "Нет данных"
                         },
-                        valueColor = if (traffic.available) TextPrimary else TextSecondary
+                        valueColor = if (traffic.available) TextPrimary else TextSecondary,
+                        onClick = onOpenTraffic
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val batteryText = when {
+                        monitoring.batteryPercent != null -> "${monitoring.batteryPercent}%"
+                        monitoring.batteryLevel != null -> "Уровень ${monitoring.batteryLevel}"
+                        else -> if (isAuthenticated) "Не поддерживается" else "Требуется вход"
+                    }
+                    val batteryColor = when {
+                        (monitoring.batteryPercent ?: 100) <= 20 -> StatusWarning
+                        monitoring.batteryPercent != null || monitoring.batteryLevel != null -> StatusSuccess
+                        else -> TextSecondary
+                    }
+                    val isCharging = monitoring.batteryStatusCode == "1"
+                    OverviewQuickTile(
+                        modifier = Modifier.weight(1f),
+                        iconContent = {
+                            Icon(
+                                imageVector = if (isCharging) Icons.Filled.BatteryChargingFull else Icons.Filled.BatteryStd,
+                                contentDescription = null,
+                                tint = batteryColor,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        title = monitoring.batteryStatusText ?: "Батарея",
+                        value = batteryText,
+                        valueColor = batteryColor
+                    )
+
+                    val uptimeSec = monitoring.uptimeSeconds ?: traffic.currentConnectSeconds
+                    OverviewQuickTile(
+                        modifier = Modifier.weight(1f),
+                        iconContent = {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = CyanAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        title = "Время работы",
+                        value = if (uptimeSec != null) {
+                            NetworkUtils.formatDurationSeconds(uptimeSec)
+                        } else if (isAuthenticated) {
+                            "Нет данных"
+                        } else {
+                            "Требуется вход"
+                        },
+                        valueColor = if (uptimeSec != null) TextPrimary else TextSecondary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OverviewQuickTile(
+                        modifier = Modifier.weight(1f),
+                        iconContent = {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = null,
+                                tint = CyanAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        title = "WAN IP",
+                        value = mobile.wanIpAddress ?: if (isAuthenticated) "Нет данных" else "Требуется вход",
+                        valueColor = if (mobile.wanIpAddress != null) TextPrimary else TextSecondary,
+                        onClick = onOpenNetworkMobile
+                    )
+
+                    val clientsCount = wifi.connectedClientsCount ?: monitoring.currentWifiUser
+                    OverviewQuickTile(
+                        modifier = Modifier.weight(1f),
+                        iconContent = {
+                            Icon(
+                                imageVector = Icons.Filled.Group,
+                                contentDescription = null,
+                                tint = BlueAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        title = "Клиенты Wi-Fi",
+                        value = clientsCount?.toString() ?: if (isAuthenticated) "Нет данных" else "Требуется вход",
+                        valueColor = if (clientsCount != null) CyanAccent else TextSecondary,
+                        onClick = onOpenNetworkWifi
                     )
                 }
             }
@@ -431,7 +539,7 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Мобильная сеть",
+                                text = "Мобильная сеть и WAN",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
@@ -439,7 +547,8 @@ fun DashboardScreen(
                                 text = when {
                                     mobile.available -> listOfNotNull(
                                         mobile.operatorName,
-                                        mobile.networkType
+                                        mobile.networkType,
+                                        mobile.wanIpAddress
                                     ).joinToString(" • ").ifBlank { "Данные получены" }
                                     isAuthenticated -> mobile.unavailableReason ?: "Недоступно"
                                     else -> "Требуется вход администратора"
@@ -546,7 +655,7 @@ fun DashboardScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = wifi.connectedClientsCount?.toString() ?: "—",
+                            text = (wifi.connectedClientsCount ?: monitoring.currentWifiUser)?.toString() ?: "—",
                             style = MonoTextStyle.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
@@ -560,13 +669,14 @@ fun DashboardScreen(
             }
         }
 
-        // 6. Session Traffic Card with subtle bottom wave
+        // 6. Session Traffic Card with subtle bottom wave (clickable -> Traffic screen)
         item {
             Surface(
+                onClick = onOpenTraffic,
                 modifier = Modifier.fillMaxWidth(),
-                color = CardSurface,
+                color = palette.cardSurface,
                 shape = RoundedCornerShape(18.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+                border = BorderStroke(1.dp, palette.borderSubtle)
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     TrafficAreaWave(
@@ -596,11 +706,20 @@ fun DashboardScreen(
                                     color = TextPrimary
                                 )
                             }
-                            if (traffic.available && traffic.currentConnectSeconds != null) {
-                                Text(
-                                    text = NetworkUtils.formatDurationSeconds(traffic.currentConnectSeconds),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = CyanAccent
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (traffic.available && traffic.currentConnectSeconds != null) {
+                                    Text(
+                                        text = NetworkUtils.formatDurationSeconds(traffic.currentConnectSeconds),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CyanAccent
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Открыть статистику трафика",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -657,6 +776,7 @@ private fun OverviewQuickTile(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
+    val palette = LocalInspectorPalette.current
     val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -687,18 +807,18 @@ private fun OverviewQuickTile(
         Surface(
             onClick = onClick,
             modifier = modifier.heightIn(min = 64.dp),
-            color = SecondarySurface,
+            color = palette.secondarySurface,
             shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+            border = BorderStroke(1.dp, palette.borderSubtle)
         ) {
             content()
         }
     } else {
         Surface(
             modifier = modifier.heightIn(min = 64.dp),
-            color = SecondarySurface,
+            color = palette.secondarySurface,
             shape = RoundedCornerShape(16.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, BorderSubtle)
+            border = BorderStroke(1.dp, palette.borderSubtle)
         ) {
             content()
         }

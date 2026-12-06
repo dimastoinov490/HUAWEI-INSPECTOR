@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -44,18 +45,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
+import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.VerifiedField
 import com.huawei.routerinspector.ui.components.HuaweiFanEmblem
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
+import com.huawei.routerinspector.ui.components.ProvenanceBadge
+import com.huawei.routerinspector.ui.components.SectionHeader
 import com.huawei.routerinspector.ui.theme.BlueMuted
-import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.PrimaryBackground
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
+import com.huawei.routerinspector.utils.NetworkUtils
 
 @Composable
 fun DeviceScreen(
@@ -64,7 +67,9 @@ fun DeviceScreen(
     onCopyAllDeviceInfo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val info = snapshot.deviceInfo
+    val mon = snapshot.monitoringStatus
     val html = snapshot.htmlInspection
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     var specsExpanded by remember { mutableStateOf(true) }
@@ -75,7 +80,7 @@ fun DeviceScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Header matching mockup
+        // 1. Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -102,7 +107,7 @@ fun DeviceScreen(
             }
         }
 
-        // 2. Device Hero Card with Huawei Emblem + Model
+        // 2. Hero Card
         item {
             InspectorCard {
                 Row(
@@ -113,7 +118,7 @@ fun DeviceScreen(
                         modifier = Modifier
                             .size(64.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(SecondarySurface),
+                            .background(palette.secondarySurface),
                         contentAlignment = Alignment.Center
                     ) {
                         HuaweiFanEmblem(size = 44.dp)
@@ -136,16 +141,25 @@ fun DeviceScreen(
             }
         }
 
-        // 3. Primary Device Information (Manufacturer, Model, HW, FW, WebUI, IMEI, Serial, Platform)
+        // 3. Primary Device Information
         item {
             InspectorCard {
-                Text(
-                    text = "Основная информация",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Основная информация",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary
+                    )
+                    ProvenanceBadge(
+                        provenance = info.model.provenance ?: ProvenanceTag.CONFIRMED_IN_DEX
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = BorderSubtle)
+                HorizontalDivider(color = palette.borderSubtle)
                 Spacer(modifier = Modifier.height(6.dp))
 
                 DeviceFieldRow(info.manufacturer, isAuthenticated, onCopyField)
@@ -156,8 +170,22 @@ fun DeviceScreen(
                 DeviceFieldRow(info.imei, isAuthenticated, onCopyField)
                 DeviceFieldRow(info.serialNumber, isAuthenticated, onCopyField)
 
+                mon.uptimeSeconds?.let { uptime ->
+                    KeyValueRow("Время работы", NetworkUtils.formatDurationSeconds(uptime), monospaceValue = true)
+                }
+                mon.batteryPercent?.let { pct ->
+                    KeyValueRow(
+                        "Батарея",
+                        buildString {
+                            append("$pct%")
+                            mon.batteryStatusText?.let { append(" ($it)") }
+                        },
+                        monospaceValue = true
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = BorderSubtle)
+                HorizontalDivider(color = palette.borderSubtle)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
@@ -174,7 +202,7 @@ fun DeviceScreen(
             }
         }
 
-        // 4. Expandable "Технические характеристики" Card
+        // 4. Expandable Technical Attributes (IMSI, ICCID, MAC1/MAC2, etc.)
         item {
             InspectorCard {
                 Row(
@@ -218,7 +246,7 @@ fun DeviceScreen(
 
                 AnimatedVisibility(visible = specsExpanded) {
                     Column(modifier = Modifier.padding(top = 8.dp)) {
-                        HorizontalDivider(color = BorderSubtle)
+                        HorizontalDivider(color = palette.borderSubtle)
                         Spacer(modifier = Modifier.height(6.dp))
 
                         KeyValueRow(
@@ -238,7 +266,7 @@ fun DeviceScreen(
                             }
                         } else if (!isAuthenticated) {
                             Text(
-                                text = "Войдите в роутер для получения расширенных атрибутов и возможностей прошивки.",
+                                text = "Войдите в роутер для получения IMSI, ICCID, MAC-адресов и расширенных параметров прошивки.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 modifier = Modifier.padding(top = 4.dp)
@@ -249,10 +277,40 @@ fun DeviceScreen(
             }
         }
 
-        // 5. Optional Expandable WebUI HTML Inspection (preserves existing capability cleanly)
+        // 5. Provenance & Verification Legend
+        item {
+            InspectorCard(containerColor = palette.secondarySurface) {
+                SectionHeader(
+                    title = "Источники сведений",
+                    subtitle = "Строгое разделение подтверждённых фактов и гипотез",
+                    icon = Icons.Filled.VerifiedUser
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProvenanceLegendRow(
+                        ProvenanceTag.CONFIRMED_IN_DEX,
+                        "Механизм/эндпоинт найден в DEX Huawei HiLink 9.0.1.323"
+                    )
+                    ProvenanceLegendRow(
+                        ProvenanceTag.CONFIRMED_ON_ROUTER,
+                        "Проверено реальным ответом подключённого роутера"
+                    )
+                    ProvenanceLegendRow(
+                        ProvenanceTag.HYPOTHESIS,
+                        "Обоснованное предположение для E5576, требующее проверки на устройстве"
+                    )
+                    ProvenanceLegendRow(
+                        ProvenanceTag.NOT_ESTABLISHED,
+                        "Не обнаружено в отчёте DEX (например, /api/device/signal, LTE-метрики)"
+                    )
+                }
+            }
+        }
+
+        // 6. Optional HTML / WebUI Inspection
         if (html != null) {
             item {
-                InspectorCard(containerColor = SecondarySurface) {
+                InspectorCard(containerColor = palette.secondarySurface) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -286,7 +344,7 @@ fun DeviceScreen(
 
                     AnimatedVisibility(visible = htmlExpanded) {
                         Column(modifier = Modifier.padding(top = 8.dp)) {
-                            HorizontalDivider(color = BorderSubtle)
+                            HorizontalDivider(color = palette.borderSubtle)
                             Spacer(modifier = Modifier.height(6.dp))
                             KeyValueRow("Заголовок (<title>)", html.pageTitle ?: "Не найден", monospaceValue = html.pageTitle != null)
                             KeyValueRow(
@@ -308,7 +366,7 @@ fun DeviceScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(PrimaryBackground)
+                                        .background(palette.background)
                                         .padding(10.dp)
                                 ) {
                                     Text(
@@ -324,7 +382,7 @@ fun DeviceScreen(
             }
         }
 
-        // 6. Full-Width "Копировать всё" Action Button matching mockup
+        // 7. Full-Width Copy All Button
         item {
             OutlinedButton(
                 onClick = onCopyAllDeviceInfo,
@@ -333,7 +391,7 @@ fun DeviceScreen(
                     .heightIn(min = 50.dp)
                     .testTag("copy_all_device_button"),
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, BorderSubtle)
+                border = BorderStroke(1.dp, palette.borderSubtle)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ContentCopy,
@@ -349,6 +407,21 @@ fun DeviceScreen(
 }
 
 @Composable
+private fun ProvenanceLegendRow(
+    tag: ProvenanceTag,
+    description: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        ProvenanceBadge(provenance = tag)
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
+    }
+}
+
+@Composable
 private fun DeviceFieldRow(
     field: VerifiedField,
     isAuthenticated: Boolean,
@@ -357,7 +430,7 @@ private fun DeviceFieldRow(
     val display = field.value ?: if (!isAuthenticated && field.source?.contains("вход", ignoreCase = true) == true) {
         "Требуется вход"
     } else {
-        "Недоступно"
+        "Нет данных"
     }
     KeyValueRow(
         label = field.label,

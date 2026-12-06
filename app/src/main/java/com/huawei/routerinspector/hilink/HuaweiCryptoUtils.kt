@@ -1,18 +1,10 @@
 package com.huawei.routerinspector.hilink
 
 import com.huawei.routerinspector.models.HttpHeaderEntry
-import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 
 object HuaweiCryptoUtils {
-
-    private val secureRandom = SecureRandom()
 
     fun sha256Bytes(input: ByteArray): ByteArray {
         return MessageDigest.getInstance("SHA-256").digest(input)
@@ -20,7 +12,7 @@ object HuaweiCryptoUtils {
 
     fun sha256Hex(input: String): String {
         val digest = sha256Bytes(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return HuaweiScramSha256.bytesToHex(digest)
     }
 
     fun base64Encode(bytes: ByteArray): String {
@@ -31,61 +23,53 @@ object HuaweiCryptoUtils {
         return base64Encode(input.toByteArray(Charsets.UTF_8))
     }
 
-    fun hexToBytes(hex: String): ByteArray {
-        val clean = hex.trim()
-        require(clean.length % 2 == 0) { "Invalid hex length" }
-        return ByteArray(clean.length / 2) { i ->
-            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
-        }
-    }
+    fun hexToBytes(hex: String): ByteArray = HuaweiScramSha256.hexToBytes(hex)
 
-    fun bytesToHex(bytes: ByteArray): String {
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
+    fun bytesToHex(bytes: ByteArray): String = HuaweiScramSha256.bytesToHex(bytes)
 
     /**
-     * Standard Huawei HiLink password_type=4 encoding:
-     * base64(sha256_hex(username + base64(sha256_hex(password)) + csrfToken))
+     * MBB Legacy password_type=4 (CONFIRMED IN DEX, entity.b.b.t.d.a):
+     * f(s) = base64(lowercaseHex(SHA256(UTF8(s))))
+     * Password = f(username + f(password) + csrfToken)
      */
     fun encodePasswordType4(username: String, password: String, csrfToken: String): String {
-        val passwordHashB64 = base64EncodeString(sha256Hex(password))
-        val combined = "$username$passwordHashB64$csrfToken"
+        val innerHashB64 = base64EncodeString(sha256Hex(password))
+        val combined = "$username$innerHashB64$csrfToken"
         return base64EncodeString(sha256Hex(combined))
     }
 
     /**
-     * Legacy Huawei HiLink password encoding (password_type=0 or omitted):
-     * base64(password)
+     * MBB Legacy password_type=3 (CONFIRMED IN DEX, entity.b.b.t.d.a):
+     * Password = base64(UTF8(password))
      */
-    fun encodePasswordLegacyBase64(password: String): String {
+    fun encodePasswordType3(password: String): String {
         return base64EncodeString(password)
     }
 
-    /**
-     * Alternative HiLink password encoding (password_type=3):
-     * base64(sha256_hex(password))
-     */
+    fun encodePasswordLegacyBase64(password: String): String = encodePasswordType3(password)
+
     fun encodePasswordSha256Base64(password: String): String {
         return base64EncodeString(sha256Hex(password))
     }
 
-    fun generateClientNonce(byteLength: Int = 16): String {
-        val bytes = ByteArray(byteLength)
-        secureRandom.nextBytes(bytes)
-        return bytesToHex(bytes)
+    /**
+     * Generates 64 lowercase hex characters (32 random bytes) by default for SCRAM firstnonce.
+     */
+    fun generateClientNonce(byteLength: Int = HuaweiScramSha256.FIRST_NONCE_BYTES): String {
+        return if (byteLength == HuaweiScramSha256.FIRST_NONCE_BYTES) {
+            HuaweiScramSha256.generateFirstNonce()
+        } else {
+            val bytes = ByteArray(byteLength)
+            java.security.SecureRandom().nextBytes(bytes)
+            HuaweiScramSha256.bytesToHex(bytes)
+        }
     }
 
-    fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key, "HmacSHA256"))
-        return mac.doFinal(data)
-    }
+    fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray =
+        HuaweiScramSha256.hmacSha256(key, data)
 
-    fun pbkdf2HmacSha256(password: String, salt: ByteArray, iterations: Int): ByteArray {
-        val spec = PBEKeySpec(password.toCharArray(), salt, iterations, 256)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        return factory.generateSecret(spec).encoded
-    }
+    fun pbkdf2HmacSha256(password: String, salt: ByteArray, iterations: Int): ByteArray =
+        HuaweiScramSha256.pbkdf2HmacSha256(password.toByteArray(Charsets.UTF_8), salt, iterations)
 
     fun xorBytes(a: ByteArray, b: ByteArray): ByteArray {
         val len = minOf(a.size, b.size)
@@ -99,16 +83,15 @@ object HuaweiCryptoUtils {
         clientNonce: String,
         serverNonce: String
     ): Pair<String, String> {
-        val salt = hexToBytes(saltHex)
-        val saltedPassword = pbkdf2HmacSha256(password, salt, iterations)
-        val clientKey = hmacSha256(saltedPassword, "Client Key".toByteArray(Charsets.UTF_8))
-        val storedKey = sha256Bytes(clientKey)
-        val authMessage = "$clientNonce,$serverNonce,$serverNonce"
-        val clientSignature = hmacSha256(storedKey, authMessage.toByteArray(Charsets.UTF_8))
-        val clientProof = xorBytes(clientKey, clientSignature)
-        val serverKey = hmacSha256(saltedPassword, "Server Key".toByteArray(Charsets.UTF_8))
-        val expectedServerSignature = hmacSha256(serverKey, authMessage.toByteArray(Charsets.UTF_8))
-        return bytesToHex(clientProof) to bytesToHex(expectedServerSignature)
+        val res = HuaweiScramSha256.computeProof(
+            password = password,
+            saltHex = saltHex,
+            iterations = iterations,
+            firstNonce = clientNonce,
+            serverNonce = serverNonce
+        )
+        res.clearServerKey()
+        return res.clientProofHex to res.expectedServerSignatureHex
     }
 
     private val sensitiveHeaderNames = setOf(
@@ -118,7 +101,8 @@ object HuaweiCryptoUtils {
         "__requestverificationtokenone",
         "__requestverificationtokentwo",
         "tokinfo",
-        "sesinfo"
+        "sesinfo",
+        "authorization"
     )
 
     fun redactHeaders(headers: List<HttpHeaderEntry>): List<HttpHeaderEntry> {
@@ -130,9 +114,9 @@ object HuaweiCryptoUtils {
                         val cookieNames = entry.value.split(";")
                             .mapNotNull { part ->
                                 val key = part.substringBefore("=").trim()
-                                if (key.isNotEmpty() && !key.lowercase().let {
-                                        it in setOf("path", "httponly", "secure", "samesite", "expires", "max-age", "domain")
-                                    }
+                                if (key.isNotEmpty() && key.lowercase() !in setOf(
+                                        "path", "httponly", "secure", "samesite", "expires", "max-age", "domain"
+                                    )
                                 ) "$key=[REDACTED]" else null
                             }
                         if (cookieNames.isNotEmpty()) cookieNames.joinToString("; ") else "[REDACTED]"
@@ -149,7 +133,13 @@ object HuaweiCryptoUtils {
     fun redactSensitiveText(text: String): String {
         return text
             .replace(Regex("(SessionID=)[^;\\s\"'<>]+", RegexOption.IGNORE_CASE), "$1[REDACTED]")
-            .replace(Regex("(<(?:SesInfo|TokInfo|Password|clientproof)>)(.*?)(</(?:SesInfo|TokInfo|Password|clientproof)>)", RegexOption.IGNORE_CASE), "$1[REDACTED]$3")
+            .replace(
+                Regex(
+                    "(<(?:SesInfo|TokInfo|Password|clientproof|firstnonce|servernonce|finalnonce|serversignature|rsapubkeysignature|user_login_nonce|user_login_proof)>)(.*?)(</(?:SesInfo|TokInfo|Password|clientproof|firstnonce|servernonce|finalnonce|serversignature|rsapubkeysignature|user_login_nonce|user_login_proof)>)",
+                    RegexOption.IGNORE_CASE
+                ),
+                "$1[REDACTED]$3"
+            )
             .replace(Regex("(__RequestVerificationToken\\w*[:=]\\s*)([^\\r\\n;]+)", RegexOption.IGNORE_CASE), "$1[REDACTED]")
     }
 }

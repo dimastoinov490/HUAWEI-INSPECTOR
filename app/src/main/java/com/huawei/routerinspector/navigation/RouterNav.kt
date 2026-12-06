@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeveloperBoard
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MonitorHeart
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,19 +68,21 @@ import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
+import com.huawei.routerinspector.ui.settings.SettingsScreen
 import com.huawei.routerinspector.ui.theme.BlueMuted
-import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CyanAccent
-import com.huawei.routerinspector.ui.theme.NavSurface
-import com.huawei.routerinspector.ui.theme.PrimaryBackground
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
+import com.huawei.routerinspector.ui.traffic.TrafficScreen
 import kotlinx.coroutines.launch
 
 const val ROUTE_OVERVIEW = "overview"
 const val ROUTE_NETWORK = "network"
+const val ROUTE_TRAFFIC = "traffic"
 const val ROUTE_DEVICE = "device"
 const val ROUTE_DIAGNOSTICS = "diagnostics"
+const val ROUTE_SETTINGS = "settings"
 
 private data class NavDestinationItem(
     val route: String,
@@ -103,6 +108,13 @@ private val navDestinations = listOf(
         testTag = "nav_network"
     ),
     NavDestinationItem(
+        route = ROUTE_TRAFFIC,
+        labelRes = R.string.nav_traffic,
+        selectedIcon = Icons.Filled.BarChart,
+        unselectedIcon = Icons.Outlined.BarChart,
+        testTag = "nav_traffic"
+    ),
+    NavDestinationItem(
         route = ROUTE_DEVICE,
         labelRes = R.string.nav_device,
         selectedIcon = Icons.Filled.DeveloperBoard,
@@ -122,6 +134,7 @@ private val navDestinations = listOf(
 fun RouterInspectorApp(
     viewModel: RouterInspectorViewModel = viewModel()
 ) {
+    val palette = LocalInspectorPalette.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_OVERVIEW
@@ -134,8 +147,11 @@ fun RouterInspectorApp(
     val usernameInput by viewModel.usernameInput.collectAsStateWithLifecycle()
     val passwordInput by viewModel.passwordInput.collectAsStateWithLifecycle()
     val rememberCredentials by viewModel.rememberCredentials.collectAsStateWithLifecycle()
+    val lockoutRemainingSeconds by viewModel.lockoutRemainingSeconds.collectAsStateWithLifecycle()
     val isLoggingIn by viewModel.isLoggingIn.collectAsStateWithLifecycle()
     val showLoginDialog by viewModel.showLoginDialog.collectAsStateWithLifecycle()
+    val refreshInterval by viewModel.refreshInterval.collectAsStateWithLifecycle()
+    val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -151,7 +167,7 @@ fun RouterInspectorApp(
         }
     }
 
-    fun navigateTo(route: String) {
+    fun navigateToTopLevel(route: String) {
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -169,6 +185,7 @@ fun RouterInspectorApp(
             passwordInput = passwordInput,
             rememberCredentials = rememberCredentials,
             sessionInfo = snapshot.sessionInfo,
+            lockoutRemainingSeconds = lockoutRemainingSeconds,
             isLoggingIn = isLoggingIn,
             onHostChanged = viewModel::onHostInputChanged,
             onUsernameChanged = viewModel::onUsernameChanged,
@@ -184,21 +201,22 @@ fun RouterInspectorApp(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(PrimaryBackground)
+            .background(palette.background)
     ) {
         val useRail = maxWidth >= 600.dp
+        val showPrimaryNav = currentRoute != ROUTE_SETTINGS
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = PrimaryBackground,
+            containerColor = palette.background,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             contentWindowInsets = WindowInsets.statusBars,
             bottomBar = {
-                if (!useRail) {
+                if (!useRail && showPrimaryNav) {
                     Column {
-                        HorizontalDivider(color = BorderSubtle, thickness = 1.dp)
+                        HorizontalDivider(color = palette.borderSubtle, thickness = 1.dp)
                         NavigationBar(
-                            containerColor = NavSurface,
+                            containerColor = palette.navSurface,
                             contentColor = TextPrimary,
                             windowInsets = WindowInsets.navigationBars
                         ) {
@@ -207,14 +225,21 @@ fun RouterInspectorApp(
                                 val label = stringResource(item.labelRes)
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { navigateTo(item.route) },
+                                    onClick = { navigateToTopLevel(item.route) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                                             contentDescription = label
                                         )
                                     },
-                                    label = { Text(label) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = CyanAccent,
                                         selectedTextColor = CyanAccent,
@@ -235,26 +260,26 @@ fun RouterInspectorApp(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail) {
+                if (useRail && showPrimaryNav) {
                     NavigationRail(
                         modifier = Modifier
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.navigationBars),
-                        containerColor = NavSurface
+                        containerColor = palette.navSurface
                     ) {
                         navDestinations.forEach { item ->
                             val selected = currentRoute == item.route
                             val label = stringResource(item.labelRes)
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { navigateTo(item.route) },
+                                onClick = { navigateToTopLevel(item.route) },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                                         contentDescription = label
                                     )
                                 },
-                                label = { Text(label) },
+                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = CyanAccent,
                                     selectedTextColor = CyanAccent,
@@ -284,15 +309,17 @@ fun RouterInspectorApp(
                                 snapshot = snapshot,
                                 onRefresh = viewModel::runDiagnostics,
                                 onOpenLogin = viewModel::openLoginDialog,
+                                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                                 onOpenNetworkMobile = {
                                     networkSubTab = 0
-                                    navigateTo(ROUTE_NETWORK)
+                                    navigateToTopLevel(ROUTE_NETWORK)
                                 },
                                 onOpenNetworkWifi = {
                                     networkSubTab = 1
-                                    navigateTo(ROUTE_NETWORK)
+                                    navigateToTopLevel(ROUTE_NETWORK)
                                 },
-                                onOpenDiagnostics = { navigateTo(ROUTE_DIAGNOSTICS) }
+                                onOpenTraffic = { navigateToTopLevel(ROUTE_TRAFFIC) },
+                                onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) }
                             )
                         }
                         composable(ROUTE_NETWORK) {
@@ -301,6 +328,9 @@ fun RouterInspectorApp(
                                 selectedSubTab = networkSubTab,
                                 onSelectSubTab = { networkSubTab = it }
                             )
+                        }
+                        composable(ROUTE_TRAFFIC) {
+                            TrafficScreen(snapshot = snapshot)
                         }
                         composable(ROUTE_DEVICE) {
                             DeviceScreen(
@@ -320,6 +350,7 @@ fun RouterInspectorApp(
                                 usernameInput = usernameInput,
                                 passwordInput = passwordInput,
                                 rememberCredentials = rememberCredentials,
+                                lockoutRemainingSeconds = lockoutRemainingSeconds,
                                 isLoggingIn = isLoggingIn,
                                 onHostInputChanged = viewModel::onHostInputChanged,
                                 onApplyPreset = viewModel::applyHostPreset,
@@ -337,7 +368,43 @@ fun RouterInspectorApp(
                                 },
                                 onCopyHeaders = {
                                     copyToClipboard("HTTP Headers", viewModel.buildHeadersText())
-                                }
+                                },
+                                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
+                            )
+                        }
+                        composable(ROUTE_SETTINGS) {
+                            SettingsScreen(
+                                snapshot = snapshot,
+                                hostInput = hostInput,
+                                hostError = hostError,
+                                selectedProtocol = selectedProtocol,
+                                usernameInput = usernameInput,
+                                passwordInput = passwordInput,
+                                rememberCredentials = rememberCredentials,
+                                lockoutRemainingSeconds = lockoutRemainingSeconds,
+                                isLoggingIn = isLoggingIn,
+                                refreshInterval = refreshInterval,
+                                themeStyle = themeStyle,
+                                onHostInputChanged = viewModel::onHostInputChanged,
+                                onApplyPreset = viewModel::applyHostPreset,
+                                onProtocolSelected = viewModel::onProtocolSelected,
+                                onRefreshGateway = viewModel::refreshGateway,
+                                onUsernameChanged = viewModel::onUsernameChanged,
+                                onPasswordChanged = viewModel::onPasswordChanged,
+                                onRememberChanged = viewModel::onRememberCredentialsChanged,
+                                onLoginClick = viewModel::login,
+                                onLogoutClick = viewModel::logout,
+                                onClearSavedClick = viewModel::clearSavedCredentials,
+                                onRefreshIntervalSelected = viewModel::setRefreshInterval,
+                                onThemeStyleSelected = viewModel::setThemeStyle,
+                                onOpenApiDiagnostics = {
+                                    navController.popBackStack()
+                                    navigateToTopLevel(ROUTE_DIAGNOSTICS)
+                                },
+                                onCopyReport = {
+                                    copyToClipboard("Diagnostic Report", viewModel.buildSummaryText())
+                                },
+                                onBack = { navController.popBackStack() }
                             )
                         }
                     }

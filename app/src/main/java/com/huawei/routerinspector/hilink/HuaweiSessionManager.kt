@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.KeyStore
+import java.security.interfaces.RSAPublicKey
+import java.util.Arrays
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -154,14 +156,21 @@ class InMemoryCredentialVault : CredentialVault {
     }
 }
 
+/**
+ * Centralized session, cookie, CSRF token, and lockout state manager.
+ * Coordinates `HuaweiTokenManager` and stores verified `RSAPublicKey` when SCRAM completes.
+ * Never writes secrets, cookies, nonces, proofs, or tokens to logs.
+ */
 class HuaweiSessionManager(
-    private val credentialVault: CredentialVault
+    private val credentialVault: CredentialVault,
+    val tokenManager: HuaweiTokenManager = HuaweiTokenManager()
 ) {
     private val sessionMutex = Mutex()
 
     private val cookies = linkedMapOf<String, String>()
-    private val csrfTokens = ArrayDeque<String>()
-    private var activePasswordInMemory: String? = null
+    private var rawSetCookieHeader: String? = null
+    private var activePasswordCharsInMemory: CharArray? = null
+    private var verifiedRsaPublicKey: RSAPublicKey? = null
 
     private val _sessionInfo = MutableStateFlow(
         SessionInfo(rememberCredentialsEnabled = credentialVault.isRememberEnabled())
@@ -172,9 +181,20 @@ class HuaweiSessionManager(
         return sessionMutex.withLock { block() }
     }
 
+    /**
+     * Per DEX report (lib.d.a.c/d):
+     * - Receiving Set-Cookie clears the CSRF token list before any new token header is pushed.
+     * - Stores parsed Cookie pairs (standard CookieJar behavior) and trimmed Set-Cookie.
+     */
     fun updateFromSetCookieHeaders(setCookieValues: List<String>) {
+        if (setCookieValues.isEmpty()) return
+        tokenManager.onSetCookieReceived()
         setCookieValues.forEach { header ->
-            val firstPair = header.substringBefore(";").trim()
+            val trimmed = header.trim()
+            if (trimmed.isNotEmpty()) {
+                rawSetCookieHeader = trimmed
+            }
+            val firstPair = trimmed.substringBefore(";").trim()
             val eqIdx = firstPair.indexOf('=')
             if (eqIdx > 0) {
                 val name = firstPair.substring(0, eqIdx).trim()
@@ -192,46 +212,54 @@ class HuaweiSessionManager(
     fun updateSesInfo(sesInfo: String?) {
         val raw = sesInfo?.trim().orEmpty()
         if (raw.isEmpty()) return
+        rawSetCookieHeader = raw
         if (raw.contains("=")) {
-            updateFromSetCookieHeaders(listOf(raw))
+            val firstPair = raw.substringBefore(";").trim()
+            val eqIdx = firstPair.indexOf('=')
+            if (eqIdx > 0) {
+                val name = firstPair.substring(0, eqIdx).trim()
+                val value = firstPair.substring(eqIdx + 1).trim()
+                if (value.isNotEmpty() && !value.equals("deleted", ignoreCase = true)) {
+                    cookies[name] = value
+                }
+            }
         } else {
             cookies["SessionID"] = raw
-            syncTokenPresenceFlags()
         }
+        syncTokenPresenceFlags()
     }
 
     fun pushCsrfToken(token: String?) {
-        val clean = token?.trim().orEmpty()
-        if (clean.isEmpty()) return
-        if (csrfTokens.lastOrNull() != clean) {
-            csrfTokens.addLast(clean)
-        }
-        while (csrfTokens.size > 12) {
-            csrfTokens.removeFirst()
-        }
+        tokenManager.pushTokenHeader(token)
         syncTokenPresenceFlags()
     }
 
     fun replaceCsrfToken(token: String?) {
-        val clean = token?.trim().orEmpty()
-        if (clean.isEmpty()) return
-        csrfTokens.clear()
-        csrfTokens.addLast(clean)
+        tokenManager.replaceWithTokInfo(token)
         syncTokenPresenceFlags()
     }
 
-    fun peekCsrfToken(): String? = csrfTokens.lastOrNull()
+    fun peekCsrfToken(): String? = tokenManager.peekToken()
 
     fun popOrPeekCsrfToken(): String? {
-        return if (csrfTokens.size > 1) csrfTokens.removeLast() else csrfTokens.lastOrNull()
+        val token = tokenManager.consumeOrPeekToken()
+        syncTokenPresenceFlags()
+        return token
     }
 
     fun buildCookieHeader(): String? {
-        if (cookies.isEmpty()) return null
+        if (cookies.isEmpty()) return rawSetCookieHeader
         return cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
 
-    fun hasActiveSessionMaterial(): Boolean = cookies.isNotEmpty() || csrfTokens.isNotEmpty()
+    fun hasActiveSessionMaterial(): Boolean = cookies.isNotEmpty() || tokenManager.hasToken()
+
+    fun setVerifiedRsaPublicKey(key: RSAPublicKey?) {
+        verifiedRsaPublicKey = key
+        _sessionInfo.update { it.copy(rsaKeyVerified = key != null) }
+    }
+
+    fun getVerifiedRsaPublicKey(): RSAPublicKey? = verifiedRsaPublicKey
 
     fun setAuthProfile(profile: WebUiAuthProfile, baseUrl: String? = null) {
         _sessionInfo.update {
@@ -240,6 +268,11 @@ class HuaweiSessionManager(
                 authProfile = profile
             )
         }
+    }
+
+    fun isCurrentlyLockedOut(nowMillis: Long = System.currentTimeMillis()): Long {
+        val until = _sessionInfo.value.lockoutUntilMillis ?: return 0L
+        return if (until > nowMillis) ((until - nowMillis + 999L) / 1000L) else 0L
     }
 
     fun markAuthenticating(baseUrl: String, username: String) {
@@ -261,10 +294,12 @@ class HuaweiSessionManager(
         password: String,
         rememberCredentials: Boolean,
         hostForVault: String,
-        profile: WebUiAuthProfile
+        profile: WebUiAuthProfile,
+        rsaVerified: Boolean = verifiedRsaPublicKey != null
     ) {
         val now = System.currentTimeMillis()
-        activePasswordInMemory = password
+        clearInMemoryPassword()
+        activePasswordCharsInMemory = password.toCharArray()
         val vaultSaved = if (rememberCredentials) {
             credentialVault.saveCredentials(hostForVault, username, password)
         } else {
@@ -280,10 +315,14 @@ class HuaweiSessionManager(
                 lastAuthenticatedAtMillis = now,
                 lastVerifiedAtMillis = now,
                 hasSessionCookie = cookies.isNotEmpty(),
-                hasCsrfToken = csrfTokens.isNotEmpty(),
+                hasCsrfToken = tokenManager.hasToken(),
                 statusMessage = "Сессия активна ($username)",
                 errorCode = null,
                 errorDetail = null,
+                remainingAttempts = null,
+                waitTimeSeconds = null,
+                lockoutUntilMillis = null,
+                rsaKeyVerified = rsaVerified,
                 rememberCredentialsEnabled = rememberCredentials && vaultSaved
             )
         }
@@ -296,7 +335,7 @@ class HuaweiSessionManager(
                 state = AuthSessionState.AUTHENTICATED,
                 lastVerifiedAtMillis = now,
                 hasSessionCookie = cookies.isNotEmpty(),
-                hasCsrfToken = csrfTokens.isNotEmpty(),
+                hasCsrfToken = tokenManager.hasToken(),
                 errorCode = null,
                 errorDetail = null
             )
@@ -305,12 +344,15 @@ class HuaweiSessionManager(
 
     fun markSessionExpired(reason: String = "Сессия роутера истекла") {
         cookies.clear()
-        csrfTokens.clear()
+        rawSetCookieHeader = null
+        tokenManager.clear()
+        verifiedRsaPublicKey = null
         _sessionInfo.update {
             it.copy(
                 state = AuthSessionState.EXPIRED,
                 hasSessionCookie = false,
                 hasCsrfToken = false,
+                rsaKeyVerified = false,
                 statusMessage = reason,
                 errorCode = "125002",
                 errorDetail = reason
@@ -318,21 +360,37 @@ class HuaweiSessionManager(
         }
     }
 
-    fun markAuthError(message: String, errorCode: String? = null, detail: String? = null) {
+    fun markAuthError(
+        message: String,
+        errorCode: String? = null,
+        detail: String? = null,
+        remainingAttempts: Int? = null,
+        waitTimeSeconds: Int? = null
+    ) {
+        val lockoutUntil = if (waitTimeSeconds != null && waitTimeSeconds > 0) {
+            System.currentTimeMillis() + waitTimeSeconds * 1000L
+        } else {
+            null
+        }
         _sessionInfo.update {
             it.copy(
                 state = AuthSessionState.ERROR,
                 statusMessage = message,
                 errorCode = errorCode,
-                errorDetail = detail ?: message
+                errorDetail = detail ?: message,
+                remainingAttempts = remainingAttempts,
+                waitTimeSeconds = waitTimeSeconds,
+                lockoutUntilMillis = lockoutUntil
             )
         }
     }
 
     fun markLoggedOut(clearSavedVault: Boolean = false) {
         cookies.clear()
-        csrfTokens.clear()
-        activePasswordInMemory = null
+        rawSetCookieHeader = null
+        tokenManager.clear()
+        verifiedRsaPublicKey = null
+        clearInMemoryPassword()
         if (clearSavedVault) {
             credentialVault.clearCredentials()
         }
@@ -341,9 +399,13 @@ class HuaweiSessionManager(
                 state = AuthSessionState.LOGGED_OUT,
                 hasSessionCookie = false,
                 hasCsrfToken = false,
+                rsaKeyVerified = false,
                 statusMessage = "Сессия завершена",
                 errorCode = null,
                 errorDetail = null,
+                remainingAttempts = null,
+                waitTimeSeconds = null,
+                lockoutUntilMillis = null,
                 rememberCredentialsEnabled = if (clearSavedVault) false else credentialVault.isRememberEnabled()
             )
         }
@@ -351,8 +413,9 @@ class HuaweiSessionManager(
 
     fun getActiveCredentialsForRelogin(): Pair<String, String>? {
         val user = _sessionInfo.value.username
-        val pass = activePasswordInMemory
-        return if (!pass.isNullOrEmpty()) user to pass else null
+        val chars = activePasswordCharsInMemory ?: return null
+        if (chars.isEmpty()) return null
+        return user to String(chars)
     }
 
     fun loadVaultCredentials(): SavedCredentials? = credentialVault.loadCredentials()
@@ -364,11 +427,16 @@ class HuaweiSessionManager(
         _sessionInfo.update { it.copy(rememberCredentialsEnabled = false) }
     }
 
+    private fun clearInMemoryPassword() {
+        activePasswordCharsInMemory?.let { Arrays.fill(it, '\u0000') }
+        activePasswordCharsInMemory = null
+    }
+
     private fun syncTokenPresenceFlags() {
         _sessionInfo.update {
             it.copy(
                 hasSessionCookie = cookies.isNotEmpty(),
-                hasCsrfToken = csrfTokens.isNotEmpty()
+                hasCsrfToken = tokenManager.hasToken()
             )
         }
     }

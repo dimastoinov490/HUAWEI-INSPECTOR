@@ -6,9 +6,12 @@ import com.huawei.routerinspector.hilink.ApiDiscoveryService
 import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
 import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
+import com.huawei.routerinspector.hilink.HuaweiScramSha256
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
+import com.huawei.routerinspector.hilink.HuaweiXmlCodec
 import com.huawei.routerinspector.hilink.InMemoryCredentialVault
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
+import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthProtocolKind
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.ProtocolScheme
@@ -60,7 +63,6 @@ class HuaweiHiLinkIntegrationUnitTest {
         server.createContext("/js/login.js") { ex ->
             val js = """
                 function doLogin() {
-                    // password_type = 4 uses b64_sha256 + __RequestVerificationToken
                     var p = b64_sha256(pwd);
                 }
             """.trimIndent()
@@ -125,12 +127,10 @@ class HuaweiHiLinkIntegrationUnitTest {
             }
         }
 
-        // Empty response endpoint
         server.createContext("/api/monitoring/month_statistics") { ex ->
             respond(ex, 200, "application/xml", "")
         }
 
-        // Slow endpoint for timeout test
         server.createContext("/api/slow") { ex ->
             Thread.sleep(600)
             respond(ex, 200, "application/xml", "<response>late</response>")
@@ -211,7 +211,6 @@ class HuaweiHiLinkIntegrationUnitTest {
         )
         assertTrue(login is HiLinkAuthOutcome.Success)
 
-        // Simulate session expiration on router side
         simulateExpiredOnce = true
         val resp = client.authorizedGet(baseUrl, "/api/device/signal") {
             authRepo.tryAutoRelogin()
@@ -219,6 +218,170 @@ class HuaweiHiLinkIntegrationUnitTest {
         assertTrue(resp.isSuccessfulPayload)
         assertTrue(resp.body?.contains("-85dBm") == true)
         assertEquals(2, signalHits.get())
+    }
+
+    @Test
+    fun `mbb scram sha256 end to end flow verifies client proof, serversignature, and rsapubkeysignature`() = runTest {
+        val scramServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val scramBaseUrl = "http://127.0.0.1:${scramServer.address.port}"
+        val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+        val iterations = 100
+        val rsaNHex = "c1b2a3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91".repeat(2)
+        val rsaEHex = "010001"
+        var capturedFirstNonce = ""
+        var serverNonce = ""
+        var authenticated = false
+
+        scramServer.createContext("/api/webserver/SesTokInfo") { ex ->
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=ANON_SCRAM</SesInfo><TokInfo>TOK_SCRAM_1</TokInfo></response>")
+        }
+        scramServer.createContext("/api/user/state-login") { ex ->
+            val state = if (authenticated) 0 else -1
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><State>$state</State><extern_password_type>1</extern_password_type><password_type>4</password_type><firstlogin>0</firstlogin></response>"
+            )
+        }
+        scramServer.createContext("/api/user/challenge_login") { ex ->
+            val body = ex.requestBody.bufferedReader().readText()
+            val fields = HuaweiXmlCodec.parseFlatFields(body)
+            capturedFirstNonce = fields["firstnonce"].orEmpty()
+            assertEquals(64, capturedFirstNonce.length)
+            assertEquals("1", fields["mode"])
+            serverNonce = capturedFirstNonce + "f".repeat(32)
+            ex.responseHeaders.add("__RequestVerificationToken", "TOK_SCRAM_2")
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><salt>$saltHex</salt><iterations>$iterations</iterations><servernonce>$serverNonce</servernonce><modeselected>1</modeselected></response>"
+            )
+        }
+        scramServer.createContext("/api/user/authentication_login") { ex ->
+            val body = ex.requestBody.bufferedReader().readText()
+            val fields = HuaweiXmlCodec.parseFlatFields(body)
+            val expected = HuaweiScramSha256.computeProof("TestPassw0rd", saltHex, iterations, capturedFirstNonce, serverNonce)
+            if (fields["clientproof"] == expected.clientProofHex && fields["finalnonce"] == serverNonce) {
+                authenticated = true
+                val rsaSig = HuaweiScramSha256.bytesToHex(
+                    HuaweiScramSha256.hmacSha256(HuaweiScramSha256.hexToBytes(rsaNHex), expected.serverKeyBytes)
+                )
+                ex.responseHeaders.add("Set-Cookie", "SessionID=AUTH_SCRAM_OK; Path=/; HttpOnly")
+                ex.responseHeaders.add("__RequestVerificationToken", "TOK_SCRAM_3")
+                respond(
+                    ex,
+                    200,
+                    "application/xml",
+                    "<response><errorCode>0</errorCode><serversignature>${expected.expectedServerSignatureHex}</serversignature><rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
+                )
+            } else {
+                respond(ex, 200, "application/xml", "<error><code>108006</code><count>2</count><waitTime>0</waitTime></error>")
+            }
+        }
+
+        scramServer.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val repo = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm)
+
+            val ok = repo.login(
+                host = scramBaseUrl.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = "TestPassw0rd",
+                rememberCredentials = false
+            )
+            assertTrue(ok is HiLinkAuthOutcome.Success)
+            val success = ok as HiLinkAuthOutcome.Success
+            assertEquals(AuthFamily.MBB, success.profile.family)
+            assertEquals(AuthProtocolKind.HILINK_SCRAM_SHA256, success.profile.protocolKind)
+            assertTrue(sm.sessionInfo.value.rsaKeyVerified)
+            assertTrue(sm.getVerifiedRsaPublicKey() != null)
+
+            // Verify lockout response blocks immediate subsequent retries
+            authenticated = false
+            scramServer.createContext("/api/user/authentication_login_locked") { }
+            scramServer.removeContext("/api/user/authentication_login")
+            scramServer.createContext("/api/user/authentication_login") { ex ->
+                respond(ex, 200, "application/xml", "<error><code>108007</code><count>0</count><waitTime>30</waitTime></error>")
+            }
+            val locked = repo.login(
+                host = scramBaseUrl.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = "Wrong",
+                rememberCredentials = false
+            )
+            assertTrue(locked is HiLinkAuthOutcome.Failure)
+            val lockFail = locked as HiLinkAuthOutcome.Failure
+            assertTrue(lockFail.isLockedOut)
+            assertEquals(30, lockFail.waitTimeSeconds)
+            assertTrue(sm.isCurrentlyLockedOut() > 0L)
+        } finally {
+            scramServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `home json family uses independent SCRAM flow when state-login returns 404`() = runTest {
+        val homeServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val homeUrl = "http://127.0.0.1:${homeServer.address.port}"
+        val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+        var capturedNonce = ""
+        var srvNonce = ""
+
+        homeServer.createContext("/api/user/state-login") { ex ->
+            respond(ex, 404, "application/xml", "<error><code>100002</code></error>")
+        }
+        homeServer.createContext("/api/global/module-switch") { ex ->
+            respond(ex, 200, "application/json", """{"supportScarmLoginSwitch":1}""")
+        }
+        homeServer.createContext("/api/system/deviceinfo") { ex ->
+            respond(ex, 200, "application/json", """{"DeviceName":"Huawei Home"}""")
+        }
+        homeServer.createContext("/api/system/user_login_nonce") { ex ->
+            val req = ex.requestBody.bufferedReader().readText()
+            capturedNonce = Regex(""""firstnonce"\s*:\s*"([^"]+)"""").find(req)?.groupValues?.get(1).orEmpty()
+            srvNonce = capturedNonce + "c".repeat(16)
+            respond(ex, 200, "application/json", """{"salt":"$saltHex","iterations":50,"servernonce":"$srvNonce","modeselected":1}""")
+        }
+        homeServer.createContext("/api/system/user_login_proof") { ex ->
+            val req = ex.requestBody.bufferedReader().readText()
+            val expected = HuaweiScramSha256.computeProof("HomePass1", saltHex, 50, capturedNonce, srvNonce)
+            if (req.contains(expected.clientProofHex)) {
+                val homeRsaN = "c1b2a3d4e5f60718293a4b5c6d7e8f90".repeat(4)
+                val homeRsaSig = HuaweiScramSha256.bytesToHex(
+                    HuaweiScramSha256.hmacSha256(HuaweiScramSha256.hexToBytes(homeRsaN), expected.serverKeyBytes)
+                )
+                ex.responseHeaders.add("Set-Cookie", "SessionID=HOME_SID; Path=/")
+                respond(ex, 200, "application/json", """{"errcode":0,"serversignature":"${expected.expectedServerSignatureHex}","rsan":"$homeRsaN","rsae":"010001","rsapubkeysignature":"$homeRsaSig"}""")
+            } else {
+                respond(ex, 200, "application/json", """{"errcode":108006}""")
+            }
+        }
+        homeServer.start()
+        try {
+            val sm = HuaweiSessionManager(InMemoryCredentialVault())
+            val repo = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm)
+            val outcome = repo.login(
+                host = homeUrl.removePrefix("http://"),
+                activeScheme = "http",
+                protocolMode = ProtocolScheme.HTTP_ONLY,
+                username = "admin",
+                password = "HomePass1",
+                rememberCredentials = false
+            )
+            assertTrue(outcome is HiLinkAuthOutcome.Success)
+            val s = outcome as HiLinkAuthOutcome.Success
+            assertEquals(AuthFamily.HOME, s.profile.family)
+            assertEquals(AuthProtocolKind.HOME_SCRAM_JSON, s.profile.protocolKind)
+        } finally {
+            homeServer.stop(0)
+        }
     }
 
     @Test
@@ -238,7 +401,6 @@ class HuaweiHiLinkIntegrationUnitTest {
 
     @Test
     fun `unreachable router reports UNREACHABLE state cleanly`() = runTest {
-        // Reserve an ephemeral closed port
         val closedPort = ServerSocket(0).use { it.localPort }
         val probe = RouterProbe()
         val snapshot = probe.inspect(

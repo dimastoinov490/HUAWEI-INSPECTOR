@@ -4,11 +4,13 @@ import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.CapabilityEntry
 import com.huawei.routerinspector.models.DiagnosticErrorEntry
 import com.huawei.routerinspector.models.DiscoveredApiEndpoint
+import com.huawei.routerinspector.models.ProvenanceTag
 
 data class ApiDiscoverySpec(
     val path: String,
     val groupName: String,
     val requiresAuthByDefault: Boolean,
+    val provenance: ProvenanceTag,
     val description: String
 )
 
@@ -23,35 +25,49 @@ class ApiDiscoveryService(
     private val client: HuaweiHiLinkClient
 ) {
     private val endpointSpecs = listOf(
-        // Device Info
-        ApiDiscoverySpec("/api/device/basic_information", GROUP_DEVICE, false, "Базовые сведения об устройстве"),
-        ApiDiscoverySpec("/api/device/information", GROUP_DEVICE, true, "Полная информация (IMEI, Serial, ревизия)"),
-        ApiDiscoverySpec("/api/device/feature-switch", GROUP_DEVICE, true, "Поддерживаемые функции прошивки"),
-        ApiDiscoverySpec("/config/device/config.xml", GROUP_DEVICE, false, "Статическая конфигурация WebUI"),
+        // Primary Monitoring (CONFIRMED IN DEX)
+        ApiDiscoverySpec("/api/monitoring/status", GROUP_MOBILE_NET, false, ProvenanceTag.CONFIRMED_IN_DEX, "Основной мониторинг: статус, сеть, SIM, батарея, WAN IP, DNS, uptime"),
+        ApiDiscoverySpec("/api/monitoring/converged-status", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Сводный статус сети"),
 
-        // Mobile Network
-        ApiDiscoverySpec("/api/monitoring/status", GROUP_MOBILE_NET, false, "Статус подключения, SIM и сети"),
-        ApiDiscoverySpec("/api/net/current-plmn", GROUP_MOBILE_NET, true, "Текущий оператор (PLMN / MCC / MNC)"),
-        ApiDiscoverySpec("/api/net/net-mode", GROUP_MOBILE_NET, true, "Режим мобильной сети"),
-        ApiDiscoverySpec("/api/monitoring/converged-status", GROUP_MOBILE_NET, true, "Сводный статус сети"),
+        // Device Info (Section 9)
+        ApiDiscoverySpec("/api/device/basic_information", GROUP_DEVICE, false, ProvenanceTag.CONFIRMED_IN_DEX, "Базовые сведения об устройстве"),
+        ApiDiscoverySpec("/api/device/information", GROUP_DEVICE, true, ProvenanceTag.CONFIRMED_IN_DEX, "Полная информация (IMEI, IMSI, ICCID, Serial, MAC)"),
+        ApiDiscoverySpec("/api/system/deviceinfo", GROUP_DEVICE, true, ProvenanceTag.CONFIRMED_IN_DEX, "Системные сведения (Home API)"),
+        ApiDiscoverySpec("/api/device/feature-switch", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Поддерживаемые функции прошивки"),
+        ApiDiscoverySpec("/config/device/config.xml", GROUP_DEVICE, false, ProvenanceTag.HYPOTHESIS, "Статическая конфигурация WebUI"),
 
-        // Radio Signal
-        ApiDiscoverySpec("/api/device/signal", GROUP_SIGNAL, true, "Параметры радиосигнала LTE/3G (RSRP, RSRQ, SINR, Cell ID)"),
-        ApiDiscoverySpec("/api/net/signal-para", GROUP_SIGNAL, true, "Расширенные радиопараметры"),
+        // Network & Operator (Section 9)
+        ApiDiscoverySpec("/api/net/current-plmn", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Текущий оператор (FullName, ShortName, Numeric)"),
+        ApiDiscoverySpec("/api/net/net-mode", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Режим мобильной сети"),
+        ApiDiscoverySpec("/api/net/network", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Настройки сети"),
+        ApiDiscoverySpec("/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список операторов (PLMN)"),
 
-        // Traffic
-        ApiDiscoverySpec("/api/monitoring/traffic-statistics", GROUP_TRAFFIC, true, "Текущая скорость и общий трафик"),
-        ApiDiscoverySpec("/api/monitoring/month_statistics", GROUP_TRAFFIC, true, "Помесячная статистика трафика"),
+        // SIM & Dialup & Module Switch (Section 9)
+        ApiDiscoverySpec("/api/pin/status", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус PIN-кода SIM"),
+        ApiDiscoverySpec("/api/pin/simlock", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус SIM-lock"),
+        ApiDiscoverySpec("/api/dialup/connection", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Параметры dialup-соединения"),
+        ApiDiscoverySpec("/api/global/module-switch", GROUP_DEVICE, false, ProvenanceTag.CONFIRMED_IN_DEX, "Переключатели модулей прошивки"),
 
-        // Wi-Fi
-        ApiDiscoverySpec("/api/wlan/basic-settings", GROUP_WIFI, true, "Основные настройки Wi-Fi (SSID, канал)"),
-        ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, "Расширенные настройки SSID/диапазона"),
-        ApiDiscoverySpec("/api/wlan/security-settings", GROUP_WIFI, true, "Настройки безопасности Wi-Fi"),
-        ApiDiscoverySpec("/api/wlan/status-switch-settings", GROUP_WIFI, true, "Состояние беспроводного интерфейса"),
+        // Radio Signal (NOT ESTABLISHED in DEX; probed gently to verify router firmware support)
+        ApiDiscoverySpec("/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "RSRP/RSRQ/SINR/Cell ID (отсутствует в DEX APK; проверяется на роутере)"),
+        ApiDiscoverySpec("/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "Расширенные радиопараметры (не подтверждено в DEX)"),
 
-        // Wi-Fi Clients
-        ApiDiscoverySpec("/api/wlan/host-list", GROUP_CLIENTS, true, "Список подключённых клиентов Wi-Fi"),
-        ApiDiscoverySpec("/api/lan/HostInfo", GROUP_CLIENTS, true, "Информация о клиентах локальной сети")
+        // Traffic (Section 9)
+        ApiDiscoverySpec("/api/monitoring/traffic-statistics", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Объём трафика и время подключения"),
+        ApiDiscoverySpec("/api/monitoring/month_statistics", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Помесячная статистика трафика"),
+        ApiDiscoverySpec("/api/monitoring/start_date", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Дата начала учётного периода трафика"),
+        ApiDiscoverySpec("/api/monitoring/statistics_3days", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статистика трафика за 3 дня"),
+        ApiDiscoverySpec("/api/monitoring/get-statistic-by-day", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статистика трафика по дням"),
+
+        // Wi-Fi & Clients (Section 9)
+        ApiDiscoverySpec("/api/wlan/basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Основные настройки Wi-Fi (SSID, канал)"),
+        ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Расширенные настройки SSID/диапазона"),
+        ApiDiscoverySpec("/api/wlan/security-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки безопасности Wi-Fi"),
+        ApiDiscoverySpec("/api/wlan/status-switch-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Состояние беспроводного интерфейса"),
+        ApiDiscoverySpec("/api/wlan/host-list", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список подключённых клиентов Wi-Fi"),
+        ApiDiscoverySpec("/api/wlan/station-information", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Сведения о Wi-Fi станциях"),
+        ApiDiscoverySpec("/api/lan/HostInfo", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (HostInfo)"),
+        ApiDiscoverySpec("/api/ntwk/lan_host", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (lan_host)")
     )
 
     suspend fun discover(
@@ -71,6 +87,7 @@ class ApiDiscoveryService(
                         groupName = spec.groupName,
                         format = "—",
                         status = ApiAvailabilityStatus.NOT_CHECKED,
+                        provenance = spec.provenance,
                         note = "Не проверено (требуется авторизация)"
                     )
                 )
@@ -93,6 +110,11 @@ class ApiDiscoveryService(
             }
 
             val status = classifyResponse(resp)
+            val effectiveProvenance = if (status == ApiAvailabilityStatus.AVAILABLE) {
+                ProvenanceTag.CONFIRMED_ON_ROUTER
+            } else {
+                spec.provenance
+            }
             val note = buildEndpointNote(spec, resp, status)
 
             discovered.add(
@@ -104,6 +126,7 @@ class ApiDiscoveryService(
                     httpCode = resp.statusCode,
                     apiErrorCode = resp.apiError?.code,
                     latencyMs = resp.latencyMs,
+                    provenance = effectiveProvenance,
                     note = note
                 )
             )
@@ -146,13 +169,10 @@ class ApiDiscoveryService(
 
         if (resp.statusCode in 200..299) {
             val format = HuaweiPayloadParser.detectFormat(resp.body)
-            return if (format == PayloadFormat.XML || format == PayloadFormat.JSON) {
-                ApiAvailabilityStatus.AVAILABLE
-            } else if (format == PayloadFormat.EMPTY) {
-                ApiAvailabilityStatus.ERROR
-            } else {
-                // HTML returned for an API path typically means WebUI redirect/block
-                ApiAvailabilityStatus.AUTH_REQUIRED
+            return when (format) {
+                PayloadFormat.XML, PayloadFormat.JSON -> ApiAvailabilityStatus.AVAILABLE
+                PayloadFormat.EMPTY -> ApiAvailabilityStatus.ERROR
+                else -> ApiAvailabilityStatus.AUTH_REQUIRED
             }
         }
 
@@ -167,7 +187,7 @@ class ApiDiscoveryService(
         return when (status) {
             ApiAvailabilityStatus.AVAILABLE -> spec.description
             ApiAvailabilityStatus.AUTH_REQUIRED -> resp.apiError?.userMessage ?: "Требуется авторизация администратора"
-            ApiAvailabilityStatus.NOT_FOUND -> "Интерфейс не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
+            ApiAvailabilityStatus.NOT_FOUND -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
             ApiAvailabilityStatus.FORBIDDEN -> "Доступ к интерфейсу запрещён (HTTP 403)"
             ApiAvailabilityStatus.NOT_CHECKED -> "Не проверено"
             ApiAvailabilityStatus.ERROR -> when {
@@ -211,7 +231,7 @@ class ApiDiscoveryService(
 
             val detail = when {
                 availableCount > 0 -> "Подтверждено интерфейсов: $availableCount из ${items.size}"
-                groupStatus == ApiAvailabilityStatus.NOT_CHECKED -> "Требуется вход администратора для проверки"
+                groupStatus == ApiAvailabilityStatus.NOT_CHECKED -> "Требуется вход для проверки"
                 groupStatus == ApiAvailabilityStatus.AUTH_REQUIRED -> "Роутер ограничил доступ без авторизованной сессии"
                 groupStatus == ApiAvailabilityStatus.NOT_FOUND -> "Прошивка не предоставляет эти API"
                 groupStatus == ApiAvailabilityStatus.FORBIDDEN -> "Доступ запрещён прошивкой"
@@ -224,7 +244,7 @@ class ApiDiscoveryService(
     companion object {
         const val GROUP_DEVICE = "Информация об устройстве"
         const val GROUP_MOBILE_NET = "Мобильная сеть"
-        const val GROUP_SIGNAL = "LTE-сигнал"
+        const val GROUP_SIGNAL = "Радиосигнал (LTE/3G)"
         const val GROUP_TRAFFIC = "Трафик и статистика"
         const val GROUP_WIFI = "Wi-Fi"
         const val GROUP_CLIENTS = "Клиенты Wi-Fi"

@@ -4,8 +4,10 @@
     <string name="app_version_label">v1.0 • HiLink Diagnostics</string>
     <string name="nav_overview">Обзор</string>
     <string name="nav_network">Сеть</string>
+    <string name="nav_traffic">Трафик</string>
     <string name="nav_device">Устройство</string>
-    <string name="nav_diagnostics">Диагностика</string>
+    <string name="nav_diagnostics">Система</string>
+    <string name="nav_settings">Настройки</string>
 
     <string name="btn_run_diagnostics">Запустить диагностику</string>
     <string name="btn_running_diagnostics">Выполняется диагностика…</string>

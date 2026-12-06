@@ -40,14 +40,12 @@ import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.ConnectionState
+import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.ui.theme.BlueMuted
-import com.huawei.routerinspector.ui.theme.BorderSubtle
-import com.huawei.routerinspector.ui.theme.CardSurface
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
-import com.huawei.routerinspector.ui.theme.ElevatedSurface
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
@@ -69,13 +67,15 @@ enum class CheckIndicatorState {
 fun InspectorCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
-    containerColor: Color = CardSurface,
+    containerColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = LocalInspectorPalette.current
     val shape = RoundedCornerShape(18.dp)
-    val bg = if (highlighted) ElevatedSurface.copy(alpha = 0.78f) else containerColor
-    val borderColor = if (highlighted) CyanAccent.copy(alpha = 0.35f) else BorderSubtle
+    val baseColor = containerColor ?: palette.cardSurface
+    val bg = if (highlighted) palette.elevatedSurface.copy(alpha = 0.82f) else baseColor
+    val borderColor = if (highlighted) CyanAccent.copy(alpha = 0.35f) else palette.borderSubtle
 
     if (onClick != null) {
         Surface(
@@ -114,6 +114,7 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null
 ) {
+    val palette = LocalInspectorPalette.current
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -122,7 +123,7 @@ fun SectionHeader(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(SecondarySurface),
+                .background(palette.secondarySurface),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -208,12 +209,13 @@ fun ConnectionStatusBadge(
     state: ConnectionState,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val (bg, fg) = when (state) {
         ConnectionState.CONNECTED -> StatusSuccessContainer to StatusSuccess
         ConnectionState.PROBING -> CyanMuted to CyanAccent
         ConnectionState.PARTIAL -> StatusWarningContainer to StatusWarning
         ConnectionState.UNREACHABLE -> StatusErrorContainer to StatusError
-        ConnectionState.IDLE -> SecondarySurface to TextSecondary
+        ConnectionState.IDLE -> palette.secondarySurface to TextSecondary
     }
     StatusPill(
         text = state.labelRu,
@@ -229,12 +231,13 @@ fun AuthStatusBadge(
     state: AuthSessionState,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val (bg, fg) = when (state) {
         AuthSessionState.AUTHENTICATED -> StatusSuccessContainer to StatusSuccess
         AuthSessionState.AUTHENTICATING -> CyanMuted to CyanAccent
         AuthSessionState.EXPIRED -> StatusWarningContainer to StatusWarning
         AuthSessionState.ERROR -> StatusErrorContainer to StatusError
-        AuthSessionState.LOGGED_OUT -> SecondarySurface to TextSecondary
+        AuthSessionState.LOGGED_OUT -> palette.secondarySurface to TextSecondary
     }
     StatusPill(
         text = state.labelRu,
@@ -250,10 +253,11 @@ fun ApiStatusBadge(
     status: ApiAvailabilityStatus,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val (bg, fg) = when (status) {
         ApiAvailabilityStatus.AVAILABLE -> StatusSuccessContainer to StatusSuccess
         ApiAvailabilityStatus.AUTH_REQUIRED -> StatusWarningContainer to StatusWarning
-        ApiAvailabilityStatus.NOT_FOUND -> SecondarySurface to TextTertiary
+        ApiAvailabilityStatus.NOT_FOUND -> palette.secondarySurface to TextTertiary
         ApiAvailabilityStatus.FORBIDDEN -> StatusErrorContainer to StatusError
         ApiAvailabilityStatus.ERROR -> StatusErrorContainer to StatusError
         ApiAvailabilityStatus.NOT_CHECKED -> BlueMuted to TextSecondary
@@ -276,14 +280,44 @@ fun ApiStatusBadge(
 }
 
 @Composable
+fun ProvenanceBadge(
+    provenance: ProvenanceTag,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalInspectorPalette.current
+    val (bg, fg) = when (provenance) {
+        ProvenanceTag.CONFIRMED_IN_DEX -> CyanMuted to CyanAccent
+        ProvenanceTag.CONFIRMED_ON_ROUTER -> StatusSuccessContainer to StatusSuccess
+        ProvenanceTag.HYPOTHESIS -> StatusWarningContainer to StatusWarning
+        ProvenanceTag.NOT_ESTABLISHED -> palette.secondarySurface to TextTertiary
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .border(1.dp, fg.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = provenance.codeLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun ConfidenceBadge(
     confidence: ConfidenceStatus,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val (bg, fg) = when (confidence) {
         ConfidenceStatus.CONFIRMED -> StatusSuccessContainer to StatusSuccess
         ConfidenceStatus.INDIRECT -> CyanMuted to CyanAccent
-        ConfidenceStatus.UNKNOWN -> SecondarySurface to TextSecondary
+        ConfidenceStatus.UNKNOWN -> palette.secondarySurface to TextSecondary
         ConfidenceStatus.UNAVAILABLE -> StatusWarningContainer to StatusWarning
     }
     Box(
@@ -310,11 +344,12 @@ fun DiagnosticCheckRow(
     state: CheckIndicatorState,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val (circleBg, iconTint, iconVec) = when (state) {
         CheckIndicatorState.PASS -> Triple(StatusSuccess, Color(0xFF06150E), Icons.Filled.Check)
         CheckIndicatorState.WARN -> Triple(StatusWarning, Color(0xFF1F1403), Icons.Filled.PriorityHigh)
         CheckIndicatorState.FAIL -> Triple(StatusError, Color(0xFF1E050A), Icons.Filled.Close)
-        CheckIndicatorState.NEUTRAL -> Triple(SecondarySurface, TextSecondary, Icons.Filled.PriorityHigh)
+        CheckIndicatorState.NEUTRAL -> Triple(palette.secondarySurface, TextSecondary, Icons.Filled.PriorityHigh)
     }
     val valueColor = when (state) {
         CheckIndicatorState.PASS -> TextPrimary
@@ -450,11 +485,12 @@ fun CompactMetricBox(
     valueColor: Color = TextPrimary,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(SecondarySurface)
-            .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
+            .background(palette.secondarySurface)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(

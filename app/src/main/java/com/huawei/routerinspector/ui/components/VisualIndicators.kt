@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,17 +30,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.models.DailyTrafficEntry
 import com.huawei.routerinspector.ui.theme.BlueAccent
-import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.BrandEmblemCoral
 import com.huawei.routerinspector.ui.theme.BrandEmblemRed
-import com.huawei.routerinspector.ui.theme.CardSurface
 import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.StatusWarning
@@ -89,12 +90,13 @@ fun SignalBarsIndicator(
     activeBars: Int,
     totalBars: Int = 5,
     activeColor: Color = StatusSuccess,
-    inactiveColor: Color = BorderSubtle,
+    inactiveColor: Color? = null,
     barWidth: Dp = 4.dp,
     maxHeight: Dp = 18.dp,
     spacing: Dp = 3.dp,
     modifier: Modifier = Modifier
 ) {
+    val resolvedInactive = inactiveColor ?: LocalInspectorPalette.current.borderSubtle
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(spacing),
@@ -109,7 +111,7 @@ fun SignalBarsIndicator(
                     .height(maxHeight * fraction)
             ) {
                 drawRoundRect(
-                    color = if (isActive) activeColor else inactiveColor,
+                    color = if (isActive) activeColor else resolvedInactive,
                     cornerRadius = CornerRadius(size.width / 2f, size.width / 2f)
                 )
             }
@@ -127,6 +129,7 @@ fun CircularSignalGauge(
     hasData: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val animatedProgress by animateFloatAsState(
         targetValue = if (hasData) progressFraction.coerceIn(0.06f, 1f) else 0f,
         animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
@@ -143,12 +146,11 @@ fun CircularSignalGauge(
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
 
-            // Subtle radial background behind gauge
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        if (hasData) BlueAccent.copy(alpha = 0.16f) else SecondarySurface.copy(alpha = 0.25f),
-                        CardSurface.copy(alpha = 0.55f),
+                        if (hasData) BlueAccent.copy(alpha = 0.16f) else palette.secondarySurface.copy(alpha = 0.25f),
+                        palette.cardSurface.copy(alpha = 0.55f),
                         Color.Transparent
                     ),
                     radius = size.minDimension * 0.52f
@@ -156,15 +158,13 @@ fun CircularSignalGauge(
                 radius = size.minDimension * 0.50f
             )
 
-            // Inner dark disc
             drawCircle(
-                color = CardSurface.copy(alpha = 0.92f),
+                color = palette.cardSurface.copy(alpha = 0.92f),
                 radius = (size.minDimension - inset * 2f) * 0.47f
             )
 
-            // Background track ring (270 degrees from 135 deg)
             drawArc(
-                color = SecondarySurface,
+                color = palette.secondarySurface,
                 startAngle = 135f,
                 sweepAngle = 270f,
                 useCenter = false,
@@ -174,7 +174,6 @@ fun CircularSignalGauge(
             )
 
             if (animatedProgress > 0f) {
-                // Soft outer halo
                 drawArc(
                     color = accentColor.copy(alpha = 0.20f),
                     startAngle = 135f,
@@ -185,7 +184,6 @@ fun CircularSignalGauge(
                     style = Stroke(width = strokePx + 6.dp.toPx(), cap = StrokeCap.Round)
                 )
 
-                // Active gradient arc
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(
@@ -212,7 +210,7 @@ fun CircularSignalGauge(
                 activeBars = activeBars,
                 totalBars = 5,
                 activeColor = if (hasData) BlueAccent else TextTertiary,
-                inactiveColor = BorderSubtle,
+                inactiveColor = palette.borderSubtle,
                 barWidth = 6.dp,
                 maxHeight = 32.dp,
                 spacing = 4.dp
@@ -242,10 +240,11 @@ fun TrafficAreaWave(
     hasData: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val lineColor = if (hasData) CyanAccent else BorderSubtle
+        val lineColor = if (hasData) CyanAccent else palette.borderSubtle
 
         val linePath = Path().apply {
             moveTo(0f, h * 0.85f)
@@ -274,6 +273,79 @@ fun TrafficAreaWave(
             color = lineColor.copy(alpha = if (hasData) 0.85f else 0.35f),
             style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
         )
+    }
+}
+
+@Composable
+fun DailyTrafficBarChart(
+    entries: List<DailyTrafficEntry>,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalInspectorPalette.current
+    if (entries.isEmpty()) return
+    val maxTotal = entries.maxOf { it.totalBytes }.coerceAtLeast(1L)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(124.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            entries.forEach { entry ->
+                val totalFrac = (entry.totalBytes.toFloat() / maxTotal.toFloat()).coerceIn(0.06f, 1f)
+                val dlFrac = if (entry.totalBytes > 0L) {
+                    (entry.downloadBytes.toFloat() / entry.totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else 0.5f
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Bottom
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .width(22.dp)
+                            .height(94.dp)
+                    ) {
+                        drawRoundRect(
+                            color = palette.secondarySurface,
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        )
+                        val barH = size.height * totalFrac
+                        val topY = size.height - barH
+                        val dlH = barH * dlFrac
+                        val ulH = barH - dlH
+
+                        if (ulH > 0f) {
+                            drawRoundRect(
+                                color = BlueAccent,
+                                topLeft = Offset(0f, topY),
+                                size = Size(size.width, ulH + 2f),
+                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            )
+                        }
+                        if (dlH > 0f) {
+                            drawRoundRect(
+                                color = CyanAccent,
+                                topLeft = Offset(0f, topY + ulH),
+                                size = Size(size.width, dlH),
+                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = entry.dateLabel.takeLast(5),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 

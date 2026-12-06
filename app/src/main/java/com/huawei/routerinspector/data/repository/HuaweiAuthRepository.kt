@@ -43,6 +43,23 @@ class HuaweiAuthRepository(
         val baseUrl = resolveBaseUrl(cleanHost, activeScheme, protocolMode)
         val cleanUser = username.trim().ifEmpty { "admin" }
 
+        val lockoutRemaining = sessionManager.isCurrentlyLockedOut()
+        if (lockoutRemaining > 0L) {
+            val outcome = HiLinkAuthOutcome.Failure(
+                reason = "Вход временно заблокирован роутером. Подождите $lockoutRemaining сек.",
+                errorCode = "108007",
+                isLockedOut = true,
+                waitTimeSeconds = lockoutRemaining.toInt()
+            )
+            sessionManager.markAuthError(
+                message = outcome.reason,
+                errorCode = outcome.errorCode,
+                detail = outcome.reason,
+                waitTimeSeconds = lockoutRemaining.toInt()
+            )
+            return outcome
+        }
+
         sessionManager.markAuthenticating(baseUrl, cleanUser)
         val existingProfile = sessionInfo.value.authProfile.takeIf {
             sessionInfo.value.activeBaseUrl == baseUrl
@@ -50,9 +67,10 @@ class HuaweiAuthRepository(
 
         return when (val outcome = client.login(baseUrl, cleanUser, password, existingProfile)) {
             is HiLinkAuthOutcome.Success -> {
+                val effectiveUser = outcome.profile.detectedUserName?.takeIf { it.isNotBlank() } ?: cleanUser
                 sessionManager.markAuthenticated(
                     baseUrl = outcome.baseUrl,
-                    username = cleanUser,
+                    username = effectiveUser,
                     password = password,
                     rememberCredentials = rememberCredentials,
                     hostForVault = cleanHost,
@@ -64,7 +82,9 @@ class HuaweiAuthRepository(
                 sessionManager.markAuthError(
                     message = outcome.reason,
                     errorCode = outcome.errorCode,
-                    detail = outcome.reason
+                    detail = outcome.reason,
+                    remainingAttempts = outcome.remainingAttempts,
+                    waitTimeSeconds = outcome.waitTimeSeconds
                 )
                 outcome
             }
@@ -72,23 +92,37 @@ class HuaweiAuthRepository(
     }
 
     suspend fun tryAutoRelogin(): Boolean {
-        val baseUrl = sessionInfo.value.activeBaseUrl ?: return false
+        if (sessionManager.isCurrentlyLockedOut() > 0L) return false
+        val currentState = sessionInfo.value
+        if (currentState.errorCode in setOf("108006", "108007", "108002")) return false
+
+        val baseUrl = currentState.activeBaseUrl ?: return false
         val creds = sessionManager.getActiveCredentialsForRelogin() ?: return false
-        val profile = sessionInfo.value.authProfile
+        val profile = currentState.authProfile
         return when (val outcome = client.login(baseUrl, creds.first, creds.second, profile)) {
             is HiLinkAuthOutcome.Success -> {
                 sessionManager.markAuthenticated(
                     baseUrl = outcome.baseUrl,
                     username = creds.first,
                     password = creds.second,
-                    rememberCredentials = sessionInfo.value.rememberCredentialsEnabled,
+                    rememberCredentials = currentState.rememberCredentialsEnabled,
                     hostForVault = NetworkUtils.sanitizeHost(baseUrl),
                     profile = outcome.profile
                 )
                 true
             }
             is HiLinkAuthOutcome.Failure -> {
-                sessionManager.markSessionExpired(outcome.reason)
+                if (outcome.isWrongCredentials || outcome.isLockedOut) {
+                    sessionManager.markAuthError(
+                        message = outcome.reason,
+                        errorCode = outcome.errorCode,
+                        detail = outcome.reason,
+                        remainingAttempts = outcome.remainingAttempts,
+                        waitTimeSeconds = outcome.waitTimeSeconds
+                    )
+                } else {
+                    sessionManager.markSessionExpired(outcome.reason)
+                }
                 false
             }
         }

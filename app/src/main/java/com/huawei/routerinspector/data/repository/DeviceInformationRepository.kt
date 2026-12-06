@@ -4,6 +4,7 @@ import com.huawei.routerinspector.hilink.HiLinkHttpResponse
 import com.huawei.routerinspector.hilink.HuaweiPayloadParser
 import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.DeviceIdentityInfo
+import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.VerifiedField
 
 class DeviceInformationRepository {
@@ -15,12 +16,16 @@ class DeviceInformationRepository {
     ): DeviceIdentityInfo {
         val basicResp = responses["/api/device/basic_information"]?.takeIf { it.isSuccessfulPayload }
         val fullResp = responses["/api/device/information"]?.takeIf { it.isSuccessfulPayload }
+        val sysDevResp = responses["/api/system/deviceinfo"]?.takeIf { it.isSuccessfulPayload }
         val featureResp = responses["/api/device/feature-switch"]?.takeIf { it.isSuccessfulPayload }
+        val moduleResp = responses["/api/global/module-switch"]?.takeIf { it.isSuccessfulPayload }
         val configResp = responses["/config/device/config.xml"]?.takeIf { it.isSuccessfulPayload }
 
         val basicMap = HuaweiPayloadParser.parseFlatFields(basicResp?.body)
         val fullMap = HuaweiPayloadParser.parseFlatFields(fullResp?.body)
+        val sysDevMap = HuaweiPayloadParser.parseFlatFields(sysDevResp?.body)
         val featureMap = HuaweiPayloadParser.parseFlatFields(featureResp?.body)
+        val moduleMap = HuaweiPayloadParser.parseFlatFields(moduleResp?.body)
         val configMap = HuaweiPayloadParser.parseFlatFields(configResp?.body)
 
         fun pickFirst(vararg candidates: Pair<String, Map<String, String>>): Pair<String, String>? {
@@ -35,10 +40,11 @@ class DeviceInformationRepository {
 
         val authNote = if (!isAuthenticated) "Требуется вход администратора" else "Не предоставляется прошивкой"
 
-        // Model
         val modelMatch = pickFirst(
             "DeviceName" to fullMap,
+            "deviceName" to fullMap,
             "devicename" to basicMap,
+            "DeviceName" to sysDevMap,
             "model" to configMap,
             "devicename" to configMap
         )
@@ -47,38 +53,42 @@ class DeviceInformationRepository {
                 label = "Модель роутера",
                 value = modelMatch.second,
                 source = "HiLink API (${modelMatch.first})",
-                confidence = ConfidenceStatus.CONFIRMED
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
         } else {
             fallbackInfo.model
         }
 
-        // Manufacturer
         val mfgMatch = pickFirst(
             "Manufacturer" to fullMap,
             "manufacturer" to basicMap,
-            "VendorName" to fullMap
+            "VendorName" to fullMap,
+            "Manufacturer" to sysDevMap
         )
         val manufacturerField = when {
             mfgMatch != null -> VerifiedField(
                 label = "Производитель",
                 value = mfgMatch.second,
                 source = "HiLink API (${mfgMatch.first})",
-                confidence = ConfidenceStatus.CONFIRMED
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
-            basicMap.isNotEmpty() || fullMap.isNotEmpty() -> VerifiedField(
+            basicMap.isNotEmpty() || fullMap.isNotEmpty() || sysDevMap.isNotEmpty() -> VerifiedField(
                 label = "Производитель",
                 value = "Huawei",
                 source = "Подтверждённый HiLink API",
-                confidence = ConfidenceStatus.CONFIRMED
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
             else -> fallbackInfo.manufacturer
         }
 
-        // Hardware Version
         val hwMatch = pickFirst(
             "HardwareVersion" to fullMap,
+            "hardWareVersion" to fullMap,
             "HardwareVersion" to basicMap,
+            "HardwareVersion" to sysDevMap,
             "hwversion" to configMap
         )
         val hardwareField = if (hwMatch != null) {
@@ -86,16 +96,18 @@ class DeviceInformationRepository {
                 label = "Аппаратная ревизия",
                 value = hwMatch.second,
                 source = "HiLink API (${hwMatch.first})",
-                confidence = ConfidenceStatus.CONFIRMED
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
         } else {
             fallbackInfo.hardwareVersion
         }
 
-        // Firmware / Software Version
         val fwMatch = pickFirst(
             "SoftwareVersion" to fullMap,
+            "softWareVersion" to fullMap,
             "SoftwareVersion" to basicMap,
+            "SoftwareVersion" to sysDevMap,
             "softwareversion" to configMap
         )
         val firmwareField = if (fwMatch != null) {
@@ -103,16 +115,18 @@ class DeviceInformationRepository {
                 label = "Версия прошивки",
                 value = fwMatch.second,
                 source = "HiLink API (${fwMatch.first})",
-                confidence = ConfidenceStatus.CONFIRMED
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
         } else {
             fallbackInfo.firmwareVersion
         }
 
-        // WebUI Version
         val webUiMatch = pickFirst(
             "WebUIVersion" to fullMap,
+            "webUIVersion" to fullMap,
             "WebUIVersion" to basicMap,
+            "WebUIVersion" to sysDevMap,
             "webui" to configMap
         )
         val webUiField = if (webUiMatch != null) {
@@ -120,84 +134,97 @@ class DeviceInformationRepository {
                 label = "Версия WebUI",
                 value = webUiMatch.second,
                 source = "HiLink API (${webUiMatch.first})",
-                confidence = ConfidenceStatus.CONFIRMED
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
         } else {
             fallbackInfo.webUiVersion
         }
 
-        // IMEI
-        val imeiValue = pickFirst("Imei" to fullMap, "IMEI" to fullMap, "imei" to basicMap)?.second
+        val imeiValue = pickFirst(
+            "Imei" to fullMap,
+            "IMEI" to fullMap,
+            "imei" to fullMap,
+            "imei" to basicMap,
+            "Imei" to sysDevMap
+        )?.second
         val imeiField = if (!imeiValue.isNullOrBlank()) {
-            VerifiedField("IMEI", imeiValue, "GET /api/device/information", ConfidenceStatus.CONFIRMED)
+            VerifiedField("IMEI", imeiValue, "HiLink Device API", ConfidenceStatus.CONFIRMED, ProvenanceTag.CONFIRMED_ON_ROUTER)
         } else {
-            VerifiedField("IMEI", null, authNote, ConfidenceStatus.UNAVAILABLE)
+            VerifiedField("IMEI", null, authNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
         }
 
-        // Serial Number
-        val serialValue = pickFirst("SerialNumber" to fullMap, "sn" to fullMap, "Serial" to basicMap)?.second
+        val serialValue = pickFirst(
+            "SerialNumber" to fullMap,
+            "serialNumber" to fullMap,
+            "sn" to fullMap,
+            "Serial" to basicMap,
+            "SerialNumber" to sysDevMap
+        )?.second
         val serialField = if (!serialValue.isNullOrBlank()) {
-            VerifiedField("Серийный номер", serialValue, "GET /api/device/information", ConfidenceStatus.CONFIRMED)
+            VerifiedField("Серийный номер", serialValue, "HiLink Device API", ConfidenceStatus.CONFIRMED, ProvenanceTag.CONFIRMED_ON_ROUTER)
         } else {
-            VerifiedField("Серийный номер", null, authNote, ConfidenceStatus.UNAVAILABLE)
+            VerifiedField("Серийный номер", null, authNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
         }
 
-        // Identifiers
         val idParts = listOfNotNull(
             pickFirst("ProductFamily" to basicMap, "ProductFamily" to fullMap)?.second?.let { "Family: $it" },
             pickFirst("classify" to basicMap, "Classify" to fullMap)?.second?.let { "Class: $it" },
             pickFirst("workmode" to basicMap, "WorkMode" to fullMap)?.second?.let { "Mode: $it" }
         )
         val identifiersField = if (idParts.isNotEmpty()) {
-            VerifiedField("Идентификаторы устройства", idParts.joinToString(" • "), "HiLink Device API", ConfidenceStatus.CONFIRMED)
+            VerifiedField("Идентификаторы устройства", idParts.joinToString(" • "), "HiLink Device API", ConfidenceStatus.CONFIRMED, ProvenanceTag.CONFIRMED_ON_ROUTER)
         } else {
             fallbackInfo.deviceIdentifiers
         }
 
-        // Platform Info
         val platformParts = listOfNotNull(
-            pickFirst("SpreadName" to fullMap)?.second,
-            pickFirst("MacAddress1" to fullMap)?.second?.let { "MAC: $it" },
-            pickFirst("DeviceType" to fullMap)?.second?.let { "Type: $it" },
+            pickFirst("SpreadName" to fullMap, "SpreadName" to sysDevMap)?.second,
+            pickFirst("MacAddress1" to fullMap, "macAddress1" to fullMap)?.second?.let { "MAC: $it" },
+            pickFirst("DeviceType" to fullMap, "DeviceType" to sysDevMap)?.second?.let { "Type: $it" },
             fallbackInfo.platformInfo.value
         ).distinct()
         val platformField = if (platformParts.isNotEmpty()) {
             VerifiedField(
                 label = "Аппаратная платформа",
                 value = platformParts.joinToString(" • "),
-                source = if (fullMap.isNotEmpty()) "GET /api/device/information" else fallbackInfo.platformInfo.source,
-                confidence = if (fullMap.isNotEmpty()) ConfidenceStatus.CONFIRMED else fallbackInfo.platformInfo.confidence
+                source = if (fullMap.isNotEmpty() || sysDevMap.isNotEmpty()) "HiLink Device API" else fallbackInfo.platformInfo.source,
+                confidence = if (fullMap.isNotEmpty() || sysDevMap.isNotEmpty()) ConfidenceStatus.CONFIRMED else fallbackInfo.platformInfo.confidence,
+                provenance = if (fullMap.isNotEmpty() || sysDevMap.isNotEmpty()) ProvenanceTag.CONFIRMED_ON_ROUTER else fallbackInfo.platformInfo.provenance
             )
         } else {
             fallbackInfo.platformInfo
         }
 
-        // Feature switch
-        val enabledFeatures = featureMap.entries
+        val combinedSwitches = featureMap + moduleMap
+        val enabledFeatures = combinedSwitches.entries
             .filter { (_, v) -> v == "1" || v.equals("true", ignoreCase = true) }
             .map { it.key }
         val featureField = when {
-            featureMap.isNotEmpty() -> VerifiedField(
+            combinedSwitches.isNotEmpty() -> VerifiedField(
                 label = "Поддерживаемые функции",
                 value = if (enabledFeatures.isNotEmpty()) {
                     enabledFeatures.take(12).joinToString(", ")
                 } else {
-                    "Параметров: ${featureMap.size}"
+                    "Параметров: ${combinedSwitches.size}"
                 },
-                source = "GET /api/device/feature-switch",
-                confidence = ConfidenceStatus.CONFIRMED
+                source = "HiLink feature/module switch API",
+                confidence = ConfidenceStatus.CONFIRMED,
+                provenance = ProvenanceTag.CONFIRMED_ON_ROUTER
             )
-            else -> VerifiedField("Поддерживаемые функции", null, authNote, ConfidenceStatus.UNAVAILABLE)
+            else -> VerifiedField("Поддерживаемые функции", null, authNote, ConfidenceStatus.UNAVAILABLE, ProvenanceTag.NOT_ESTABLISHED)
         }
 
         val extras = linkedMapOf<String, String>()
-        listOf("Imsi", "Iccid", "Msisdn", "MacAddress1", "MacAddress2", "supportmode", "ProductFamily", "workmode")
-            .forEach { key ->
-                val v = fullMap[key] ?: basicMap[key]
-                if (!v.isNullOrBlank()) {
-                    extras[key] = v
-                }
+        listOf(
+            "Imsi", "Iccid", "Msisdn", "MacAddress1", "MacAddress2",
+            "supportmode", "supportMode", "ProductFamily", "workmode", "upTime", "uptime"
+        ).forEach { key ->
+            val v = pickFirst(key to fullMap, key to basicMap, key to sysDevMap)?.second
+            if (!v.isNullOrBlank() && !extras.containsKey(key)) {
+                extras[key] = v
             }
+        }
 
         val overallStatus = when {
             modelField.confidence == ConfidenceStatus.CONFIRMED &&

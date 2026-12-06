@@ -1,7 +1,9 @@
 package com.huawei.routerinspector.hilink
 
+import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthProtocolKind
 import com.huawei.routerinspector.models.HttpHeaderEntry
+import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.WebUiAuthProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,12 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLException
-import javax.net.ssl.SSLHandshakeException
 
 data class HiLinkHttpResponse(
     val url: String,
@@ -38,6 +35,9 @@ data class LoginStateInfo(
     val username: String? = null,
     val passwordType: Int? = null,
     val externPasswordType: Int? = null,
+    val firstLogin: Int? = null,
+    val rsaPaddingType: Int? = null,
+    val wifiPwdSameWithWebPwd: Int? = null,
     val apiError: HuaweiApiError? = null,
     val rawBody: String? = null,
     val networkError: String? = null
@@ -56,6 +56,9 @@ sealed class HiLinkAuthOutcome {
         val reason: String,
         val errorCode: String? = null,
         val isWrongCredentials: Boolean = false,
+        val isLockedOut: Boolean = false,
+        val remainingAttempts: Int? = null,
+        val waitTimeSeconds: Int? = null,
         val isUnsupportedProtocol: Boolean = false,
         val isMissingApi: Boolean = false,
         val isNetworkError: Boolean = false
@@ -67,189 +70,67 @@ class HuaweiHiLinkClient(
     private val httpClient: OkHttpClient = defaultOkHttpClient()
 ) {
 
+    private val detector by lazy { HuaweiRouterDetector(this) }
+
     suspend fun inspectWebUiAuthProfile(baseUrl: String): WebUiAuthProfile = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
-        val notes = mutableListOf<String>()
+        val detection = detector.detect(cleanBase)
+        val notes = detection.provenanceNotes.toMutableList()
         val inspectedScripts = mutableListOf<String>()
 
-        // 1. Inspect main WebUI HTML pages
-        val homeRes = executeGet("$cleanBase/html/home.html", includeSession = true)
-        val indexRes = if (!homeRes.reachable || homeRes.statusCode !in 200..299) {
-            executeGet("$cleanBase/html/index.html", includeSession = true)
-        } else null
-        val rootRes = if ((!homeRes.reachable || homeRes.statusCode !in 200..299) &&
-            (indexRes == null || !indexRes.reachable || indexRes.statusCode !in 200..299)
-        ) {
-            executeGet("$cleanBase/", includeSession = true)
-        } else null
+        // Passive read-only HTML/JS metadata inspection for diagnostic transparency
+        val htmlRes = executeGet("$cleanBase/html/home.html", includeSession = true)
+            .takeIf { it.reachable && it.statusCode in 200..299 && !it.body.isNullOrBlank() }
+            ?: executeGet("$cleanBase/", includeSession = true)
+                .takeIf { it.reachable && it.statusCode in 200..299 && !it.body.isNullOrBlank() }
 
-        val htmlResp = listOfNotNull(homeRes, indexRes, rootRes).firstOrNull {
-            it.reachable && it.statusCode in 200..299 && !it.body.isNullOrBlank()
-        }
-        val htmlBody = htmlResp?.body.orEmpty()
-
-        // Extract csrf_token meta tag if present
+        val htmlBody = htmlRes?.body.orEmpty()
         val metaCsrf = extractMetaCsrfToken(htmlBody)
         if (!metaCsrf.isNullOrBlank()) {
             sessionManager.pushCsrfToken(metaCsrf)
-            notes.add("Обнаружен meta-тег csrf_token в HTML")
+            notes.add("В HTML обнаружен <meta name=\"csrf_token\">")
         }
 
-        // Collect script URLs from HTML and standard Huawei JS paths
-        val htmlScripts = extractScriptSrcs(htmlBody)
-        val candidateScriptPaths = (htmlScripts.filter {
+        val candidateScripts = (extractScriptSrcs(htmlBody).filter {
             it.contains("login", ignoreCase = true) ||
                 it.contains("main", ignoreCase = true) ||
-                it.contains("scram", ignoreCase = true) ||
-                it.contains("sha", ignoreCase = true) ||
-                it.contains("common", ignoreCase = true)
-        } + listOf("/js/main.js", "/js/login.js", "/js/common.js")).distinct().take(4)
+                it.contains("scram", ignoreCase = true)
+        } + listOf("/js/login.js", "/js/main.js")).distinct().take(3)
 
-        val jsCorpus = StringBuilder()
-        candidateScriptPaths.forEach { scriptPath ->
-            val resolvedUrl = resolvePathUrl(cleanBase, scriptPath)
-            val jsRes = executeGet(resolvedUrl, includeSession = false, maxBytes = 262_144)
+        candidateScripts.forEach { scriptPath ->
+            val jsRes = executeGet(resolvePathUrl(cleanBase, scriptPath), includeSession = false, maxBytes = 131_072)
             if (jsRes.reachable && jsRes.statusCode in 200..299 && !jsRes.body.isNullOrBlank()) {
                 inspectedScripts.add(scriptPath)
-                jsCorpus.append('\n').append(jsRes.body)
             }
         }
-        val combinedWebUi = htmlBody + "\n" + jsCorpus.toString()
 
-        // 2. Inspect actual endpoints: SesTokInfo / token / state-login
         val sesTokRes = executeGet("$cleanBase/api/webserver/SesTokInfo", includeSession = true)
-        val tokenEndpoint = when {
-            sesTokRes.reachable && sesTokRes.statusCode == 200 && sesTokRes.apiError == null ->
-                "/api/webserver/SesTokInfo"
-            else -> {
-                val altTokenRes = executeGet("$cleanBase/api/webserver/token", includeSession = true)
-                if (altTokenRes.reachable && altTokenRes.statusCode == 200 && altTokenRes.apiError == null) {
-                    "/api/webserver/token"
-                } else if (!metaCsrf.isNullOrBlank()) {
-                    "HTML <meta name=\"csrf_token\">"
-                } else {
-                    null
-                }
-            }
-        }
         if (sesTokRes.isSuccessfulPayload) {
             applyTokenPayload(sesTokRes.body)
         }
 
-        val stateRes = getLoginState(cleanBase)
-        val loginStateEndpoint = if (stateRes.reachable && stateRes.apiError?.isUnsupportedApi != true && stateRes.rawBody != null) {
-            "/api/user/state-login"
-        } else null
-
-        val lowerWebUi = combinedWebUi.lowercase()
-        val hasScramHints = lowerWebUi.contains("challenge_login") ||
-            lowerWebUi.contains("authentication_login") ||
-            lowerWebUi.contains("firstnonce")
-        val hasSha256Hints = lowerWebUi.contains("sha256") ||
-            lowerWebUi.contains("b64_sha256") ||
-            lowerWebUi.contains("password_type")
-        val hasBase64Hints = lowerWebUi.contains("base64")
-        val hasRequestVerificationHeader = lowerWebUi.contains("__requestverificationtoken")
-
-        if (tokenEndpoint != null) notes.add("CSRF-источник: $tokenEndpoint")
-        if (loginStateEndpoint != null) notes.add("Состояние сессии: $loginStateEndpoint")
-        stateRes.passwordType?.let { notes.add("Серверный password_type: $it") }
-        if (hasRequestVerificationHeader) notes.add("Обнаружен заголовок __RequestVerificationToken в WebUI JS")
-        if (hasScramHints) notes.add("Обнаружен SCRAM-механизм (challenge_login) в WebUI JS")
-
-        val protocolKind = when {
-            hasScramHints -> AuthProtocolKind.HILINK_SCRAM_SHA256
-            stateRes.passwordType == 4 -> AuthProtocolKind.HILINK_SHA256_B64
-            stateRes.passwordType in listOf(0, 1, 2, 3) -> AuthProtocolKind.HILINK_LEGACY_B64
-            hasSha256Hints -> AuthProtocolKind.HILINK_SHA256_B64
-            hasBase64Hints && tokenEndpoint != null -> AuthProtocolKind.HILINK_LEGACY_B64
-            tokenEndpoint != null && loginStateEndpoint != null -> AuthProtocolKind.HILINK_SHA256_B64
-            stateRes.stateCode == 0 && tokenEndpoint == null -> AuthProtocolKind.NO_AUTH_REQUIRED
-            else -> AuthProtocolKind.UNKNOWN
-        }
-
-        val loginEndpoint = when (protocolKind) {
-            AuthProtocolKind.HILINK_SCRAM_SHA256 -> "/api/user/challenge_login + /api/user/authentication_login"
-            AuthProtocolKind.NO_AUTH_REQUIRED -> null
-            else -> "/api/user/login"
-        }
-
-        val profile = WebUiAuthProfile(
-            protocolKind = protocolKind,
-            tokenEndpoint = tokenEndpoint,
-            loginStateEndpoint = loginStateEndpoint,
-            loginEndpoint = loginEndpoint,
-            logoutEndpoint = "/api/user/logout",
-            detectedPasswordType = stateRes.passwordType,
-            csrfTokenSource = tokenEndpoint,
-            cookieBasedSession = sessionManager.hasActiveSessionMaterial() ||
-                sesTokRes.headers.any { it.name.equals("Set-Cookie", ignoreCase = true) },
-            usernameRequired = true,
+        val finalProfile = detection.profile.copy(
             inspectedScripts = inspectedScripts,
-            notes = notes
+            notes = notes.distinct(),
+            cookieBasedSession = sessionManager.hasActiveSessionMaterial() ||
+                sesTokRes.headers.any { it.name.equals("Set-Cookie", ignoreCase = true) }
         )
-        sessionManager.setAuthProfile(profile, cleanBase)
-        profile
+        sessionManager.setAuthProfile(finalProfile, cleanBase)
+        finalProfile
     }
 
     suspend fun getLoginState(baseUrl: String): LoginStateInfo = withContext(Dispatchers.IO) {
+        getLoginStateInternal(normalizeBaseUrl(baseUrl))
+    }
+
+    suspend fun rawGet(baseUrl: String, path: String): HiLinkHttpResponse = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
-        val resp = executeGet("$cleanBase/api/user/state-login", includeSession = true)
-        if (!resp.reachable) {
-            return@withContext LoginStateInfo(
-                reachable = false,
-                networkError = resp.errorMessage
-            )
-        }
-        if (resp.statusCode == 404) {
-            return@withContext LoginStateInfo(
-                reachable = true,
-                apiError = HuaweiPayloadParser.buildError("100002", "HTTP 404")
-            )
-        }
-        if (resp.apiError != null) {
-            return@withContext LoginStateInfo(
-                reachable = true,
-                apiError = resp.apiError,
-                rawBody = resp.body
-            )
-        }
-        val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
-        LoginStateInfo(
-            reachable = true,
-            stateCode = fields["State"]?.toIntOrNull(),
-            username = fields["Username"],
-            passwordType = fields["password_type"]?.toIntOrNull(),
-            externPasswordType = fields["extern_password_type"]?.toIntOrNull(),
-            rawBody = resp.body
-        )
+        executeGet(resolvePathUrl(cleanBase, path), includeSession = true)
     }
 
     suspend fun refreshTokens(baseUrl: String, profile: WebUiAuthProfile? = null): Boolean =
         withContext(Dispatchers.IO) {
-            val cleanBase = normalizeBaseUrl(baseUrl)
-            // 1. Prefer /api/webserver/SesTokInfo
-            val sesTok = executeGet("$cleanBase/api/webserver/SesTokInfo", includeSession = true)
-            if (sesTok.isSuccessfulPayload) {
-                applyTokenPayload(sesTok.body)
-                if (sessionManager.peekCsrfToken() != null) return@withContext true
-            }
-            // 2. Fallback /api/webserver/token
-            val tok = executeGet("$cleanBase/api/webserver/token", includeSession = true)
-            if (tok.isSuccessfulPayload) {
-                applyTokenPayload(tok.body)
-                if (sessionManager.peekCsrfToken() != null) return@withContext true
-            }
-            // 3. Fallback HTML meta csrf_token
-            val html = executeGet("$cleanBase/html/home.html", includeSession = true)
-            if (html.reachable && !html.body.isNullOrBlank()) {
-                val meta = extractMetaCsrfToken(html.body)
-                if (!meta.isNullOrBlank()) {
-                    sessionManager.pushCsrfToken(meta)
-                    return@withContext true
-                }
-            }
-            profile?.csrfTokenSource != null && sessionManager.peekCsrfToken() != null
+            refreshTokensInternal(normalizeBaseUrl(baseUrl), profile)
         }
 
     suspend fun login(
@@ -260,61 +141,83 @@ class HuaweiHiLinkClient(
     ): HiLinkAuthOutcome = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
         sessionManager.withSessionLock {
-            val cleanUser = username.trim().ifEmpty { "admin" }
-            val profile = existingProfile?.takeIf { it.protocolKind != AuthProtocolKind.UNKNOWN }
-                ?: inspectWebUiAuthProfileInternal(cleanBase)
+            // Respect router lockout timer (`waitTime`) so we never spam locked routers
+            val remainingLockoutSec = sessionManager.isCurrentlyLockedOut()
+            if (remainingLockoutSec > 0L) {
+                return@withSessionLock HiLinkAuthOutcome.Failure(
+                    reason = "Вход временно заблокирован роутером. Подождите $remainingLockoutSec сек.",
+                    errorCode = "108007",
+                    isLockedOut = true,
+                    waitTimeSeconds = remainingLockoutSec.toInt()
+                )
+            }
 
-            if (!refreshTokensInternal(cleanBase, profile)) {
-                // Still check if state-login is reachable
-                val probeState = getLoginStateInternal(cleanBase)
-                if (!probeState.reachable) {
-                    return@withSessionLock HiLinkAuthOutcome.Failure(
-                        reason = probeState.networkError ?: "Роутер недоступен по адресу $cleanBase",
-                        isNetworkError = true
-                    )
+            // Always consult state-login / detector first unless caller supplied a confirmed state
+            val detection = detector.detect(cleanBase)
+            val state = detection.loginState
+            if (state != null && !state.reachable) {
+                return@withSessionLock HiLinkAuthOutcome.Failure(
+                    reason = state.networkError ?: "Роутер недоступен по адресу $cleanBase",
+                    isNetworkError = true
+                )
+            }
+
+            val profile = detection.profile.let { detected ->
+                if (existingProfile != null && existingProfile.inspectedScripts.isNotEmpty()) {
+                    detected.copy(inspectedScripts = existingProfile.inspectedScripts)
+                } else {
+                    detected
                 }
-                if (profile.protocolKind == AuthProtocolKind.NO_AUTH_REQUIRED) {
-                    return@withSessionLock HiLinkAuthOutcome.Success(
+            }
+            sessionManager.setAuthProfile(profile, cleanBase)
+
+            // Prefer router-supplied userName if present, else fallback to user input / "admin"
+            val effectiveUser = state?.username?.takeIf { it.isNotBlank() }
+                ?: username.trim().ifEmpty { "admin" }
+
+            when (detection.authMode) {
+                AuthMode.ALREADY_LOGGED_IN_MBB -> {
+                    HiLinkAuthOutcome.Success(
                         baseUrl = cleanBase,
-                        profile = profile,
+                        profile = profile.copy(
+                            protocolKind = if (profile.protocolKind == AuthProtocolKind.UNKNOWN) {
+                                AuthProtocolKind.NO_AUTH_REQUIRED
+                            } else profile.protocolKind
+                        ),
                         stateVerified = true
                     )
                 }
-                if (probeState.apiError?.isUnsupportedApi == true && profile.loginEndpoint == null) {
-                    return@withSessionLock HiLinkAuthOutcome.Failure(
-                        reason = "Прошивка не предоставляет стандартные API авторизации HiLink",
-                        errorCode = "100002",
-                        isMissingApi = true
+                AuthMode.SCRAM_MBB -> {
+                    ensureMbbTokenBeforePost(cleanBase, profile)
+                    performMbbScramLogin(cleanBase, effectiveUser, password, profile)
+                }
+                AuthMode.LEGACY_MBB_T4 -> {
+                    ensureMbbTokenBeforePost(cleanBase, profile)
+                    performMbbLegacyLogin(cleanBase, effectiveUser, password, passwordType = 4, profile = profile)
+                }
+                AuthMode.LEGACY_MBB_T3 -> {
+                    ensureMbbTokenBeforePost(cleanBase, profile)
+                    performMbbLegacyLogin(cleanBase, effectiveUser, password, passwordType = 3, profile = profile)
+                }
+                AuthMode.SCRAM_HOME -> {
+                    performHomeScramLogin(cleanBase, effectiveUser, password, profile)
+                }
+                AuthMode.LEGACY_HOME -> {
+                    // Per DEX report Section 3.4 & 6: HOME legacy `isNeedSalt()` logic is NOT ESTABLISHED.
+                    // Do not invent unverified password hashing that could trigger lockout.
+                    HiLinkAuthOutcome.Failure(
+                        reason = "Режим HOME legacy (/api/system/user_login, isNeedSalt) не установлен в отчёте DEX. Автоматическая отправка пароля отключена во избежание блокировки.",
+                        isUnsupportedProtocol = true
                     )
                 }
-            }
-
-            return@withSessionLock when (profile.protocolKind) {
-                AuthProtocolKind.HILINK_SCRAM_SHA256 -> performScramLogin(cleanBase, cleanUser, password, profile)
-                AuthProtocolKind.HILINK_LEGACY_B64 -> performStandardLogin(
-                    baseUrl = cleanBase,
-                    username = cleanUser,
-                    password = password,
-                    passwordType = profile.detectedPasswordType ?: 0,
-                    profile = profile
-                )
-                AuthProtocolKind.HILINK_SHA256_B64,
-                AuthProtocolKind.UNKNOWN -> performStandardLogin(
-                    baseUrl = cleanBase,
-                    username = cleanUser,
-                    password = password,
-                    passwordType = profile.detectedPasswordType ?: 4,
-                    profile = profile
-                )
-                AuthProtocolKind.NO_AUTH_REQUIRED -> HiLinkAuthOutcome.Success(
-                    baseUrl = cleanBase,
-                    profile = profile,
-                    stateVerified = true
-                )
-                AuthProtocolKind.UNSUPPORTED -> HiLinkAuthOutcome.Failure(
-                    reason = "Обнаруженный протокол авторизации не поддерживается",
-                    isUnsupportedProtocol = true
-                )
+                AuthMode.UNKNOWN -> {
+                    HiLinkAuthOutcome.Failure(
+                        reason = "Неизвестный режим авторизации роутера (семья MBB/HOME не подтверждена)",
+                        errorCode = state?.apiError?.code,
+                        isUnsupportedProtocol = true,
+                        isMissingApi = state?.apiError?.isUnsupportedApi == true
+                    )
+                }
             }
         }
     }
@@ -322,10 +225,16 @@ class HuaweiHiLinkClient(
     suspend fun logout(baseUrl: String): Boolean = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
         sessionManager.withSessionLock {
-            refreshTokensInternal(cleanBase, null)
-            val token = sessionManager.popOrPeekCsrfToken()
-            val body = """<?xml version="1.0" encoding="UTF-8"?><request><Logout>1</Logout></request>"""
-            val resp = executePostXml("$cleanBase/api/user/logout", body, token)
+            val family = sessionManager.sessionInfo.value.authProfile.family
+            val resp = if (family == AuthFamily.HOME) {
+                val jsonBody = HuaweiJsonCodec.toJson(mapOf("logout" to 1))
+                executePostJson("$cleanBase/api/system/user_logout", jsonBody)
+            } else {
+                refreshTokensInternal(cleanBase, null)
+                val token = sessionManager.popOrPeekCsrfToken()
+                val xmlBody = HuaweiXmlCodec.buildRequestXml(linkedMapOf("Logout" to "1"))
+                executePostXml("$cleanBase/api/user/logout", xmlBody, token)
+            }
             sessionManager.markLoggedOut(clearSavedVault = false)
             resp.reachable && resp.statusCode in 200..299 && resp.apiError == null
         }
@@ -347,6 +256,11 @@ class HuaweiHiLinkClient(
             firstResp.apiError?.isAuthRequired == true
 
         if (needsRelogin && reloginProvider != null) {
+            if (firstResp.apiError?.isSessionExpired == true) {
+                sessionManager.withSessionLock {
+                    sessionManager.tokenManager.clear()
+                }
+            }
             val relogged = reloginProvider.invoke()
             if (relogged) {
                 return@withContext sessionManager.withSessionLock {
@@ -357,7 +271,178 @@ class HuaweiHiLinkClient(
         firstResp
     }
 
-    private fun performStandardLogin(
+    private fun ensureMbbTokenBeforePost(baseUrl: String, profile: WebUiAuthProfile) {
+        if (!sessionManager.tokenManager.hasToken()) {
+            refreshTokensInternal(baseUrl, profile)
+        }
+    }
+
+    private fun performMbbScramLogin(
+        baseUrl: String,
+        username: String,
+        password: String,
+        profile: WebUiAuthProfile
+    ): HiLinkAuthOutcome {
+        val csrf1 = sessionManager.popOrPeekCsrfToken()
+        val firstNonce = HuaweiScramSha256.generateFirstNonce()
+        val challengeXml = HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "username" to username,
+                "firstnonce" to firstNonce,
+                "mode" to "1"
+            )
+        )
+
+        val challengeResp = executePostXml("$baseUrl/api/user/challenge_login", challengeXml, csrf1)
+        if (!challengeResp.reachable) {
+            return HiLinkAuthOutcome.Failure(
+                reason = challengeResp.errorMessage ?: "Ошибка соединения при challenge_login",
+                isNetworkError = true
+            )
+        }
+        if (challengeResp.statusCode == 404) {
+            return HiLinkAuthOutcome.Failure(
+                reason = "Эндпоинт /api/user/challenge_login не поддерживается (HTTP 404)",
+                errorCode = "404",
+                isMissingApi = true,
+                isUnsupportedProtocol = true
+            )
+        }
+
+        val challengeFields = when (val parsed = HuaweiXmlCodec.parseFlatFieldsStrict(challengeResp.body)) {
+            is XmlParseResult.Success -> parsed.value
+            is XmlParseResult.Malformed -> {
+                return HiLinkAuthOutcome.Failure(
+                    reason = "Некорректный XML в ответе challenge_login: ${parsed.reason}",
+                    isUnsupportedProtocol = true
+                )
+            }
+        }
+
+        val challengeErr = challengeResp.apiError
+            ?: HuaweiErrorMapper.fromXmlOrJsonResponse(null, challengeFields)
+        if (challengeErr != null) {
+            return challengeErr.toAuthFailure()
+        }
+
+        val serverNonce = challengeFields["servernonce"]
+        val saltHex = challengeFields["salt"]
+        val iterations = challengeFields["iterations"]?.toIntOrNull()
+
+        val validation = HuaweiScramSha256.validateChallengeParameters(
+            saltHex = saltHex,
+            iterations = iterations,
+            firstNonce = firstNonce,
+            serverNonce = serverNonce
+        )
+        if (validation is ScramValidationResult.Invalid) {
+            return HiLinkAuthOutcome.Failure(
+                reason = validation.reason,
+                isUnsupportedProtocol = true
+            )
+        }
+
+        val proofResult = try {
+            HuaweiScramSha256.computeProof(
+                password = password,
+                saltHex = saltHex!!,
+                iterations = iterations!!,
+                firstNonce = firstNonce,
+                serverNonce = serverNonce!!
+            )
+        } catch (e: Exception) {
+            return HiLinkAuthOutcome.Failure(
+                reason = e.localizedMessage ?: "Ошибка расчёта SCRAM proof",
+                isUnsupportedProtocol = true
+            )
+        }
+
+        return try {
+            val csrf2 = sessionManager.popOrPeekCsrfToken() ?: csrf1
+            val authXml = HuaweiXmlCodec.buildRequestXml(
+                linkedMapOf(
+                    "clientproof" to proofResult.clientProofHex,
+                    "finalnonce" to serverNonce
+                )
+            )
+            val authResp = executePostXml("$baseUrl/api/user/authentication_login", authXml, csrf2)
+            if (!authResp.reachable) {
+                return HiLinkAuthOutcome.Failure(
+                    reason = authResp.errorMessage ?: "Ошибка соединения при authentication_login",
+                    isNetworkError = true
+                )
+            }
+            if (authResp.statusCode !in 200..299) {
+                return HiLinkAuthOutcome.Failure(
+                    reason = "Роутер отклонил authentication_login (HTTP ${authResp.statusCode})",
+                    errorCode = authResp.statusCode?.toString()
+                )
+            }
+
+            val authFields = when (val parsed = HuaweiXmlCodec.parseFlatFieldsStrict(authResp.body)) {
+                is XmlParseResult.Success -> parsed.value
+                is XmlParseResult.Malformed -> {
+                    return HiLinkAuthOutcome.Failure(
+                        reason = "Некорректный XML в ответе authentication_login: ${parsed.reason}",
+                        isUnsupportedProtocol = true
+                    )
+                }
+            }
+
+            val authErr = authResp.apiError
+                ?: HuaweiErrorMapper.fromXmlOrJsonResponse(null, authFields)
+            if (authErr != null) {
+                return authErr.toAuthFailure()
+            }
+
+            val errCodeInt = authFields["errorCode"]?.toIntOrNull()
+            val verification = HuaweiRsaVerifier.verifyServerAuthResponse(
+                errorCode = errCodeInt,
+                serverSignature = authFields["serversignature"],
+                expectedServerSignature = proofResult.expectedServerSignatureHex,
+                rsaPubKeySignature = authFields["rsapubkeysignature"],
+                rsaNHex = authFields["rsan"],
+                rsaEHex = authFields["rsae"],
+                serverKeyBytes = proofResult.serverKeyBytes,
+                firstNonce = firstNonce,
+                serverNonce = serverNonce
+            )
+
+            when (verification) {
+                is ScramServerVerificationResult.Failed -> {
+                    val code = verification.errorCode
+                    val mapped = code?.let { HuaweiErrorMapper.fromCode(it) }
+                    HiLinkAuthOutcome.Failure(
+                        reason = verification.reason,
+                        errorCode = code,
+                        isWrongCredentials = mapped?.isWrongCredentials == true,
+                        isLockedOut = mapped?.isLockedOut == true,
+                        remainingAttempts = authFields["count"]?.toIntOrNull(),
+                        waitTimeSeconds = authFields["waitTime"]?.toIntOrNull()
+                    )
+                }
+                is ScramServerVerificationResult.Verified -> {
+                    sessionManager.setVerifiedRsaPublicKey(verification.rsaPublicKey)
+                    val notes = profile.notes.toMutableList()
+                    if (!verification.serverNonceMatchesPrefix) {
+                        notes.add("Примечание безопасности: servernonce не начинается с firstnonce")
+                    }
+                    HiLinkAuthOutcome.Success(
+                        baseUrl = baseUrl,
+                        profile = profile.copy(
+                            provenance = ProvenanceTag.CONFIRMED_ON_ROUTER,
+                            notes = notes.distinct()
+                        ),
+                        stateVerified = true
+                    )
+                }
+            }
+        } finally {
+            proofResult.clearServerKey()
+        }
+    }
+
+    private fun performMbbLegacyLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -367,42 +452,42 @@ class HuaweiHiLinkClient(
         val csrfToken = sessionManager.popOrPeekCsrfToken().orEmpty()
         if (csrfToken.isEmpty() && profile.tokenEndpoint != null) {
             return HiLinkAuthOutcome.Failure(
-                reason = "Не удалось получить CSRF-токен для входа",
+                reason = "Ошибка CSRF: не удалось получить токен из /api/webserver/SesTokInfo",
                 errorCode = "125003"
             )
         }
 
-        val encodedPassword = when (passwordType) {
-            4 -> HuaweiCryptoUtils.encodePasswordType4(username, password, csrfToken)
-            3 -> HuaweiCryptoUtils.encodePasswordSha256Base64(password)
-            else -> HuaweiCryptoUtils.encodePasswordLegacyBase64(password)
+        val normalizedType = if (passwordType == 4) 4 else 3
+        val encodedPassword = if (normalizedType == 4) {
+            HuaweiCryptoUtils.encodePasswordType4(username, password, csrfToken)
+        } else {
+            HuaweiCryptoUtils.encodePasswordType3(password)
         }
 
-        val includeTypeTag = passwordType == 4 || profile.detectedPasswordType != null
-        val passwordTypeXml = if (includeTypeTag) "<password_type>$passwordType</password_type>" else ""
-        val requestXml = """<?xml version="1.0" encoding="UTF-8"?><request><Username>${escapeXml(username)}</Username><Password>$encodedPassword</Password>$passwordTypeXml</request>"""
+        val requestXml = HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "Username" to username,
+                "password_type" to normalizedType.toString(),
+                "Password" to encodedPassword
+            )
+        )
 
         val resp = executePostXml("$baseUrl/api/user/login", requestXml, csrfToken.ifEmpty { null })
         if (!resp.reachable) {
             return HiLinkAuthOutcome.Failure(
-                reason = resp.errorMessage ?: "Сетевая ошибка при попытке входа",
+                reason = resp.errorMessage ?: "Ошибка соединения при попытке входа",
                 isNetworkError = true
             )
         }
         if (resp.statusCode == 404) {
             return HiLinkAuthOutcome.Failure(
-                reason = "Точка входа /api/user/login отсутствует на устройстве (HTTP 404)",
+                reason = "Эндпоинт /api/user/login не поддерживается устройством (HTTP 404)",
                 errorCode = "404",
                 isMissingApi = true
             )
         }
         if (resp.apiError != null) {
-            return HiLinkAuthOutcome.Failure(
-                reason = resp.apiError.userMessage,
-                errorCode = resp.apiError.code,
-                isWrongCredentials = resp.apiError.isWrongCredentials,
-                isUnsupportedProtocol = resp.apiError.isUnsupportedApi
-            )
+            return resp.apiError.toAuthFailure()
         }
         if (resp.statusCode !in 200..299) {
             return HiLinkAuthOutcome.Failure(
@@ -411,97 +496,163 @@ class HuaweiHiLinkClient(
             )
         }
 
-        // Verify login state if state-login is supported
+        // Never assume HTTP 200 alone means success; verify XML payload or state-login
+        val bodyTrimmed = resp.body?.trim().orEmpty()
+        if (bodyTrimmed.isNotEmpty() && !bodyTrimmed.contains("OK", ignoreCase = true)) {
+            val fields = HuaweiXmlCodec.parseFlatFields(bodyTrimmed)
+            val err = HuaweiErrorMapper.fromXmlOrJsonResponse(null, fields)
+            if (err != null) return err.toAuthFailure()
+        }
+
         val verifyState = getLoginStateInternal(baseUrl)
         val verified = when {
             !verifyState.reachable -> false
-            verifyState.apiError?.isUnsupportedApi == true -> true // firmware accepted login without state-login
+            verifyState.apiError?.isUnsupportedApi == true -> true
             verifyState.stateCode == null -> true
             verifyState.isLoggedIn -> true
             else -> {
                 return HiLinkAuthOutcome.Failure(
-                    reason = "Роутер принял HTTP-запрос, но состояние сессии осталось неавторизованным (State=${verifyState.stateCode})"
+                    reason = "Роутер вернул HTTP ${resp.statusCode}, но state-login остался ${verifyState.stateCode} (вход не подтверждён)"
                 )
             }
         }
 
         return HiLinkAuthOutcome.Success(
             baseUrl = baseUrl,
-            profile = profile,
+            profile = profile.copy(provenance = ProvenanceTag.CONFIRMED_ON_ROUTER),
             stateVerified = verified
         )
     }
 
-    private fun performScramLogin(
+    private fun performHomeScramLogin(
         baseUrl: String,
         username: String,
         password: String,
         profile: WebUiAuthProfile
     ): HiLinkAuthOutcome {
-        val csrf1 = sessionManager.popOrPeekCsrfToken()
-        val clientNonce = HuaweiCryptoUtils.generateClientNonce(16)
-        val challengeXml = """<?xml version="1.0" encoding="UTF-8"?><request><username>${escapeXml(username)}</username><firstnonce>$clientNonce</firstnonce><mode>1</mode></request>"""
-        val challengeResp = executePostXml("$baseUrl/api/user/challenge_login", challengeXml, csrf1)
-        if (!challengeResp.reachable) {
+        val firstNonce = HuaweiScramSha256.generateFirstNonce()
+        val noncePayload = HuaweiJsonCodec.toJson(
+            linkedMapOf(
+                "username" to username,
+                "firstnonce" to firstNonce
+            )
+        )
+        val nonceResp = executePostJson("$baseUrl/api/system/user_login_nonce", noncePayload)
+        if (!nonceResp.reachable) {
             return HiLinkAuthOutcome.Failure(
-                reason = challengeResp.errorMessage ?: "Сетевая ошибка SCRAM challenge_login",
+                reason = nonceResp.errorMessage ?: "Ошибка соединения при user_login_nonce",
                 isNetworkError = true
             )
         }
-        if (challengeResp.statusCode == 404) {
-            // Firmware didn't actually support SCRAM; fallback to standard type=4 once
-            return performStandardLogin(baseUrl, username, password, profile.detectedPasswordType ?: 4, profile.copy(protocolKind = AuthProtocolKind.HILINK_SHA256_B64))
-        }
-        if (challengeResp.apiError != null) {
+        if (nonceResp.statusCode == 404) {
             return HiLinkAuthOutcome.Failure(
-                reason = challengeResp.apiError.userMessage,
-                errorCode = challengeResp.apiError.code,
-                isWrongCredentials = challengeResp.apiError.isWrongCredentials
+                reason = "Эндпоинт /api/system/user_login_nonce отсутствует (HTTP 404)",
+                errorCode = "404",
+                isMissingApi = true
             )
         }
-        val fields = HuaweiPayloadParser.parseFlatFields(challengeResp.body)
-        val serverNonce = fields["servernonce"]
-        val salt = fields["salt"]
-        val iterations = fields["iterations"]?.toIntOrNull() ?: 100
-        if (serverNonce.isNullOrBlank() || salt.isNullOrBlank()) {
-            return HiLinkAuthOutcome.Failure(
-                reason = "Некорректный ответ SCRAM challenge_login от роутера",
-                isUnsupportedProtocol = true
-            )
+        if (nonceResp.apiError != null) return nonceResp.apiError.toAuthFailure()
+
+        val nonceObj = when (val parsed = HuaweiJsonCodec.parseObjectStrict(nonceResp.body)) {
+            is JsonParseResult.Success -> parsed.value
+            is JsonParseResult.Malformed -> {
+                return HiLinkAuthOutcome.Failure(
+                    reason = "Некорректный JSON в ответе user_login_nonce: ${parsed.reason}",
+                    isUnsupportedProtocol = true
+                )
+            }
         }
-        val (clientProof, _) = HuaweiCryptoUtils.computeScramClientProof(
+        val nonceFields = HuaweiJsonCodec.parseFlatFields(nonceResp.body)
+        val serverNonce = nonceFields["servernonce"]
+        val saltHex = nonceFields["salt"]
+        val iterations = nonceFields["iterations"]?.toIntOrNull()
+        val validation = HuaweiScramSha256.validateChallengeParameters(saltHex, iterations, firstNonce, serverNonce)
+        if (validation is ScramValidationResult.Invalid) {
+            return HiLinkAuthOutcome.Failure(reason = validation.reason, isUnsupportedProtocol = true)
+        }
+
+        val proofResult = HuaweiScramSha256.computeProof(
             password = password,
-            saltHex = salt,
-            iterations = iterations,
-            clientNonce = clientNonce,
-            serverNonce = serverNonce
+            saltHex = saltHex!!,
+            iterations = iterations!!,
+            firstNonce = firstNonce,
+            serverNonce = serverNonce!!
         )
-        val csrf2 = sessionManager.popOrPeekCsrfToken() ?: csrf1
-        val authXml = """<?xml version="1.0" encoding="UTF-8"?><request><clientproof>$clientProof</clientproof><finalnonce>$serverNonce</finalnonce></request>"""
-        val authResp = executePostXml("$baseUrl/api/user/authentication_login", authXml, csrf2)
-        if (!authResp.reachable) {
-            return HiLinkAuthOutcome.Failure(
-                reason = authResp.errorMessage ?: "Сетевая ошибка SCRAM authentication_login",
-                isNetworkError = true
+
+        return try {
+            val proofPayload = HuaweiJsonCodec.toJson(
+                linkedMapOf(
+                    "clientproof" to proofResult.clientProofHex,
+                    "finalnonce" to serverNonce
+                )
             )
-        }
-        if (authResp.apiError != null) {
-            return HiLinkAuthOutcome.Failure(
-                reason = authResp.apiError.userMessage,
-                errorCode = authResp.apiError.code,
-                isWrongCredentials = authResp.apiError.isWrongCredentials
+            val proofResp = executePostJson("$baseUrl/api/system/user_login_proof", proofPayload)
+            if (!proofResp.reachable) {
+                return HiLinkAuthOutcome.Failure(
+                    reason = proofResp.errorMessage ?: "Ошибка соединения при user_login_proof",
+                    isNetworkError = true
+                )
+            }
+            if (proofResp.apiError != null) return proofResp.apiError.toAuthFailure()
+            if (proofResp.statusCode !in 200..299) {
+                return HiLinkAuthOutcome.Failure(
+                    reason = "Роутер отклонил user_login_proof (HTTP ${proofResp.statusCode})",
+                    errorCode = proofResp.statusCode?.toString()
+                )
+            }
+
+            if (HuaweiJsonCodec.parseObjectStrict(proofResp.body) is JsonParseResult.Malformed) {
+                return HiLinkAuthOutcome.Failure(
+                    reason = "Некорректный JSON в ответе user_login_proof",
+                    isUnsupportedProtocol = true
+                )
+            }
+            val proofFields = HuaweiJsonCodec.parseFlatFields(proofResp.body)
+            val err = HuaweiErrorMapper.fromXmlOrJsonResponse(null, proofFields)
+            if (err != null) return err.toAuthFailure()
+
+            val verification = HuaweiRsaVerifier.verifyServerAuthResponse(
+                errorCode = (proofFields["errorCode"] ?: proofFields["errcode"])?.toIntOrNull(),
+                serverSignature = proofFields["serversignature"],
+                expectedServerSignature = proofResult.expectedServerSignatureHex,
+                rsaPubKeySignature = proofFields["rsapubkeysignature"],
+                rsaNHex = proofFields["rsan"],
+                rsaEHex = proofFields["rsae"],
+                serverKeyBytes = proofResult.serverKeyBytes,
+                firstNonce = firstNonce,
+                serverNonce = serverNonce
             )
+
+            when (verification) {
+                is ScramServerVerificationResult.Failed -> HiLinkAuthOutcome.Failure(
+                    reason = verification.reason,
+                    errorCode = verification.errorCode,
+                    remainingAttempts = proofFields["count"]?.toIntOrNull(),
+                    waitTimeSeconds = proofFields["waitTime"]?.toIntOrNull()
+                )
+                is ScramServerVerificationResult.Verified -> {
+                    sessionManager.setVerifiedRsaPublicKey(verification.rsaPublicKey)
+                    HiLinkAuthOutcome.Success(
+                        baseUrl = baseUrl,
+                        profile = profile.copy(provenance = ProvenanceTag.CONFIRMED_ON_ROUTER),
+                        stateVerified = true
+                    )
+                }
+            }
+        } finally {
+            proofResult.clearServerKey()
         }
-        return HiLinkAuthOutcome.Success(
-            baseUrl = baseUrl,
-            profile = profile,
-            stateVerified = true
-        )
     }
 
-    private suspend fun inspectWebUiAuthProfileInternal(baseUrl: String): WebUiAuthProfile {
-        return inspectWebUiAuthProfile(baseUrl)
-    }
+    private fun HuaweiApiError.toAuthFailure(): HiLinkAuthOutcome.Failure = HiLinkAuthOutcome.Failure(
+        reason = userMessage,
+        errorCode = code,
+        isWrongCredentials = isWrongCredentials,
+        isLockedOut = isLockedOut,
+        remainingAttempts = remainingAttempts,
+        waitTimeSeconds = waitTimeSeconds,
+        isUnsupportedProtocol = isUnsupportedApi
+    )
 
     private fun refreshTokensInternal(baseUrl: String, profile: WebUiAuthProfile?): Boolean {
         val sesTok = executeGet("$baseUrl/api/webserver/SesTokInfo", includeSession = true)
@@ -531,7 +682,7 @@ class HuaweiHiLinkClient(
             return LoginStateInfo(reachable = false, networkError = resp.errorMessage)
         }
         if (resp.statusCode == 404) {
-            return LoginStateInfo(reachable = true, apiError = HuaweiPayloadParser.buildError("100002", "HTTP 404"))
+            return LoginStateInfo(reachable = true, apiError = HuaweiErrorMapper.fromCode("100002", "HTTP 404"))
         }
         if (resp.apiError != null) {
             return LoginStateInfo(reachable = true, apiError = resp.apiError, rawBody = resp.body)
@@ -539,10 +690,13 @@ class HuaweiHiLinkClient(
         val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
         return LoginStateInfo(
             reachable = true,
-            stateCode = fields["State"]?.toIntOrNull(),
-            username = fields["Username"],
+            stateCode = (fields["State"] ?: fields["state"])?.toIntOrNull(),
+            username = fields["Username"] ?: fields["userName"] ?: fields["username"],
             passwordType = fields["password_type"]?.toIntOrNull(),
             externPasswordType = fields["extern_password_type"]?.toIntOrNull(),
+            firstLogin = fields["firstLogin"]?.toIntOrNull(),
+            rsaPaddingType = fields["rsapadingtype"]?.toIntOrNull(),
+            wifiPwdSameWithWebPwd = fields["wifipwdsamewithwebpwd"]?.toIntOrNull(),
             rawBody = resp.body
         )
     }
@@ -556,8 +710,8 @@ class HuaweiHiLinkClient(
             .url(url)
             .get()
             .header("User-Agent", USER_AGENT)
+            .header("Connection", "close")
             .header("Accept", "application/xml, text/xml, application/json, text/html, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
 
         if (includeSession) {
             sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
@@ -571,18 +725,36 @@ class HuaweiHiLinkClient(
         xmlBody: String,
         csrfToken: String?
     ): HiLinkHttpResponse {
-        val mediaType = "application/xml; charset=UTF-8".toMediaType()
+        // Content-Type confirmed in DEX (lib.d.a): text/plain;charset=UTF-8
+        val mediaType = "text/plain; charset=UTF-8".toMediaType()
         val builder = Request.Builder()
             .url(url)
             .post(xmlBody.toRequestBody(mediaType))
             .header("User-Agent", USER_AGENT)
-            .header("Accept", "application/xml, text/xml, application/json, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Connection", "close")
+            .header("Accept", "application/xml, text/xml, */*")
 
         sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
         if (!csrfToken.isNullOrBlank()) {
             builder.header("__RequestVerificationToken", csrfToken)
         }
+        return executeRequest(builder.build(), 131_072)
+    }
+
+    private fun executePostJson(
+        url: String,
+        jsonBody: String
+    ): HiLinkHttpResponse {
+        val mediaType = "application/json; charset=UTF-8".toMediaType()
+        val builder = Request.Builder()
+            .url(url)
+            .post(jsonBody.toRequestBody(mediaType))
+            .header("User-Agent", USER_AGENT)
+            .header("Connection", "close")
+            .header("Accept", "application/json, */*")
+
+        sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
+        sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
         return executeRequest(builder.build(), 131_072)
     }
 
@@ -595,10 +767,10 @@ class HuaweiHiLinkClient(
                 if (setCookies.isNotEmpty()) {
                     sessionManager.updateFromSetCookieHeaders(setCookies)
                 }
-                val rotatedToken = response.header("__RequestVerificationTokenone")
+                val tokenHeader = response.header("__RequestVerificationTokenone")
                     ?: response.header("__RequestVerificationToken")
-                if (!rotatedToken.isNullOrBlank()) {
-                    sessionManager.replaceCsrfToken(rotatedToken)
+                if (!tokenHeader.isNullOrBlank()) {
+                    sessionManager.pushCsrfToken(tokenHeader)
                 }
 
                 val headers = response.headers.names().flatMap { name ->
@@ -619,7 +791,7 @@ class HuaweiHiLinkClient(
             }
         } catch (e: Exception) {
             val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
-            val (errType, errMsg) = classifyException(e)
+            val (errType, errMsg) = HuaweiErrorMapper.classifyException(e)
             HiLinkHttpResponse(
                 url = request.url.toString(),
                 reachable = false,
@@ -673,13 +845,6 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun escapeXml(input: String): String = input
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
-        .replace("'", "&apos;")
-
     private fun readLimitedBody(stream: java.io.InputStream?, maxBytes: Int): String? {
         if (stream == null) return null
         return try {
@@ -700,17 +865,9 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun classifyException(e: Exception): Pair<String, String> = when (e) {
-        is SocketTimeoutException -> "SocketTimeoutException" to "Превышен тайм-аут ожидания ответа от роутера"
-        is ConnectException -> "ConnectException" to "Не удалось подключиться к порту роутера"
-        is UnknownHostException -> "UnknownHostException" to "Не удалось разрешить адрес роутера"
-        is SSLHandshakeException -> "SSLHandshakeException" to "Ошибка SSL/TLS-рукопожатия (попробуйте HTTP)"
-        is SSLException -> "SSLException" to (e.localizedMessage ?: "Ошибка защищённого соединения")
-        else -> e.javaClass.simpleName to (e.localizedMessage ?: "Сетевая ошибка при обращении к роутеру")
-    }
-
     companion object {
-        private const val USER_AGENT = "HuaweiRouterInspector/1.0 (Android Diagnostics)"
+        // Confirmed in DEX (lib.d.a)
+        private const val USER_AGENT = "MobileControl"
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)

@@ -1,5 +1,12 @@
 package com.huawei.routerinspector.models
 
+enum class ProvenanceTag(val labelRu: String, val codeLabel: String) {
+    CONFIRMED_IN_DEX("Подтверждено в DEX", "CONFIRMED IN DEX"),
+    CONFIRMED_ON_ROUTER("Подтверждено роутером", "CONFIRMED ON ROUTER"),
+    HYPOTHESIS("Гипотеза", "HYPOTHESIS"),
+    NOT_ESTABLISHED("Не установлено", "NOT ESTABLISHED")
+}
+
 enum class ConfidenceStatus(val labelRu: String) {
     CONFIRMED("Подтверждено"),
     INDIRECT("Косвенно обнаружено"),
@@ -11,6 +18,19 @@ enum class ProtocolScheme(val labelRu: String) {
     AUTO("HTTP + HTTPS"),
     HTTP_ONLY("Только HTTP"),
     HTTPS_ONLY("Только HTTPS")
+}
+
+enum class RefreshIntervalOption(val seconds: Int, val labelRu: String) {
+    MANUAL(0, "Вручную"),
+    SEC_5(5, "5 сек"),
+    SEC_10(10, "10 сек"),
+    SEC_30(30, "30 сек"),
+    SEC_60(60, "60 сек")
+}
+
+enum class ThemeStyleOption(val labelRu: String) {
+    DEEP_TECH_NAVY("Тёмно-синяя (Tech)"),
+    AMOLED_DARK("AMOLED Чёрная")
 }
 
 enum class ConnectionState(val labelRu: String) {
@@ -29,12 +49,20 @@ enum class AuthSessionState(val labelRu: String) {
     ERROR("Ошибка входа")
 }
 
+enum class AuthFamily(val labelRu: String) {
+    MBB("MBB (XML)"),
+    HOME("HOME (JSON)"),
+    UNKNOWN("Не определено")
+}
+
 enum class AuthProtocolKind(val labelRu: String) {
     UNKNOWN("Не определено"),
-    HILINK_SHA256_B64("HiLink Token + SHA256/Base64 (type=4)"),
-    HILINK_LEGACY_B64("HiLink Token + Base64 (legacy)"),
-    HILINK_SCRAM_SHA256("HiLink SCRAM-SHA256"),
-    NO_AUTH_REQUIRED("Авторизация не требуется / открытый WebUI"),
+    HILINK_SHA256_B64("MBB Legacy Token + SHA256/Base64 (type=4)"),
+    HILINK_LEGACY_B64("MBB Legacy Token + Base64 (type=3)"),
+    HILINK_SCRAM_SHA256("MBB SCRAM-SHA256 (extern_password_type=1)"),
+    HOME_SCRAM_JSON("HOME SCRAM-SHA256 (JSON)"),
+    HOME_LEGACY_JSON("HOME Legacy (JSON)"),
+    NO_AUTH_REQUIRED("Сессия активна / без входа"),
     UNSUPPORTED("Неподдерживаемый протокол")
 }
 
@@ -51,7 +79,8 @@ data class VerifiedField(
     val label: String,
     val value: String? = null,
     val source: String? = null,
-    val confidence: ConfidenceStatus = ConfidenceStatus.UNKNOWN
+    val confidence: ConfidenceStatus = ConfidenceStatus.UNKNOWN,
+    val provenance: ProvenanceTag? = null
 ) {
     companion object {
         fun unknown(label: String, note: String? = null): VerifiedField =
@@ -105,15 +134,21 @@ data class HtmlInspectionResult(
 )
 
 data class WebUiAuthProfile(
+    val family: AuthFamily = AuthFamily.UNKNOWN,
     val protocolKind: AuthProtocolKind = AuthProtocolKind.UNKNOWN,
+    val provenance: ProvenanceTag = ProvenanceTag.HYPOTHESIS,
     val tokenEndpoint: String? = null,
     val loginStateEndpoint: String? = null,
     val loginEndpoint: String? = null,
     val logoutEndpoint: String? = null,
     val detectedPasswordType: Int? = null,
+    val externPasswordType: Int? = null,
+    val firstLogin: Int? = null,
+    val rsaPaddingType: Int? = null,
+    val detectedUserName: String? = null,
     val csrfTokenSource: String? = null,
     val cookieBasedSession: Boolean = false,
-    val usernameRequired: Boolean = true,
+    val usernameRequired: Boolean = false,
     val inspectedScripts: List<String> = emptyList(),
     val notes: List<String> = emptyList()
 )
@@ -127,9 +162,13 @@ data class SessionInfo(
     val lastVerifiedAtMillis: Long? = null,
     val hasSessionCookie: Boolean = false,
     val hasCsrfToken: Boolean = false,
-    val statusMessage: String = "Выполните вход с паролем администратора WebUI",
+    val statusMessage: String = "Введите пароль WebUI для подключения к роутеру",
     val errorCode: String? = null,
     val errorDetail: String? = null,
+    val remainingAttempts: Int? = null,
+    val waitTimeSeconds: Int? = null,
+    val lockoutUntilMillis: Long? = null,
+    val rsaKeyVerified: Boolean = false,
     val rememberCredentialsEnabled: Boolean = false
 )
 
@@ -147,6 +186,7 @@ data class DiscoveredApiEndpoint(
     val httpCode: Int? = null,
     val apiErrorCode: String? = null,
     val latencyMs: Long? = null,
+    val provenance: ProvenanceTag = ProvenanceTag.HYPOTHESIS,
     val note: String = ""
 )
 
@@ -165,6 +205,38 @@ data class DeviceIdentityInfo(
     val overallDetectionStatus: String = "Диагностика не выполнялась"
 )
 
+data class MonitoringStatusInfo(
+    val available: Boolean = false,
+    val connectionStatusCode: String? = null,
+    val connectionStatusText: String? = null,
+    val signalIcon: Int? = null,
+    val signalStrength: String? = null,
+    val maxSignal: Int? = null,
+    val currentNetworkType: String? = null,
+    val currentNetworkTypeEx: String? = null,
+    val currentServiceDomain: String? = null,
+    val currentSysmode: String? = null,
+    val simStatus: String? = null,
+    val simlockStatus: String? = null,
+    val roamingStatus: String? = null,
+    val flyMode: Boolean? = null,
+    val currentWifiUser: Int? = null,
+    val totalWifiUser: Int? = null,
+    val uptimeSeconds: Long? = null,
+    val batteryLevel: Int? = null,
+    val batteryPercent: Int? = null,
+    val batteryStatusCode: String? = null,
+    val batteryStatusText: String? = null,
+    val wanIpAddress: String? = null,
+    val wanIpv6Address: String? = null,
+    val defaultGateway: String? = null,
+    val dnsServers: String? = null,
+    val primaryDns: String? = null,
+    val secondaryDns: String? = null,
+    val msisdn: String? = null,
+    val wanAccessType: String? = null
+)
+
 data class MobileNetworkInfo(
     val available: Boolean = false,
     val connectionStatus: String? = null,
@@ -174,11 +246,28 @@ data class MobileNetworkInfo(
     val mnc: String? = null,
     val networkType: String? = null,
     val registrationState: String? = null,
+    val serviceDomain: String? = null,
+    val sysMode: String? = null,
     val simStatus: String? = null,
+    val simLockStatus: String? = null,
+    val pinStatus: String? = null,
     val roamingStatus: String? = null,
+    val flyMode: Boolean? = null,
     val networkMode: String? = null,
+    val wanIpAddress: String? = null,
+    val wanIpv6Address: String? = null,
+    val defaultGateway: String? = null,
+    val primaryDns: String? = null,
+    val secondaryDns: String? = null,
+    val dnsServers: String? = null,
+    val wanAccessType: String? = null,
     val signalBars: Int? = null,
     val maxSignalBars: Int? = null,
+    val signalStrengthRaw: String? = null,
+    val uptimeSeconds: Long? = null,
+    val batteryPercent: Int? = null,
+    val batteryLevel: Int? = null,
+    val batteryStatusText: String? = null,
     val sourceNotes: List<String> = emptyList(),
     val unavailableReason: String? = null
 )
@@ -202,8 +291,17 @@ data class RadioSignalInfo(
     val frequencyInfo: String? = null,
     val bandwidth: String? = null,
     val mode: String? = null,
+    val notConfirmedInDexNote: String = "RSRP/RSRQ/SINR/RSSI/EARFCN/PCI/Cell ID не найдены в DEX HiLink 9.0.1.323; отображаются только если роутер отдаёт /api/device/signal.",
     val unavailableReason: String? = null
 )
+
+data class DailyTrafficEntry(
+    val dateLabel: String,
+    val downloadBytes: Long,
+    val uploadBytes: Long
+) {
+    val totalBytes: Long get() = downloadBytes + uploadBytes
+}
 
 data class TrafficStatsInfo(
     val available: Boolean = false,
@@ -217,6 +315,10 @@ data class TrafficStatsInfo(
     val totalConnectSeconds: Long? = null,
     val monthDownloadBytes: Long? = null,
     val monthUploadBytes: Long? = null,
+    val dayUsedBytes: Long? = null,
+    val monthStartDate: String? = null,
+    val dataLimitBytes: Long? = null,
+    val dailyHistory: List<DailyTrafficEntry> = emptyList(),
     val mobileConnectionState: String? = null,
     val unavailableReason: String? = null
 )
@@ -239,6 +341,7 @@ data class WifiInfo(
     val channelWidth: String? = null,
     val securityMode: String? = null,
     val connectedClientsCount: Int? = null,
+    val totalWifiUserCapacity: Int? = null,
     val clients: List<ConnectedClientInfo> = emptyList(),
     val clientsApiStatus: ApiAvailabilityStatus = ApiAvailabilityStatus.NOT_CHECKED,
     val unavailableReason: String? = null
@@ -264,6 +367,7 @@ data class DiagnosticSnapshot(
     val htmlInspection: HtmlInspectionResult? = null,
     val sessionInfo: SessionInfo = SessionInfo(),
     val deviceInfo: DeviceIdentityInfo = DeviceIdentityInfo(),
+    val monitoringStatus: MonitoringStatusInfo = MonitoringStatusInfo(),
     val mobileNetwork: MobileNetworkInfo = MobileNetworkInfo(),
     val radioSignal: RadioSignalInfo = RadioSignalInfo(),
     val trafficStats: TrafficStatsInfo = TrafficStatsInfo(),

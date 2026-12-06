@@ -18,10 +18,19 @@ class WifiInformationRepository {
         val secResp = responses["/api/wlan/security-settings"]?.takeIf { it.isSuccessfulPayload }
         val switchResp = responses["/api/wlan/status-switch-settings"]?.takeIf { it.isSuccessfulPayload }
         val hostListResp = responses["/api/wlan/host-list"]?.takeIf { it.isSuccessfulPayload }
+        val stationResp = responses["/api/wlan/station-information"]?.takeIf { it.isSuccessfulPayload }
         val lanHostResp = responses["/api/lan/HostInfo"]?.takeIf { it.isSuccessfulPayload }
+        val ntwkLanResp = responses["/api/ntwk/lan_host"]?.takeIf { it.isSuccessfulPayload }
         val statusResp = responses["/api/monitoring/status"]?.takeIf { it.isSuccessfulPayload }
 
-        if (basicResp == null && multiResp == null && secResp == null && switchResp == null && hostListResp == null && lanHostResp == null) {
+        val statusMap = HuaweiPayloadParser.parseFlatFields(statusResp?.body)
+        val statusWifiCount = (statusMap["CurrentWifiUser"] ?: statusMap["currentWifiUser"])?.toIntOrNull()
+        val totalWifiCap = (statusMap["TotalWifiUser"] ?: statusMap["totalWifiUser"])?.toIntOrNull()
+
+        if (basicResp == null && multiResp == null && secResp == null && switchResp == null &&
+            hostListResp == null && stationResp == null && lanHostResp == null && ntwkLanResp == null &&
+            statusWifiCount == null
+        ) {
             return WifiInfo(
                 available = false,
                 clientsApiStatus = clientsApiStatus,
@@ -38,7 +47,6 @@ class WifiInformationRepository {
         val primaryMulti = multiSsidList.firstOrNull { it["WifiEnable"] == "1" } ?: multiSsidList.firstOrNull().orEmpty()
         val secMap = HuaweiPayloadParser.parseFlatFields(secResp?.body)
         val switchMap = HuaweiPayloadParser.parseFlatFields(switchResp?.body)
-        val statusMap = HuaweiPayloadParser.parseFlatFields(statusResp?.body)
 
         val merged = basicMap + primaryMulti + secMap + switchMap
 
@@ -63,10 +71,15 @@ class WifiInformationRepository {
         val bandwidthText = mapBandwidth(merged["WifiBandWidth"] ?: merged["wifibwd"] ?: merged["wifi24gbwd"])
         val securityText = mapSecurityMode(merged)
 
-        val clients = parseClients(hostListResp?.body, lanHostResp?.body)
+        val clients = parseClients(
+            hostListResp?.body,
+            stationResp?.body,
+            lanHostResp?.body,
+            ntwkLanResp?.body
+        )
         val count = when {
             clients.isNotEmpty() -> clients.size
-            statusMap["CurrentWifiUser"]?.toIntOrNull() != null -> statusMap["CurrentWifiUser"]?.toIntOrNull()
+            statusWifiCount != null -> statusWifiCount
             else -> null
         }
 
@@ -79,6 +92,7 @@ class WifiInformationRepository {
             channelWidth = bandwidthText,
             securityMode = securityText,
             connectedClientsCount = count,
+            totalWifiUserCapacity = totalWifiCap,
             clients = clients,
             clientsApiStatus = clientsApiStatus
         )
@@ -91,15 +105,20 @@ class WifiInformationRepository {
         return HuaweiPayloadParser.parseJsonObjectArray(body, listOf("Ssids", "Ssid", "ssids"))
     }
 
-    private fun parseClients(wlanHostBody: String?, lanHostBody: String?): List<ConnectedClientInfo> {
+    private fun parseClients(vararg bodies: String?): List<ConnectedClientInfo> {
         val rawHosts = buildList {
-            if (!wlanHostBody.isNullOrBlank()) {
-                addAll(HuaweiPayloadParser.parseXmlRepeatedBlocks(wlanHostBody, "Host"))
-                addAll(HuaweiPayloadParser.parseJsonObjectArray(wlanHostBody, listOf("Hosts", "Host", "hosts")))
-            }
-            if (isEmpty() && !lanHostBody.isNullOrBlank()) {
-                addAll(HuaweiPayloadParser.parseXmlRepeatedBlocks(lanHostBody, "Host"))
-                addAll(HuaweiPayloadParser.parseJsonObjectArray(lanHostBody, listOf("Hosts", "Host", "HostInfo")))
+            for (body in bodies) {
+                if (body.isNullOrBlank()) continue
+                val xmlHosts = HuaweiPayloadParser.parseXmlRepeatedBlocks(body, "Host")
+                val xmlStations = HuaweiPayloadParser.parseXmlRepeatedBlocks(body, "Station")
+                val jsonHosts = HuaweiPayloadParser.parseJsonObjectArray(
+                    body,
+                    listOf("Hosts", "Host", "hosts", "HostInfo", "Stations", "lan_host")
+                )
+                addAll(xmlHosts)
+                addAll(xmlStations)
+                addAll(jsonHosts)
+                if (isNotEmpty()) break
             }
         }
 

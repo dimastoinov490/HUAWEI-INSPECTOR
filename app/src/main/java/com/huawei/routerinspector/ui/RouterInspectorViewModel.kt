@@ -1,6 +1,7 @@
 package com.huawei.routerinspector.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.huawei.routerinspector.data.repository.RouterDiagnosticRepository
@@ -9,19 +10,25 @@ import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProtocolScheme
+import com.huawei.routerinspector.models.RefreshIntervalOption
+import com.huawei.routerinspector.models.ThemeStyleOption
 import com.huawei.routerinspector.utils.NetworkUtils
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class RouterInspectorViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val repository = RouterDiagnosticRepository(application.applicationContext)
 
     val snapshot: StateFlow<DiagnosticSnapshot> = repository.snapshot
 
-    private val _hostInput = MutableStateFlow("192.168.8.1")
+    private val _hostInput = MutableStateFlow(repository.snapshot.value.targetHost)
     val hostInput: StateFlow<String> = _hostInput.asStateFlow()
 
     private val _hostError = MutableStateFlow<String?>(null)
@@ -45,6 +52,18 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     private val _showLoginDialog = MutableStateFlow(false)
     val showLoginDialog: StateFlow<Boolean> = _showLoginDialog.asStateFlow()
 
+    private val _refreshInterval = MutableStateFlow(loadRefreshInterval())
+    val refreshInterval: StateFlow<RefreshIntervalOption> = _refreshInterval.asStateFlow()
+
+    private val _themeStyle = MutableStateFlow(loadThemeStyle())
+    val themeStyle: StateFlow<ThemeStyleOption> = _themeStyle.asStateFlow()
+
+    private val _lockoutRemainingSeconds = MutableStateFlow(0L)
+    val lockoutRemainingSeconds: StateFlow<Long> = _lockoutRemainingSeconds.asStateFlow()
+
+    private var autoRefreshJob: Job? = null
+    private var lockoutTickerJob: Job? = null
+
     init {
         val rememberEnabled = repository.isRememberCredentialsEnabled()
         _rememberCredentials.value = rememberEnabled
@@ -60,6 +79,18 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                 _passwordInput.value = saved.password
             }
         }
+        viewModelScope.launch {
+            snapshot.collect { snap ->
+                val until = snap.sessionInfo.lockoutUntilMillis
+                if (until != null && until > System.currentTimeMillis()) {
+                    startLockoutTicker(until)
+                } else {
+                    lockoutTickerJob?.cancel()
+                    _lockoutRemainingSeconds.value = 0L
+                }
+            }
+        }
+        restartAutoRefreshLoop()
     }
 
     fun openLoginDialog() {
@@ -109,8 +140,23 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         _passwordInput.value = ""
     }
 
+    fun setRefreshInterval(option: RefreshIntervalOption) {
+        _refreshInterval.value = option
+        prefs.edit().putString(KEY_REFRESH_INTERVAL, option.name).apply()
+        restartAutoRefreshLoop()
+    }
+
+    fun setThemeStyle(option: ThemeStyleOption) {
+        _themeStyle.value = option
+        prefs.edit().putString(KEY_THEME_STYLE, option.name).apply()
+    }
+
     fun refreshGateway() {
-        repository.refreshGatewayDetection()
+        val detected = repository.refreshGatewayDetection()
+        if (!detected.isNullOrBlank() && _hostInput.value == "192.168.8.1" && snapshot.value.timestampMillis == null) {
+            _hostInput.value = detected
+            repository.updateTargetHost(detected)
+        }
     }
 
     fun runDiagnostics() {
@@ -133,7 +179,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun login() {
-        if (_isLoggingIn.value) return
+        if (_isLoggingIn.value || _lockoutRemainingSeconds.value > 0L) return
         val rawHost = _hostInput.value
         if (!NetworkUtils.isValidHostOrIp(rawHost)) {
             _hostError.value = "Укажите корректный IPv4-адрес или имя хоста (например, 192.168.8.1)"
@@ -178,6 +224,36 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
+    private fun startLockoutTicker(untilMillis: Long) {
+        if (lockoutTickerJob?.isActive == true) return
+        lockoutTickerJob = viewModelScope.launch {
+            while (isActive) {
+                val rem = ((untilMillis - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+                _lockoutRemainingSeconds.value = rem
+                if (rem <= 0L) break
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun restartAutoRefreshLoop() {
+        autoRefreshJob?.cancel()
+        val interval = _refreshInterval.value
+        if (interval == RefreshIntervalOption.MANUAL) return
+
+        autoRefreshJob = viewModelScope.launch {
+            while (isActive) {
+                delay(interval.seconds * 1000L)
+                val snap = snapshot.value
+                if (snap.connectionState == ConnectionState.CONNECTED ||
+                    snap.connectionState == ConnectionState.PARTIAL
+                ) {
+                    repository.refreshTelemetryOnly()
+                }
+            }
+        }
+    }
+
     fun buildHeadersText(): String {
         val snap = snapshot.value
         val raw = buildString {
@@ -196,6 +272,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     fun buildDeviceInfoText(): String {
         val dev = snapshot.value.deviceInfo
+        val mon = snapshot.value.monitoringStatus
         return buildString {
             appendLine("Устройство: ${dev.model.value ?: "Не определено"}")
             appendLine("Производитель: ${dev.manufacturer.value ?: "Недоступно"}")
@@ -206,6 +283,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("Серийный номер: ${dev.serialNumber.value ?: "Недоступно"}")
             appendLine("Идентификаторы: ${dev.deviceIdentifiers.value ?: "Недоступно"}")
             appendLine("Платформа: ${dev.platformInfo.value ?: "Недоступно"}")
+            mon.uptimeSeconds?.let { appendLine("Время работы: ${NetworkUtils.formatDurationSeconds(it)}") }
+            mon.batteryPercent?.let { appendLine("Батарея: $it% (${mon.batteryStatusText ?: "—"})") }
             dev.extraAttributes.forEach { (k, v) -> appendLine("$k: $v") }
         }.trim()
     }
@@ -222,7 +301,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("Время: ${NetworkUtils.formatTimestamp(snap.timestampMillis)}")
             appendLine("Цель: ${snap.targetHost} (${snap.protocolMode.labelRu})")
             appendLine("Подключение: ${snap.connectionState.labelRu}")
-            appendLine("Сессия: ${snap.sessionInfo.state.labelRu} (${snap.sessionInfo.authProfile.protocolKind.labelRu})")
+            appendLine("Семья / Протокол: ${snap.sessionInfo.authProfile.family.labelRu} / ${snap.sessionInfo.authProfile.protocolKind.labelRu} [${snap.sessionInfo.authProfile.provenance.codeLabel}]")
             appendLine("Шлюз Wi-Fi: ${snap.detectedGatewayIp ?: "Не определён"}")
             appendLine()
             appendLine("[Устройство]")
@@ -233,18 +312,25 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             appendLine("WebUI: ${dev.webUiVersion.value ?: "Недоступно"}")
             appendLine("IMEI: ${dev.imei.value ?: "Недоступно"}")
             appendLine("Серийный номер: ${dev.serialNumber.value ?: "Недоступно"}")
+            net.batteryPercent?.let { appendLine("Батарея: $it% (${net.batteryStatusText ?: "—"})") }
+            net.uptimeSeconds?.let { appendLine("Аптайм: ${NetworkUtils.formatDurationSeconds(it)}") }
             appendLine()
-            appendLine("[Мобильная сеть и сигнал]")
+            appendLine("[Мобильная сеть, WAN и сигнал]")
             appendLine("Оператор: ${net.operatorName ?: "Недоступно"}")
             appendLine("Тип сети: ${net.networkType ?: "Недоступно"}")
-            appendLine("SIM: ${net.simStatus ?: "Недоступно"}")
+            appendLine("SIM: ${net.simStatus ?: "Недоступно"} | SIM-Lock: ${net.simLockStatus ?: "Недоступно"} | Роуминг: ${net.roamingStatus ?: "Недоступно"}")
+            appendLine("WAN IPv4: ${net.wanIpAddress ?: "Недоступно"} | WAN IPv6: ${net.wanIpv6Address ?: "Недоступно"}")
+            appendLine("Шлюз / DNS: ${net.defaultGateway ?: "—"} / ${net.dnsServers ?: listOfNotNull(net.primaryDns, net.secondaryDns).joinToString(", ").ifBlank { "Недоступно" }}")
             appendLine("RSRP: ${sig.rsrpRaw ?: "Недоступно"} | RSRQ: ${sig.rsrqRaw ?: "Недоступно"} | RSSI: ${sig.rssiRaw ?: "Недоступно"} | SINR: ${sig.sinrRaw ?: "Недоступно"}")
             appendLine("Cell ID: ${sig.cellId ?: "Недоступно"} | PCI: ${sig.pci ?: "Недоступно"} | EARFCN: ${sig.earfcn ?: "Недоступно"} | Band: ${sig.lteBand ?: "Недоступно"}")
             appendLine()
             appendLine("[Wi-Fi и трафик]")
             appendLine("SSID: ${wifi.ssid ?: "Недоступно"} | Канал: ${wifi.channel ?: "—"} | Диапазон: ${wifi.frequencyBand ?: "—"}")
-            appendLine("Клиентов Wi-Fi: ${wifi.connectedClientsCount?.toString() ?: "Недоступно"}")
+            appendLine("Клиентов Wi-Fi: ${wifi.connectedClientsCount?.toString() ?: "Недоступно"} / ${wifi.totalWifiUserCapacity?.toString() ?: "—"}")
             appendLine("Трафик всего: ↓ ${NetworkUtils.formatBytes(traffic.totalDownloadBytes)} / ↑ ${NetworkUtils.formatBytes(traffic.totalUploadBytes)}")
+            if (traffic.monthDownloadBytes != null || traffic.monthUploadBytes != null) {
+                appendLine("За месяц: ↓ ${NetworkUtils.formatBytes(traffic.monthDownloadBytes)} / ↑ ${NetworkUtils.formatBytes(traffic.monthUploadBytes)}")
+            }
             if (snap.capabilityMatrix.isNotEmpty()) {
                 appendLine()
                 appendLine("[Возможности API]")
@@ -254,5 +340,21 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             }
         }.trim()
         return HuaweiCryptoUtils.redactSensitiveText(raw)
+    }
+
+    private fun loadRefreshInterval(): RefreshIntervalOption {
+        val raw = prefs.getString(KEY_REFRESH_INTERVAL, null) ?: return RefreshIntervalOption.MANUAL
+        return RefreshIntervalOption.entries.firstOrNull { it.name == raw } ?: RefreshIntervalOption.MANUAL
+    }
+
+    private fun loadThemeStyle(): ThemeStyleOption {
+        val raw = prefs.getString(KEY_THEME_STYLE, null) ?: return ThemeStyleOption.DEEP_TECH_NAVY
+        return ThemeStyleOption.entries.firstOrNull { it.name == raw } ?: ThemeStyleOption.DEEP_TECH_NAVY
+    }
+
+    companion object {
+        private const val PREFS_NAME = "router_inspector_prefs"
+        private const val KEY_REFRESH_INTERVAL = "refresh_interval"
+        private const val KEY_THEME_STYLE = "theme_style"
     }
 }

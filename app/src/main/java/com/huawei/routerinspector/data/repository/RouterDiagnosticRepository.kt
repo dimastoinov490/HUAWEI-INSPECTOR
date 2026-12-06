@@ -15,6 +15,7 @@ import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticErrorEntry
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.MobileNetworkInfo
+import com.huawei.routerinspector.models.MonitoringStatusInfo
 import com.huawei.routerinspector.models.ProtocolProbeResult
 import com.huawei.routerinspector.models.ProtocolScheme
 import com.huawei.routerinspector.models.RadioSignalInfo
@@ -39,9 +40,12 @@ class RouterDiagnosticRepository(
     private val wifiRepository: WifiInformationRepository = WifiInformationRepository(),
     private val trafficRepository: TrafficRepository = TrafficRepository()
 ) {
+    private val initialGateway = NetworkUtils.detectWifiGatewayIp(appContext)
+
     private val _snapshot = MutableStateFlow(
         DiagnosticSnapshot(
-            detectedGatewayIp = NetworkUtils.detectWifiGatewayIp(appContext),
+            targetHost = initialGateway ?: "192.168.8.1",
+            detectedGatewayIp = initialGateway,
             sessionInfo = sessionManager.sessionInfo.value
         )
     )
@@ -49,9 +53,10 @@ class RouterDiagnosticRepository(
 
     val sessionInfo: StateFlow<SessionInfo> = authRepository.sessionInfo
 
-    fun refreshGatewayDetection() {
+    fun refreshGatewayDetection(): String? {
         val gateway = NetworkUtils.detectWifiGatewayIp(appContext)
         _snapshot.update { it.copy(detectedGatewayIp = gateway) }
+        return gateway
     }
 
     fun updateTargetHost(host: String) {
@@ -103,6 +108,7 @@ class RouterDiagnosticRepository(
                 httpsProbe = redactedHttps,
                 htmlInspection = redactedHtml,
                 sessionInfo = sessionManager.sessionInfo.value,
+                monitoringStatus = MonitoringStatusInfo(available = false),
                 mobileNetwork = MobileNetworkInfo(
                     available = false,
                     unavailableReason = "Роутер недоступен"
@@ -127,7 +133,6 @@ class RouterDiagnosticRepository(
         val activeScheme = baseProbeSnapshot.activeProtocolUsed?.lowercase()
         val baseUrl = authRepository.resolveBaseUrl(sanitizedHost, activeScheme, protocolMode)
 
-        // Inspect actual WebUI auth mechanism & verify existing session if any
         authRepository.inspectAuthCapabilities(baseUrl)
         val isAuthenticated = if (sessionManager.sessionInfo.value.state == AuthSessionState.AUTHENTICATED) {
             authRepository.verifyActiveSession(baseUrl)
@@ -145,6 +150,29 @@ class RouterDiagnosticRepository(
             isAuthenticated = isAuthenticated
         )
         _snapshot.value = enriched
+    }
+
+    /**
+     * Lightweight telemetry refresh used by periodic auto-polling when already connected.
+     */
+    suspend fun refreshTelemetryOnly() {
+        val current = _snapshot.value
+        if (current.connectionState == ConnectionState.PROBING ||
+            current.connectionState == ConnectionState.UNREACHABLE ||
+            current.timestampMillis == null
+        ) {
+            return
+        }
+        val baseUrl = current.sessionInfo.activeBaseUrl
+            ?: authRepository.resolveBaseUrl(current.targetHost, current.activeProtocolUsed?.lowercase(), current.protocolMode)
+
+        val isAuthenticated = sessionManager.sessionInfo.value.state == AuthSessionState.AUTHENTICATED
+        val refreshed = collectApiTelemetry(
+            baseSnapshot = current,
+            baseUrl = baseUrl,
+            isAuthenticated = isAuthenticated
+        )
+        _snapshot.value = refreshed
     }
 
     suspend fun loginAndInspect(
@@ -174,7 +202,6 @@ class RouterDiagnosticRepository(
         _snapshot.update { it.copy(sessionInfo = sessionManager.sessionInfo.value) }
 
         if (outcome is HiLinkAuthOutcome.Success) {
-            // Ensure base probe exists for current host, then gather all authorized APIs
             if (currentSnap.timestampMillis == null ||
                 currentSnap.targetHost != sanitizedHost ||
                 currentSnap.connectionState == ConnectionState.UNREACHABLE
@@ -209,6 +236,7 @@ class RouterDiagnosticRepository(
             _snapshot.update {
                 it.copy(
                     sessionInfo = sessionManager.sessionInfo.value,
+                    monitoringStatus = MonitoringStatusInfo(available = false),
                     mobileNetwork = MobileNetworkInfo(available = false, unavailableReason = "Сессия завершена"),
                     radioSignal = RadioSignalInfo(available = false, unavailableReason = "Сессия завершена"),
                     trafficStats = TrafficStatsInfo(available = false, unavailableReason = "Сессия завершена"),
@@ -237,6 +265,7 @@ class RouterDiagnosticRepository(
             fallbackInfo = baseSnapshot.deviceInfo,
             isAuthenticated = effectiveAuth
         )
+        val monStatus = networkRepository.parseMonitoringStatus(discovery.responsesByPath)
         val mobileNet = networkRepository.parseMobileNetworkInfo(
             responses = discovery.responsesByPath,
             isAuthenticated = effectiveAuth
@@ -250,9 +279,17 @@ class RouterDiagnosticRepository(
             mobileConnectionStatus = mobileNet.connectionStatus,
             isAuthenticated = effectiveAuth
         )
-        val clientsStatus = discovery.discoveredEndpoints
-            .firstOrNull { it.path == "/api/wlan/host-list" }?.status
+        val clientsStatus = listOf(
+            "/api/wlan/host-list",
+            "/api/wlan/station-information",
+            "/api/lan/HostInfo",
+            "/api/ntwk/lan_host"
+        ).mapNotNull { path ->
+            discovery.discoveredEndpoints.firstOrNull { it.path == path }?.status
+        }.firstOrNull { it == ApiAvailabilityStatus.AVAILABLE }
+            ?: discovery.discoveredEndpoints.firstOrNull { it.path == "/api/wlan/host-list" }?.status
             ?: ApiAvailabilityStatus.NOT_CHECKED
+
         val wifiInfo = wifiRepository.parseWifiInfo(
             responses = discovery.responsesByPath,
             clientsApiStatus = clientsStatus,
@@ -287,6 +324,7 @@ class RouterDiagnosticRepository(
             timestampMillis = System.currentTimeMillis(),
             sessionInfo = currentSession,
             deviceInfo = deviceInfo,
+            monitoringStatus = monStatus,
             mobileNetwork = mobileNet,
             radioSignal = radioSignal,
             trafficStats = traffic,

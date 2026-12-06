@@ -9,6 +9,14 @@ val SecondarySurface = Color(0xFF132342)
 val ElevatedSurface = Color(0xFF172B50)
 val BorderSubtle = Color(0xFF1F355C)
 
+// AMOLED Pure Dark Palette
+val AmoledBackground = Color(0xFF000000)
+val AmoledNavSurface = Color(0xFF060609)
+val AmoledCardSurface = Color(0xFF0C0E14)
+val AmoledSecondarySurface = Color(0xFF141822)
+val AmoledElevatedSurface = Color(0xFF1B2130)
+val AmoledBorderSubtle = Color(0xFF232C3F)
+
 val CyanAccent = Color(0xFF33D4FF)
 val BlueAccent = Color(0xFF2E7BFF)
 val CyanMuted = Color(0xFF133B59)

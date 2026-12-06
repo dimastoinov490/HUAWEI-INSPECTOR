@@ -21,13 +21,14 @@ class RouterInspectorUiRobolectricTest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `four navigation tabs switch screens and render honest unauthenticated state`() {
+    fun `navigation tabs switch all six diagnostic screens and render honest unauthenticated state`() {
         composeTestRule.waitForIdle()
 
         // Overview tab initial state
         composeTestRule.onNodeWithText("Модель не определена").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_overview").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_network").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_traffic").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_device").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_diagnostics").assertIsDisplayed()
 
@@ -42,6 +43,11 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
 
+        // Switch to Traffic
+        composeTestRule.onNodeWithTag("nav_traffic").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Трафик и счётчики").assertIsDisplayed()
+
         // Switch to Device
         composeTestRule.onNodeWithTag("nav_device").performClick()
         composeTestRule.waitForIdle()
@@ -52,13 +58,21 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("nav_diagnostics").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Проверки").assertIsDisplayed()
+
+        // Open Settings screen from Diagnostics header while header is visible
+        composeTestRule.onNodeWithTag("diagnostics_open_settings_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Настройки").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_back_button").performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("diagnostics_list")
             .performScrollToNode(hasTestTag("run_diagnostics_button"))
         composeTestRule.onNodeWithTag("run_diagnostics_button").assertIsDisplayed()
     }
 
     @Test
-    fun `overview login button opens login dialog`() {
+    fun `overview login button opens password-only login dialog`() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("overview_login_button").performClick()
         composeTestRule.waitForIdle()

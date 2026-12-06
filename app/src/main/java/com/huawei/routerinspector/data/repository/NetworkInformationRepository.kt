@@ -3,9 +3,65 @@ package com.huawei.routerinspector.data.repository
 import com.huawei.routerinspector.hilink.HiLinkHttpResponse
 import com.huawei.routerinspector.hilink.HuaweiPayloadParser
 import com.huawei.routerinspector.models.MobileNetworkInfo
+import com.huawei.routerinspector.models.MonitoringStatusInfo
 import com.huawei.routerinspector.models.RadioSignalInfo
 
 class NetworkInformationRepository {
+
+    fun parseMonitoringStatus(responses: Map<String, HiLinkHttpResponse>): MonitoringStatusInfo {
+        val statusResp = responses["/api/monitoring/status"]?.takeIf { it.isSuccessfulPayload }
+            ?: return MonitoringStatusInfo(available = false)
+        val m = HuaweiPayloadParser.parseFlatFields(statusResp.body)
+        if (m.isEmpty()) return MonitoringStatusInfo(available = false)
+
+        fun pick(vararg keys: String): String? {
+            for (k in keys) {
+                val v = m.entries.firstOrNull { it.key.equals(k, ignoreCase = true) }?.value
+                if (!v.isNullOrBlank()) return v
+            }
+            return null
+        }
+
+        val connCode = pick("ConnectionStatus", "connectionStatus")
+        val batteryStatusRaw = pick("BatteryStatus", "batteryStatus")
+        val flyModeRaw = pick("FlyMode", "flyMode")
+
+        return MonitoringStatusInfo(
+            available = true,
+            connectionStatusCode = connCode,
+            connectionStatusText = mapConnectionStatus(connCode),
+            signalIcon = pick("SignalIcon", "signalIcon")?.toIntOrNull(),
+            signalStrength = pick("SignalStrength", "signalStrength"),
+            maxSignal = pick("maxsignal", "maxSignal")?.toIntOrNull(),
+            currentNetworkType = pick("CurrentNetworkType", "currentNetworkType"),
+            currentNetworkTypeEx = pick("CurrentNetworkTypeEx", "currentNetworkTypeEx"),
+            currentServiceDomain = pick("CurrentServiceDomain", "currentServiceDomain"),
+            currentSysmode = pick("CurrentSysmode", "currentSysmode"),
+            simStatus = pick("SimStatus", "simStatus"),
+            simlockStatus = pick("simlockStatus", "SimlockStatus"),
+            roamingStatus = pick("RoamingStatus", "roamingStatus"),
+            flyMode = when (flyModeRaw) {
+                "1", "true" -> true
+                "0", "false" -> false
+                else -> null
+            },
+            currentWifiUser = pick("CurrentWifiUser", "currentWifiUser")?.toIntOrNull(),
+            totalWifiUser = pick("TotalWifiUser", "totalWifiUser")?.toIntOrNull(),
+            uptimeSeconds = pick("uptime", "Uptime")?.toLongOrNull(),
+            batteryLevel = pick("BatteryLevel", "batteryLevel")?.toIntOrNull(),
+            batteryPercent = pick("BatteryPercent", "batteryPercent")?.toIntOrNull(),
+            batteryStatusCode = batteryStatusRaw,
+            batteryStatusText = mapBatteryStatus(batteryStatusRaw),
+            wanIpAddress = pick("WanIPAddress", "wanIPAddress"),
+            wanIpv6Address = pick("WanIPv6Address", "wanIPv6Address"),
+            defaultGateway = pick("DefaultGateway", "defaultGateway"),
+            dnsServers = pick("DnsServers", "dnsServers"),
+            primaryDns = pick("PrimaryDns", "primaryDns"),
+            secondaryDns = pick("SecondaryDns", "secondaryDns"),
+            msisdn = pick("Msisdn", "msisdn"),
+            wanAccessType = pick("WanAccessType", "wanAccessType")
+        )
+    }
 
     fun parseMobileNetworkInfo(
         responses: Map<String, HiLinkHttpResponse>,
@@ -14,9 +70,13 @@ class NetworkInformationRepository {
         val statusResp = responses["/api/monitoring/status"]?.takeIf { it.isSuccessfulPayload }
         val plmnResp = responses["/api/net/current-plmn"]?.takeIf { it.isSuccessfulPayload }
         val modeResp = responses["/api/net/net-mode"]?.takeIf { it.isSuccessfulPayload }
+        val netResp = responses["/api/net/network"]?.takeIf { it.isSuccessfulPayload }
         val convergedResp = responses["/api/monitoring/converged-status"]?.takeIf { it.isSuccessfulPayload }
+        val pinResp = responses["/api/pin/status"]?.takeIf { it.isSuccessfulPayload }
+        val simlockResp = responses["/api/pin/simlock"]?.takeIf { it.isSuccessfulPayload }
+        val dialupResp = responses["/api/dialup/connection"]?.takeIf { it.isSuccessfulPayload }
 
-        if (statusResp == null && plmnResp == null && modeResp == null && convergedResp == null) {
+        if (statusResp == null && plmnResp == null && modeResp == null && netResp == null && convergedResp == null) {
             return MobileNetworkInfo(
                 available = false,
                 unavailableReason = if (!isAuthenticated) {
@@ -27,12 +87,17 @@ class NetworkInformationRepository {
             )
         }
 
+        val mon = parseMonitoringStatus(responses)
         val statusMap = HuaweiPayloadParser.parseFlatFields(statusResp?.body)
         val plmnMap = HuaweiPayloadParser.parseFlatFields(plmnResp?.body)
         val modeMap = HuaweiPayloadParser.parseFlatFields(modeResp?.body)
+        val netMap = HuaweiPayloadParser.parseFlatFields(netResp?.body)
         val convMap = HuaweiPayloadParser.parseFlatFields(convergedResp?.body)
+        val pinMap = HuaweiPayloadParser.parseFlatFields(pinResp?.body)
+        val simlockMap = HuaweiPayloadParser.parseFlatFields(simlockResp?.body)
+        val dialupMap = HuaweiPayloadParser.parseFlatFields(dialupResp?.body)
 
-        val connCode = statusMap["ConnectionStatus"] ?: convMap["ConnectionStatus"]
+        val connCode = mon.connectionStatusCode ?: convMap["ConnectionStatus"]
         val connectionStatusText = mapConnectionStatus(connCode)
         val internetConnected = when (connCode) {
             "901" -> true
@@ -46,14 +111,25 @@ class NetworkInformationRepository {
         val mcc = numeric?.substring(0, 3)
         val mnc = numeric?.substring(3)
 
-        val netTypeCode = statusMap["CurrentNetworkTypeEx"]?.takeIf { it.isNotBlank() && it != "0" }
-            ?: statusMap["CurrentNetworkType"]?.takeIf { it.isNotBlank() }
+        val netTypeCode = mon.currentNetworkTypeEx?.takeIf { it.isNotBlank() && it != "0" }
+            ?: mon.currentNetworkType?.takeIf { it.isNotBlank() }
+            ?: netMap["NetworkType"]?.takeIf { it.isNotBlank() }
         val networkTypeText = netTypeCode?.let(::mapNetworkType)
 
-        val simCode = statusMap["SimStatus"] ?: convMap["SimState"]
+        val simCode = mon.simStatus ?: convMap["SimState"] ?: pinMap["SimState"]
         val simText = simCode?.let(::mapSimStatus)
 
-        val roamingCode = statusMap["RoamingStatus"]
+        val simLockCode = mon.simlockStatus ?: simlockMap["SimLockEnable"] ?: simlockMap["simlockStatus"]
+        val simLockText = when (simLockCode?.trim()) {
+            "0" -> "Разблокирована"
+            "1" -> "Заблокирована (SIM-lock)"
+            null -> null
+            else -> "Код: $simLockCode"
+        }
+
+        val pinText = pinMap["SimState"]?.let { mapPinState(it, pinMap["PinOptState"], pinMap["SimPinTimes"]) }
+
+        val roamingCode = mon.roamingStatus ?: dialupMap["RoamAutoConnectEnable"]
         val roamingText = when (roamingCode) {
             "0" -> "Домашняя сеть"
             "1" -> "Роуминг"
@@ -70,15 +146,40 @@ class NetworkInformationRepository {
             else -> null
         }
 
-        val networkModeText = modeMap["NetworkMode"]?.let(::mapNetworkMode)
-        val signalBars = statusMap["SignalIcon"]?.toIntOrNull()
-        val maxBars = statusMap["maxsignal"]?.toIntOrNull() ?: if (signalBars != null) 5 else null
+        val networkModeText = (modeMap["NetworkMode"] ?: netMap["NetworkMode"])?.let(::mapNetworkMode)
+        val signalBars = mon.signalIcon
+        val maxBars = mon.maxSignal ?: if (signalBars != null) 5 else null
+
+        val serviceDomainText = when (mon.currentServiceDomain) {
+            "0" -> "Нет сервиса"
+            "1" -> "Только CS"
+            "2" -> "Только PS"
+            "3" -> "CS + PS"
+            "4" -> "CS поиск"
+            null -> null
+            else -> mon.currentServiceDomain
+        }
+
+        val sysModeText = when (mon.currentSysmode) {
+            "0" -> "Нет сервиса"
+            "2" -> "CDMA"
+            "3" -> "GSM/GPRS"
+            "4" -> "HDR"
+            "5" -> "WCDMA"
+            "7" -> "LTE"
+            "8" -> "NR (5G)"
+            null -> null
+            else -> "Sysmode ${mon.currentSysmode}"
+        }
 
         val sources = listOfNotNull(
             statusResp?.let { "/api/monitoring/status" },
             plmnResp?.let { "/api/net/current-plmn" },
             modeResp?.let { "/api/net/net-mode" },
-            convergedResp?.let { "/api/monitoring/converged-status" }
+            netResp?.let { "/api/net/network" },
+            convergedResp?.let { "/api/monitoring/converged-status" },
+            pinResp?.let { "/api/pin/status" },
+            simlockResp?.let { "/api/pin/simlock" }
         )
 
         return MobileNetworkInfo(
@@ -90,11 +191,28 @@ class NetworkInformationRepository {
             mnc = mnc,
             networkType = networkTypeText,
             registrationState = registrationText,
+            serviceDomain = serviceDomainText,
+            sysMode = sysModeText,
             simStatus = simText,
+            simLockStatus = simLockText,
+            pinStatus = pinText,
             roamingStatus = roamingText,
+            flyMode = mon.flyMode,
             networkMode = networkModeText,
+            wanIpAddress = mon.wanIpAddress,
+            wanIpv6Address = mon.wanIpv6Address,
+            defaultGateway = mon.defaultGateway,
+            primaryDns = mon.primaryDns,
+            secondaryDns = mon.secondaryDns,
+            dnsServers = mon.dnsServers,
+            wanAccessType = mon.wanAccessType,
             signalBars = signalBars,
             maxSignalBars = maxBars,
+            signalStrengthRaw = mon.signalStrength,
+            uptimeSeconds = mon.uptimeSeconds,
+            batteryPercent = mon.batteryPercent,
+            batteryLevel = mon.batteryLevel,
+            batteryStatusText = mon.batteryStatusText,
             sourceNotes = sources
         )
     }
@@ -111,9 +229,9 @@ class NetworkInformationRepository {
             return RadioSignalInfo(
                 available = false,
                 unavailableReason = if (!isAuthenticated) {
-                    "Требуется вход администратора для чтения радиопараметров"
+                    "Требуется вход администратора для проверки радиопараметров"
                 } else {
-                    "API радиосигнала не поддерживается или недоступен на этой прошивке"
+                    "Не поддерживается прошивкой (в DEX HiLink 9.0.1.323 API /api/device/signal отсутствует)"
                 }
             )
         }
@@ -133,8 +251,8 @@ class NetworkInformationRepository {
         val rsrqDb = parseNumericDouble(rsrqRaw)
         val sinrDb = parseNumericDouble(sinrRaw)
 
-        val signalBars = statusMap["SignalIcon"]?.toIntOrNull()
-        val maxBars = statusMap["maxsignal"]?.toIntOrNull() ?: 5
+        val signalBars = (statusMap["SignalIcon"] ?: statusMap["signalIcon"])?.toIntOrNull()
+        val maxBars = (statusMap["maxsignal"] ?: statusMap["maxSignal"])?.toIntOrNull() ?: 5
         val signalLevelText = when {
             signalBars != null -> "$signalBars / $maxBars"
             rsrpDbm != null -> classifyRsrpQuality(rsrpDbm)
@@ -201,6 +319,31 @@ class NetworkInformationRepository {
         rsrp >= -90 -> "Хороший ($rsrp дБм)"
         rsrp >= -100 -> "Средний ($rsrp дБм)"
         else -> "Слабый ($rsrp дБм)"
+    }
+
+    private fun mapBatteryStatus(code: String?): String? = when (code?.trim()) {
+        "0" -> "Разрядка (от батареи)"
+        "1" -> "Зарядка"
+        "2" -> "Без батареи (от сети)"
+        "3" -> "Полный заряд"
+        "-1" -> "Низкий заряд"
+        null -> null
+        else -> "Статус $code"
+    }
+
+    private fun mapPinState(simState: String, pinOpt: String?, pinTimes: String?): String {
+        val base = when (simState.trim()) {
+            "257", "1" -> "PIN не требуется (готов)"
+            "260" -> "Требуется ввод PIN"
+            "261" -> "Требуется PUK"
+            "255" -> "SIM не обнаружена"
+            else -> "Состояние PIN: $simState"
+        }
+        return if (!pinTimes.isNullOrBlank() && simState.trim() == "260") {
+            "$base (попыток: $pinTimes)"
+        } else {
+            base
+        }
     }
 
     private fun mapConnectionStatus(code: String?): String? = when (code?.trim()) {

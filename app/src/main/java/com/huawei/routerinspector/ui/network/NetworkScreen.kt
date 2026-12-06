@@ -23,10 +23,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.FilterChip
@@ -53,25 +56,26 @@ import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.MobileNetworkInfo
+import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.RadioSignalInfo
 import com.huawei.routerinspector.ui.components.CircularSignalGauge
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
+import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.SectionHeader
 import com.huawei.routerinspector.ui.components.computeSignalColor
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
-import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.StatusSuccessContainer
-import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
+import com.huawei.routerinspector.utils.NetworkUtils
 
 @Composable
 fun NetworkScreen(
@@ -80,9 +84,11 @@ fun NetworkScreen(
     onSelectSubTab: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     val mobile = snapshot.mobileNetwork
     val signal = snapshot.radioSignal
+    val monitoring = snapshot.monitoringStatus
     var lteExpanded by remember { mutableStateOf(true) }
 
     LazyColumn(
@@ -90,7 +96,7 @@ fun NetworkScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header matching reference
+        // Header + Sub-tabs
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -134,7 +140,7 @@ fun NetworkScreen(
                             selectedContainerColor = BlueMuted,
                             selectedLabelColor = CyanAccent,
                             selectedLeadingIconColor = CyanAccent,
-                            containerColor = SecondarySurface,
+                            containerColor = palette.secondarySurface,
                             labelColor = TextSecondary
                         ),
                         modifier = Modifier
@@ -152,7 +158,7 @@ fun NetworkScreen(
                             selectedContainerColor = BlueMuted,
                             selectedLabelColor = CyanAccent,
                             selectedLeadingIconColor = CyanAccent,
-                            containerColor = SecondarySurface,
+                            containerColor = palette.secondarySurface,
                             labelColor = TextSecondary
                         ),
                         modifier = Modifier
@@ -164,7 +170,7 @@ fun NetworkScreen(
         }
 
         if (selectedSubTab == 0) {
-            // 1. Large Circular / Arc Signal Gauge
+            // 1. Signal Gauge
             item {
                 val gaugeInfo = computeGaugeDisplay(mobile, signal, isAuthenticated)
                 Box(
@@ -184,14 +190,13 @@ fun NetworkScreen(
                 }
             }
 
-            // 2. Operator & Network Type Card + Connection / SIM / MCC-MNC rows
+            // 2. Operator, Network Type, SIM, SIM-lock, Roaming, MCC/MNC
             item {
                 InspectorCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Operator Block
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically
@@ -200,7 +205,7 @@ fun NetworkScreen(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(SecondarySurface),
+                                    .background(palette.secondarySurface),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -218,7 +223,7 @@ fun NetworkScreen(
                                     color = TextSecondary
                                 )
                                 Text(
-                                    text = mobile.operatorName ?: if (isAuthenticated) "Недоступно" else "Требуется вход",
+                                    text = mobile.operatorName ?: if (isAuthenticated) "Нет данных" else "Требуется вход",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = TextPrimary,
                                     maxLines = 1,
@@ -227,7 +232,6 @@ fun NetworkScreen(
                             }
                         }
 
-                        // Network Type Block
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically
@@ -253,7 +257,7 @@ fun NetworkScreen(
                                     color = TextSecondary
                                 )
                                 Text(
-                                    text = mobile.networkType ?: "Недоступно",
+                                    text = mobile.networkType ?: "Нет данных",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = TextPrimary,
                                     maxLines = 1,
@@ -264,7 +268,7 @@ fun NetworkScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = BorderSubtle)
+                    HorizontalDivider(color = palette.borderSubtle)
                     Spacer(modifier = Modifier.height(10.dp))
 
                     NetworkIconDetailRow(
@@ -276,10 +280,10 @@ fun NetworkScreen(
                         },
                         iconBg = when (mobile.internetConnected) {
                             true -> StatusSuccessContainer
-                            else -> SecondarySurface
+                            else -> palette.secondarySurface
                         },
-                        label = "Состояние сети",
-                        value = mobile.connectionStatus ?: mobile.registrationState ?: "Недоступно",
+                        label = "Состояние подключения",
+                        value = mobile.connectionStatus ?: mobile.registrationState ?: "Нет данных",
                         valueColor = when (mobile.internetConnected) {
                             true -> StatusSuccess
                             false -> StatusError
@@ -289,10 +293,19 @@ fun NetworkScreen(
                     NetworkIconDetailRow(
                         icon = Icons.Filled.SimCard,
                         iconTint = if (mobile.simStatus == "Готова") StatusSuccess else TextSecondary,
-                        iconBg = if (mobile.simStatus == "Готова") StatusSuccessContainer else SecondarySurface,
+                        iconBg = if (mobile.simStatus == "Готова") StatusSuccessContainer else palette.secondarySurface,
                         label = "Состояние SIM",
-                        value = mobile.simStatus ?: "Недоступно",
+                        value = mobile.simStatus ?: "Нет данных",
                         valueColor = if (mobile.simStatus == "Готова") StatusSuccess else TextSecondary
+                    )
+                    NetworkIconDetailRow(
+                        icon = Icons.Filled.Lock,
+                        iconTint = CyanAccent,
+                        iconBg = palette.secondarySurface,
+                        label = "SIM-Lock / PIN",
+                        value = listOfNotNull(mobile.simLockStatus, mobile.pinStatus)
+                            .joinToString(" • ").ifBlank { "Нет данных" },
+                        valueColor = TextPrimary
                     )
                     NetworkIconDetailRow(
                         icon = Icons.Filled.GridView,
@@ -302,25 +315,67 @@ fun NetworkScreen(
                         value = if (mobile.mcc != null && mobile.mnc != null) {
                             "${mobile.mcc} / ${mobile.mnc}"
                         } else {
-                            "Недоступно"
+                            "Нет данных"
                         },
                         valueColor = if (mobile.mcc != null) TextPrimary else TextSecondary,
                         monospace = mobile.mcc != null
                     )
 
-                    if (mobile.networkMode != null || mobile.roamingStatus != null) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        mobile.networkMode?.let {
-                            KeyValueRow("Режим сети", it)
-                        }
-                        mobile.roamingStatus?.let {
-                            KeyValueRow("Роуминг", it)
-                        }
-                    }
+                    mobile.networkMode?.let { KeyValueRow("Режим сети", it) }
+                    mobile.roamingStatus?.let { KeyValueRow("Роуминг", it) }
+                    mobile.serviceDomain?.let { KeyValueRow("Service Domain", it) }
+                    mobile.sysMode?.let { KeyValueRow("SysMode", it) }
+                    mobile.flyMode?.let { KeyValueRow("Авиарежим", if (it) "Включён" else "Выключен") }
                 }
             }
 
-            // 3. Expandable "Параметры LTE" Card
+            // 3. WAN IP, IPv6, Gateway, DNS Card (from DEX /api/monitoring/status)
+            item {
+                val unavailableText = if (isAuthenticated) "Не поддерживается" else "Требуется вход"
+                InspectorCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeader(
+                            title = "WAN, IPv6 и DNS",
+                            subtitle = "Параметры шлюза из /api/monitoring/status",
+                            icon = Icons.Filled.Public,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ProvenanceBadge(provenance = ProvenanceTag.CONFIRMED_IN_DEX)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = palette.borderSubtle)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val wanIp = mobile.wanIpAddress ?: monitoring.wanIpAddress
+                    val wanIp6 = mobile.wanIpv6Address ?: monitoring.wanIpv6Address
+                    val gw = mobile.defaultGateway ?: monitoring.defaultGateway
+                    val pDns = mobile.primaryDns ?: monitoring.primaryDns
+                    val sDns = mobile.secondaryDns ?: monitoring.secondaryDns
+                    val dnsAll = mobile.dnsServers ?: monitoring.dnsServers
+                    val accessType = mobile.wanAccessType ?: monitoring.wanAccessType
+
+                    KeyValueRow("WAN IPv4", wanIp ?: unavailableText, monospaceValue = wanIp != null)
+                    KeyValueRow("WAN IPv6", wanIp6 ?: unavailableText, monospaceValue = wanIp6 != null)
+                    KeyValueRow("Шлюз по умолчанию", gw ?: unavailableText, monospaceValue = gw != null)
+                    KeyValueRow(
+                        "Primary DNS",
+                        pDns ?: dnsAll ?: unavailableText,
+                        monospaceValue = pDns != null || dnsAll != null
+                    )
+                    if (sDns != null) {
+                        KeyValueRow("Secondary DNS", sDns, monospaceValue = true)
+                    } else if (pDns != null && dnsAll != null && dnsAll != pDns) {
+                        KeyValueRow("DNS-серверы", dnsAll, monospaceValue = true)
+                    }
+                    accessType?.let { KeyValueRow("Тип WAN-доступа", it) }
+                }
+            }
+
+            // 4. Expandable LTE Signal Parameters (with explicit NOT ESTABLISHED DEX disclosure)
             item {
                 InspectorCard {
                     Row(
@@ -333,11 +388,21 @@ fun NetworkScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Параметры LTE",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Параметры LTE",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TextPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            ProvenanceBadge(
+                                provenance = if (signal.available) {
+                                    ProvenanceTag.CONFIRMED_ON_ROUTER
+                                } else {
+                                    ProvenanceTag.NOT_ESTABLISHED
+                                }
+                            )
+                        }
                         Icon(
                             imageVector = if (lteExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                             contentDescription = if (lteExpanded) "Свернуть" else "Развернуть",
@@ -347,10 +412,10 @@ fun NetworkScreen(
 
                     AnimatedVisibility(visible = lteExpanded) {
                         Column(modifier = Modifier.padding(top = 8.dp)) {
-                            HorizontalDivider(color = BorderSubtle)
+                            HorizontalDivider(color = palette.borderSubtle)
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            val unavailableText = if (isAuthenticated) "Недоступно" else "Требуется вход"
+                            val unavailableText = if (isAuthenticated) "Не поддерживается" else "Требуется вход"
                             KeyValueRow(
                                 "RSSI",
                                 signal.rssiRaw ?: signal.rssiDbm?.let { "$it дБм" } ?: unavailableText,
@@ -398,15 +463,21 @@ fun NetworkScreen(
                             signal.frequencyInfo?.let {
                                 KeyValueRow("Частоты", it, monospaceValue = true)
                             }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = signal.notConfirmedInDexNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
                     }
                 }
             }
 
-            // 4. Bottom Info Banner
+            // 5. Advisory Banner
             item {
                 val infoMsg = buildNetworkAdvisoryMessage(mobile, signal, isAuthenticated)
-                InspectorCard(containerColor = SecondarySurface) {
+                InspectorCard(containerColor = palette.secondarySurface) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -432,9 +503,9 @@ fun NetworkScreen(
                 }
             }
         } else {
-            // Wi-Fi Read-Only Tab
+            // Wi-Fi & Clients Tab (Strictly Read-Only)
             item {
-                InspectorCard(containerColor = SecondarySurface) {
+                InspectorCard(containerColor = palette.secondarySurface) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Filled.Info,
@@ -444,7 +515,7 @@ fun NetworkScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Только просмотр: изменение настроек Wi-Fi отключено.",
+                            text = "Только диагностика (Read-Only): изменение пароля, SSID и параметров Wi-Fi отключено.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -461,7 +532,7 @@ fun NetworkScreen(
                         icon = Icons.Filled.Wifi
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = BorderSubtle)
+                    HorizontalDivider(color = palette.borderSubtle)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     if (!wifi.available) {
@@ -476,7 +547,7 @@ fun NetworkScreen(
                             value = when (wifi.wifiEnabled) {
                                 true -> "Включён"
                                 false -> "Выключен"
-                                null -> "Недоступно"
+                                null -> "Нет данных"
                             },
                             valueColor = when (wifi.wifiEnabled) {
                                 true -> StatusSuccess
@@ -484,11 +555,18 @@ fun NetworkScreen(
                                 null -> TextSecondary
                             }
                         )
-                        KeyValueRow("SSID", wifi.ssid ?: "Недоступно", monospaceValue = wifi.ssid != null)
-                        KeyValueRow("Канал", wifi.channel ?: "Недоступно", monospaceValue = wifi.channel != null)
-                        KeyValueRow("Частота", wifi.frequencyBand ?: "Недоступно")
-                        KeyValueRow("Ширина канала", wifi.channelWidth ?: "Недоступно")
-                        KeyValueRow("Безопасность", wifi.securityMode ?: "Недоступно")
+                        KeyValueRow("SSID", wifi.ssid ?: "Нет данных", monospaceValue = wifi.ssid != null)
+                        KeyValueRow("Канал", wifi.channel ?: "Нет данных", monospaceValue = wifi.channel != null)
+                        KeyValueRow("Частота", wifi.frequencyBand ?: "Нет данных")
+                        KeyValueRow("Ширина канала", wifi.channelWidth ?: "Нет данных")
+                        KeyValueRow("Безопасность", wifi.securityMode ?: "Нет данных")
+                        val countDisplay = when {
+                            wifi.connectedClientsCount != null && wifi.totalWifiUserCapacity != null ->
+                                "${wifi.connectedClientsCount} / ${wifi.totalWifiUserCapacity}"
+                            wifi.connectedClientsCount != null -> wifi.connectedClientsCount.toString()
+                            else -> "Нет данных"
+                        }
+                        KeyValueRow("Активные клиенты", countDisplay, monospaceValue = wifi.connectedClientsCount != null)
                     }
                 }
             }
@@ -503,7 +581,7 @@ fun NetworkScreen(
                         icon = Icons.Filled.Devices
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = BorderSubtle)
+                    HorizontalDivider(color = palette.borderSubtle)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     when {
@@ -512,7 +590,7 @@ fun NetworkScreen(
                                 if (idx > 0) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(vertical = 8.dp),
-                                        color = BorderSubtle
+                                        color = palette.borderSubtle
                                     )
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -534,7 +612,10 @@ fun NetworkScreen(
                                     }
                                     KeyValueRow("IP-адрес", client.ipAddress ?: "—", monospaceValue = true)
                                     KeyValueRow("MAC-адрес", client.macAddress ?: "—", monospaceValue = true)
-                                    KeyValueRow("Тип подключения", client.connectionType ?: "—")
+                                    KeyValueRow("Интерфейс", client.connectionType ?: "—")
+                                    client.associatedTimeSeconds?.let { sec ->
+                                        KeyValueRow("Время подключения", NetworkUtils.formatDurationSeconds(sec))
+                                    }
                                 }
                             }
                         }
@@ -606,7 +687,8 @@ private fun NetworkIconDetailRow(
             )
             Text(
                 text = value,
-                style = if (monospace) MonoTextStyle.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                style = if (monospace) MonoTextStyle.copy(fontWeight = FontWeight.SemiBold)
+                else MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = valueColor
             )
         }
@@ -727,7 +809,7 @@ private fun buildNetworkAdvisoryMessage(
     isAuthenticated: Boolean
 ): String {
     if (!isAuthenticated) {
-        return "Выполните вход администратора, чтобы получить параметры LTE (RSRP, RSRQ, SINR, Cell ID) и сведения об операторе."
+        return "Выполните вход администратора, чтобы получить сведения об операторе, WAN IP и LTE-сигнале."
     }
     if (!mobile.available && !signal.available) {
         return mobile.unavailableReason ?: "Данные мобильной сети и радиосигнала не предоставляются этой прошивкой."

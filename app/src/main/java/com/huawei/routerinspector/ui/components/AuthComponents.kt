@@ -1,6 +1,8 @@
 package com.huawei.routerinspector.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +14,19 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -49,17 +57,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.SessionInfo
-import com.huawei.routerinspector.ui.theme.BorderSubtle
-import com.huawei.routerinspector.ui.theme.CardSurface
 import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.PrimaryBackground
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.StatusWarning
+import com.huawei.routerinspector.ui.theme.StatusWarningContainer
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 
@@ -71,6 +79,7 @@ fun RouterLoginFormContent(
     passwordInput: String,
     rememberCredentials: Boolean,
     sessionInfo: SessionInfo,
+    lockoutRemainingSeconds: Long,
     isLoggingIn: Boolean,
     onHostChanged: (String) -> Unit,
     onUsernameChanged: (String) -> Unit,
@@ -80,8 +89,11 @@ fun RouterLoginFormContent(
     onLogoutClick: () -> Unit,
     onClearSavedClick: () -> Unit
 ) {
+    val palette = LocalInspectorPalette.current
     var passwordVisible by remember { mutableStateOf(false) }
+    var showUsernameOverride by remember { mutableStateOf(false) }
     val isAuthenticated = sessionInfo.state == AuthSessionState.AUTHENTICATED
+    val isLockedOut = lockoutRemainingSeconds > 0L
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -95,6 +107,21 @@ fun RouterLoginFormContent(
                 color = TextSecondary
             )
             AuthStatusBadge(state = sessionInfo.state)
+        }
+
+        if (sessionInfo.authProfile.family != AuthFamily.UNKNOWN) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Режим: ${sessionInfo.authProfile.family.labelRu}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                ProvenanceBadge(provenance = sessionInfo.authProfile.provenance)
+            }
         }
 
         if (!isAuthenticated) {
@@ -115,7 +142,7 @@ fun RouterLoginFormContent(
                 ),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = CyanAccent,
-                    unfocusedBorderColor = BorderSubtle,
+                    unfocusedBorderColor = palette.borderSubtle,
                     errorBorderColor = StatusError,
                     focusedLabelColor = CyanAccent,
                     unfocusedLabelColor = TextSecondary,
@@ -127,35 +154,15 @@ fun RouterLoginFormContent(
             )
 
             OutlinedTextField(
-                value = usernameInput,
-                onValueChange = onUsernameChanged,
-                label = { Text("Имя пользователя") },
-                placeholder = { Text("admin") },
-                leadingIcon = {
-                    Icon(Icons.Filled.Person, contentDescription = null, tint = TextSecondary)
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next
-                ),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = CyanAccent,
-                    unfocusedBorderColor = BorderSubtle,
-                    focusedLabelColor = CyanAccent,
-                    unfocusedLabelColor = TextSecondary,
-                    cursorColor = CyanAccent
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("login_username_input")
-            )
-
-            OutlinedTextField(
                 value = passwordInput,
                 onValueChange = onPasswordChanged,
-                label = { Text("Пароль администратора") },
+                label = { Text("Пароль администратора WebUI") },
+                supportingText = {
+                    Text(
+                        text = "В EMUI WebUI 6.0 (E5576) используется только пароль (логин: ${usernameInput.ifBlank { "admin" }})",
+                        color = TextSecondary
+                    )
+                },
                 leadingIcon = {
                     Icon(Icons.Filled.Lock, contentDescription = null, tint = TextSecondary)
                 },
@@ -180,10 +187,12 @@ fun RouterLoginFormContent(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done
                 ),
-                keyboardActions = KeyboardActions(onDone = { onLoginClick() }),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (!isLockedOut && passwordInput.isNotEmpty()) onLoginClick()
+                }),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = CyanAccent,
-                    unfocusedBorderColor = BorderSubtle,
+                    unfocusedBorderColor = palette.borderSubtle,
                     focusedLabelColor = CyanAccent,
                     unfocusedLabelColor = TextSecondary,
                     cursorColor = CyanAccent
@@ -194,13 +203,63 @@ fun RouterLoginFormContent(
             )
 
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showUsernameOverride = !showUsernameOverride }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Изменить логин (по умолчанию: admin)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Icon(
+                    imageVector = if (showUsernameOverride) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = if (showUsernameOverride) "Скрыть поле логина" else "Показать поле логина",
+                    tint = TextSecondary
+                )
+            }
+
+            AnimatedVisibility(visible = showUsernameOverride) {
+                OutlinedTextField(
+                    value = usernameInput,
+                    onValueChange = onUsernameChanged,
+                    label = { Text("Имя пользователя (опционально)") },
+                    placeholder = { Text("admin") },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Person, contentDescription = null, tint = TextSecondary)
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = TextPrimary),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Text,
+                        imeAction = ImeAction.Next
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CyanAccent,
+                        unfocusedBorderColor = palette.borderSubtle,
+                        focusedLabelColor = CyanAccent,
+                        unfocusedLabelColor = TextSecondary,
+                        cursorColor = CyanAccent
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("login_username_input")
+                )
+            }
+
+            Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Сохранить учётные данные",
+                        text = "Сохранить пароль",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextPrimary
                     )
@@ -214,10 +273,10 @@ fun RouterLoginFormContent(
                     checked = rememberCredentials,
                     onCheckedChange = onRememberChanged,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = PrimaryBackground,
+                        checkedThumbColor = palette.background,
                         checkedTrackColor = CyanAccent,
                         uncheckedThumbColor = TextSecondary,
-                        uncheckedTrackColor = SecondarySurface
+                        uncheckedTrackColor = palette.secondarySurface
                     ),
                     modifier = Modifier.testTag("remember_credentials_switch")
                 )
@@ -232,7 +291,37 @@ fun RouterLoginFormContent(
                 }
             }
 
-            if (sessionInfo.state == AuthSessionState.ERROR || sessionInfo.state == AuthSessionState.EXPIRED) {
+            if (isLockedOut) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StatusWarningContainer)
+                        .padding(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Timer,
+                            contentDescription = null,
+                            tint = StatusWarning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Блокировка входа роутером (waitTime)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StatusWarning
+                            )
+                            Text(
+                                text = "Повторная попытка возможна через $lockoutRemainingSeconds сек.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
+            } else if (sessionInfo.state == AuthSessionState.ERROR || sessionInfo.state == AuthSessionState.EXPIRED) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -240,25 +329,31 @@ fun RouterLoginFormContent(
                         .background(StatusErrorContainer)
                         .padding(12.dp)
                 ) {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = sessionInfo.errorCode?.let { "Ошибка авторизации (код $it)" } ?: "Ошибка авторизации",
                             style = MaterialTheme.typography.labelMedium,
                             color = StatusError
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = sessionInfo.errorDetail ?: sessionInfo.statusMessage,
                             style = MaterialTheme.typography.bodySmall,
                             color = TextPrimary
                         )
+                        sessionInfo.remainingAttempts?.let { attempts ->
+                            Text(
+                                text = "Осталось попыток: $attempts",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusWarning
+                            )
+                        }
                     }
                 }
             }
 
             Button(
                 onClick = onLoginClick,
-                enabled = !isLoggingIn && passwordInput.isNotEmpty(),
+                enabled = !isLoggingIn && !isLockedOut && passwordInput.isNotEmpty(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 50.dp)
@@ -266,21 +361,27 @@ fun RouterLoginFormContent(
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = CyanAccent,
-                    contentColor = PrimaryBackground,
-                    disabledContainerColor = SecondarySurface,
+                    contentColor = palette.background,
+                    disabledContainerColor = palette.secondarySurface,
                     disabledContentColor = TextSecondary
                 )
             ) {
-                if (isLoggingIn) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = CyanAccent
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Выполняется вход…", style = MaterialTheme.typography.labelLarge)
-                } else {
-                    Text("Войти", style = MaterialTheme.typography.labelLarge)
+                when {
+                    isLoggingIn -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = CyanAccent
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Выполняется вход…", style = MaterialTheme.typography.labelLarge)
+                    }
+                    isLockedOut -> {
+                        Text("Заблокировано ($lockoutRemainingSeconds с)", style = MaterialTheme.typography.labelLarge)
+                    }
+                    else -> {
+                        Text("Войти", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         } else {
@@ -291,10 +392,29 @@ fun RouterLoginFormContent(
                 valueColor = StatusSuccess
             )
             KeyValueRow(
-                label = "Протокол входа",
+                label = "Семья и протокол",
                 value = sessionInfo.authProfile.protocolKind.labelRu,
                 valueColor = TextPrimary
             )
+            if (sessionInfo.rsaKeyVerified) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VerifiedUser,
+                        contentDescription = null,
+                        tint = StatusSuccess,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "ServerSignature & rsapubkeysignature проверены",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusSuccess
+                    )
+                }
+            }
             KeyValueRow(
                 label = "Cookie / CSRF",
                 value = buildString {
@@ -333,6 +453,7 @@ fun RouterLoginDialog(
     passwordInput: String,
     rememberCredentials: Boolean,
     sessionInfo: SessionInfo,
+    lockoutRemainingSeconds: Long,
     isLoggingIn: Boolean,
     onHostChanged: (String) -> Unit,
     onUsernameChanged: (String) -> Unit,
@@ -343,9 +464,10 @@ fun RouterLoginDialog(
     onClearSavedClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalInspectorPalette.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = CardSurface,
+        containerColor = palette.cardSurface,
         titleContentColor = TextPrimary,
         textContentColor = TextPrimary,
         title = {
@@ -355,22 +477,25 @@ fun RouterLoginDialog(
             )
         },
         text = {
-            RouterLoginFormContent(
-                hostInput = hostInput,
-                hostError = hostError,
-                usernameInput = usernameInput,
-                passwordInput = passwordInput,
-                rememberCredentials = rememberCredentials,
-                sessionInfo = sessionInfo,
-                isLoggingIn = isLoggingIn,
-                onHostChanged = onHostChanged,
-                onUsernameChanged = onUsernameChanged,
-                onPasswordChanged = onPasswordChanged,
-                onRememberChanged = onRememberChanged,
-                onLoginClick = onLoginClick,
-                onLogoutClick = onLogoutClick,
-                onClearSavedClick = onClearSavedClick
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                RouterLoginFormContent(
+                    hostInput = hostInput,
+                    hostError = hostError,
+                    usernameInput = usernameInput,
+                    passwordInput = passwordInput,
+                    rememberCredentials = rememberCredentials,
+                    sessionInfo = sessionInfo,
+                    lockoutRemainingSeconds = lockoutRemainingSeconds,
+                    isLoggingIn = isLoggingIn,
+                    onHostChanged = onHostChanged,
+                    onUsernameChanged = onUsernameChanged,
+                    onPasswordChanged = onPasswordChanged,
+                    onRememberChanged = onRememberChanged,
+                    onLoginClick = onLoginClick,
+                    onLogoutClick = onLogoutClick,
+                    onClearSavedClick = onClearSavedClick
+                )
+            }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {

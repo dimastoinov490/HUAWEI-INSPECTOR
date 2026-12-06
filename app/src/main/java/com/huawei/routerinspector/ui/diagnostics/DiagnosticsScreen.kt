@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,15 +73,15 @@ import com.huawei.routerinspector.ui.components.ApiStatusBadge
 import com.huawei.routerinspector.ui.components.CheckIndicatorState
 import com.huawei.routerinspector.ui.components.DiagnosticCheckRow
 import com.huawei.routerinspector.ui.components.InspectorCard
+import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.RouterLoginFormContent
 import com.huawei.routerinspector.ui.components.SectionHeader
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
-import com.huawei.routerinspector.ui.theme.BorderSubtle
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.CyanMuted
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.SecondarySurface
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
@@ -101,6 +102,7 @@ fun DiagnosticsScreen(
     usernameInput: String,
     passwordInput: String,
     rememberCredentials: Boolean,
+    lockoutRemainingSeconds: Long,
     isLoggingIn: Boolean,
     onHostInputChanged: (String) -> Unit,
     onApplyPreset: (String) -> Unit,
@@ -115,8 +117,10 @@ fun DiagnosticsScreen(
     onClearSavedClick: () -> Unit,
     onCopyReport: () -> Unit,
     onCopyHeaders: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val isProbing = snapshot.connectionState == ConnectionState.PROBING
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     var showTechnicalDetails by remember { mutableStateOf(false) }
@@ -136,7 +140,7 @@ fun DiagnosticsScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Header matching mockup
+        // 1. Header with Settings button
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -148,24 +152,38 @@ fun DiagnosticsScreen(
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary
                 )
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BlueMuted),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.BarChart,
-                        contentDescription = null,
-                        tint = BlueAccent,
-                        modifier = Modifier.size(22.dp)
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("diagnostics_open_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = "Открыть настройки",
+                            tint = CyanAccent
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(BlueMuted),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.BarChart,
+                            contentDescription = null,
+                            tint = BlueAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // 2. Hero Status Card ("Всё в порядке!" / Connection Status)
+        // 2. Hero Status Card
         item {
             val (badgeColor, badgeBg, iconVec, headline, subline) = when {
                 isProbing -> StatusHeroData(
@@ -197,7 +215,7 @@ fun DiagnosticsScreen(
                 else -> StatusHeroData(
                     StatusSuccess, StatusSuccessContainer, Icons.Filled.Check,
                     "Всё в порядке!",
-                    "Роутер отвечает стабильно"
+                    "Роутер отвечает стабильно (${snapshot.sessionInfo.authProfile.family.labelRu})"
                 )
             }
 
@@ -246,7 +264,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 3. "Проверки" Checklist Card matching mockup
+        // 3. Checks Card
         item {
             InspectorCard {
                 Text(
@@ -328,7 +346,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 4. "Сведения о системе" + Prominent Blue Refresh Button matching mockup
+        // 4. Refresh Card
         item {
             InspectorCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,7 +392,7 @@ fun DiagnosticsScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.Transparent,
                         contentColor = TextPrimary,
-                        disabledContainerColor = SecondarySurface,
+                        disabledContainerColor = palette.secondarySurface,
                         disabledContentColor = TextSecondary
                     ),
                     contentPadding = PaddingValues(0.dp)
@@ -386,7 +404,7 @@ fun DiagnosticsScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(
                                 if (isProbing) {
-                                    Brush.horizontalGradient(listOf(SecondarySurface, SecondarySurface))
+                                    Brush.horizontalGradient(listOf(palette.secondarySurface, palette.secondarySurface))
                                 } else {
                                     Brush.horizontalGradient(listOf(Color(0xFF1F54C7), BlueAccent))
                                 }
@@ -417,11 +435,11 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 5. "Полезная информация" / Connection Errors Card matching mockup
+        // 5. Useful info / Errors
         item {
             val hasErrors = snapshot.diagnosticErrors.isNotEmpty()
             InspectorCard(
-                containerColor = if (hasErrors) StatusErrorContainer.copy(alpha = 0.55f) else SecondarySurface
+                containerColor = if (hasErrors) StatusErrorContainer.copy(alpha = 0.55f) else palette.secondarySurface
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -452,8 +470,8 @@ fun DiagnosticsScreen(
                         val tip = when {
                             hasErrors -> snapshot.diagnosticErrors.joinToString("\n") { "• ${it.title}: ${it.explanation}" }
                             isAuthenticated && availableApisCount > 0 -> "Основные сервисы доступны. Приложение получает актуальные данные с роутера."
-                            !isAuthenticated && httpOk -> "Роутер отвечает, но для получения IMEI, LTE-сигнала и списка Wi-Fi клиентов выполните вход ниже."
-                            else -> "Подключитесь к Wi-Fi роутера Huawei (обычно 192.168.8.1) и запустите проверку."
+                            !isAuthenticated && httpOk -> "Роутер отвечает, но для получения IMEI, сети и трафика выполните вход ниже."
+                            else -> "Подключитесь к Wi-Fi роутера Huawei (например, 192.168.8.1 или определённый шлюз) и запустите проверку."
                         }
                         Text(
                             text = tip,
@@ -474,7 +492,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 6. Router Address & Login Form Card
+        // 6. Router Address & Login Card
         item {
             InspectorCard(highlighted = !isAuthenticated) {
                 SectionHeader(
@@ -491,6 +509,7 @@ fun DiagnosticsScreen(
                     passwordInput = passwordInput,
                     rememberCredentials = rememberCredentials,
                     sessionInfo = snapshot.sessionInfo,
+                    lockoutRemainingSeconds = lockoutRemainingSeconds,
                     isLoggingIn = isLoggingIn,
                     onHostChanged = onHostInputChanged,
                     onUsernameChanged = onUsernameChanged,
@@ -502,7 +521,7 @@ fun DiagnosticsScreen(
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = BorderSubtle)
+                HorizontalDivider(color = palette.borderSubtle)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 FlowRow(
@@ -513,7 +532,7 @@ fun DiagnosticsScreen(
                         onClick = { onApplyPreset("192.168.8.1") },
                         label = { Text(stringResource(R.string.label_default_ip_chip)) },
                         colors = SuggestionChipDefaults.suggestionChipColors(
-                            containerColor = SecondarySurface,
+                            containerColor = palette.secondarySurface,
                             labelColor = CyanAccent
                         )
                     )
@@ -556,7 +575,7 @@ fun DiagnosticsScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = BlueMuted,
                                 selectedLabelColor = CyanAccent,
-                                containerColor = SecondarySurface,
+                                containerColor = palette.secondarySurface,
                                 labelColor = TextSecondary
                             )
                         )
@@ -565,7 +584,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 7. Capability Matrix Card
+        // 7. Capability Matrix
         if (snapshot.capabilityMatrix.isNotEmpty()) {
             item {
                 InspectorCard {
@@ -575,14 +594,14 @@ fun DiagnosticsScreen(
                         icon = Icons.AutoMirrored.Filled.FactCheck
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = BorderSubtle)
+                    HorizontalDivider(color = palette.borderSubtle)
                     Spacer(modifier = Modifier.height(6.dp))
 
                     snapshot.capabilityMatrix.forEachIndexed { idx, cap ->
                         if (idx > 0) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 8.dp),
-                                color = BorderSubtle
+                                color = palette.borderSubtle
                             )
                         }
                         Row(
@@ -610,10 +629,10 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 8. Expandable Technical Details ("Подробности")
+        // 8. Expandable Technical Details with Provenance Badges
         if (snapshot.discoveredApis.isNotEmpty() || snapshot.httpProbe != null || snapshot.httpsProbe != null) {
             item {
-                InspectorCard(containerColor = SecondarySurface) {
+                InspectorCard(containerColor = palette.secondarySurface) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -664,7 +683,7 @@ fun DiagnosticsScreen(
                                         color = TextSecondary
                                     )
                                 }
-                                HorizontalDivider(color = BorderSubtle)
+                                HorizontalDivider(color = palette.borderSubtle)
                             }
 
                             if (snapshot.discoveredApis.isNotEmpty()) {
@@ -679,7 +698,8 @@ fun DiagnosticsScreen(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(MaterialTheme.colorScheme.surface)
-                                            .padding(10.dp)
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -695,11 +715,12 @@ fun DiagnosticsScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                             ApiStatusBadge(status = api.status)
                                         }
-                                        Spacer(modifier = Modifier.height(4.dp))
+                                        ProvenanceBadge(provenance = api.provenance)
                                         Text(
                                             text = buildString {
                                                 append(api.format)
                                                 api.httpCode?.let { append(" • HTTP $it") }
+                                                api.apiErrorCode?.let { append(" • ERR $it") }
                                                 api.latencyMs?.let { append(" • ${it} мс") }
                                                 append(" — ${api.note}")
                                             },
@@ -713,7 +734,7 @@ fun DiagnosticsScreen(
                             val headers = snapshot.httpProbe?.headers?.takeIf { it.isNotEmpty() }
                                 ?: snapshot.httpsProbe?.headers.orEmpty()
                             if (headers.isNotEmpty()) {
-                                HorizontalDivider(color = BorderSubtle)
+                                HorizontalDivider(color = palette.borderSubtle)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -745,7 +766,7 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 9. Export Sanitized Report
+        // 9. Export Sanitized Report + Open Settings
         if (snapshot.timestampMillis != null) {
             item {
                 OutlinedButton(

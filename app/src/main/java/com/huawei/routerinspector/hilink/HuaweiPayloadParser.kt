@@ -1,15 +1,5 @@
 package com.huawei.routerinspector.hilink
 
-data class HuaweiApiError(
-    val code: String,
-    val rawMessage: String? = null,
-    val userMessage: String,
-    val isSessionExpired: Boolean = false,
-    val isWrongCredentials: Boolean = false,
-    val isUnsupportedApi: Boolean = false,
-    val isAuthRequired: Boolean = false
-)
-
 enum class PayloadFormat {
     XML,
     JSON,
@@ -19,10 +9,6 @@ enum class PayloadFormat {
 }
 
 object HuaweiPayloadParser {
-
-    private val xmlErrorBlockRegex = Regex("<error>(.*?)</error>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val leafTagRegex = Regex("<([A-Za-z0-9_:-]+)(?:\\s[^>]*)?>([^<]*)</\\1>", RegexOption.DOT_MATCHES_ALL)
-    private val cdataRegex = Regex("<!\\[CDATA\\[(.*?)\\]\\]>", RegexOption.DOT_MATCHES_ALL)
 
     fun detectFormat(payload: String?): PayloadFormat {
         val trimmed = payload?.trim().orEmpty()
@@ -41,203 +27,53 @@ object HuaweiPayloadParser {
     fun parseFlatFields(payload: String?): Map<String, String> {
         if (payload.isNullOrBlank()) return emptyMap()
         return when (detectFormat(payload)) {
-            PayloadFormat.XML -> parseXmlFlatFields(payload)
-            PayloadFormat.JSON -> parseJsonFlatFields(payload)
+            PayloadFormat.XML -> HuaweiXmlCodec.parseFlatFields(payload)
+            PayloadFormat.JSON -> HuaweiJsonCodec.parseFlatFields(payload)
             else -> emptyMap()
         }
     }
 
-    fun parseXmlFlatFields(xml: String?): Map<String, String> {
-        if (xml.isNullOrBlank()) return emptyMap()
-        val sanitized = cdataRegex.replace(xml) { match ->
-            escapeXml(match.groupValues[1])
-        }
-        val result = linkedMapOf<String, String>()
-        leafTagRegex.findAll(sanitized).forEach { match ->
-            val tag = match.groupValues[1].trim()
-            val value = unescapeXml(match.groupValues[2]).trim()
-            if (tag.isNotEmpty() && !result.containsKey(tag)) {
-                result[tag] = value
-            }
-        }
-        return result
-    }
+    fun parseXmlFlatFields(xml: String?): Map<String, String> =
+        HuaweiXmlCodec.parseFlatFields(xml)
 
-    fun parseXmlTag(xml: String?, tagName: String): String? {
-        if (xml.isNullOrBlank()) return null
-        val cdataAware = cdataRegex.replace(xml) { escapeXml(it.groupValues[1]) }
-        val regex = Regex("<${Regex.escape(tagName)}(?:\\s[^>]*)?>\\s*([^<]*?)\\s*</${Regex.escape(tagName)}>", RegexOption.IGNORE_CASE)
-        return regex.find(cdataAware)?.groupValues?.getOrNull(1)
-            ?.let { unescapeXml(it).trim() }
-            ?.takeIf { it.isNotEmpty() }
-    }
+    fun parseXmlTag(xml: String?, tagName: String): String? =
+        HuaweiXmlCodec.parseTag(xml, tagName)
 
-    fun parseXmlRepeatedBlocks(xml: String?, itemTag: String): List<Map<String, String>> {
-        if (xml.isNullOrBlank()) return emptyList()
-        val blockRegex = Regex(
-            "<${Regex.escape(itemTag)}(?:\\s[^>]*)?>(.*?)</${Regex.escape(itemTag)}>",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
-        return blockRegex.findAll(xml).map { match ->
-            parseXmlFlatFields(match.groupValues[1])
-        }.filter { it.isNotEmpty() }.toList()
-    }
+    fun parseXmlRepeatedBlocks(xml: String?, itemTag: String): List<Map<String, String>> =
+        HuaweiXmlCodec.parseRepeatedBlocks(xml, itemTag)
 
-    fun parseJsonFlatFields(json: String?): Map<String, String> {
-        if (json.isNullOrBlank()) return emptyMap()
-        val parsed = SimpleJsonParser.parseOrNull(json) ?: return emptyMap()
-        val result = linkedMapOf<String, String>()
-        fun flatten(node: Any?, prefix: String?) {
-            when (node) {
-                is Map<*, *> -> {
-                    val targetMap = if (prefix == null && node.size == 1 && node.containsKey("response") && node["response"] is Map<*, *>) {
-                        node["response"] as Map<*, *>
-                    } else {
-                        node
-                    }
-                    targetMap.forEach { (k, v) ->
-                        val key = k?.toString()?.trim().orEmpty()
-                        if (key.isEmpty()) return@forEach
-                        when (v) {
-                            is Map<*, *> -> flatten(v, key)
-                            is List<*> -> { /* arrays handled separately */ }
-                            null -> {}
-                            else -> {
-                                val str = v.toString().trim()
-                                if (!result.containsKey(key)) {
-                                    result[key] = str
-                                }
-                                if (prefix != null) {
-                                    result["$prefix.$key"] = str
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        flatten(parsed, null)
-        return result
-    }
+    fun parseJsonFlatFields(json: String?): Map<String, String> =
+        HuaweiJsonCodec.parseFlatFields(json)
 
-    fun parseJsonObjectArray(json: String?, arrayKeyCandidates: List<String>): List<Map<String, String>> {
-        if (json.isNullOrBlank()) return emptyList()
-        val parsed = SimpleJsonParser.parseOrNull(json) ?: return emptyList()
-        val listNode: List<*>? = when (parsed) {
-            is List<*> -> parsed
-            is Map<*, *> -> {
-                var found: List<*>? = null
-                fun search(map: Map<*, *>) {
-                    for (key in arrayKeyCandidates) {
-                        val candidate = map[key]
-                        if (candidate is List<*>) {
-                            found = candidate
-                            return
-                        }
-                    }
-                    map.values.forEach { v ->
-                        if (found == null && v is Map<*, *>) search(v)
-                    }
-                }
-                search(parsed)
-                found
-            }
-            else -> null
-        }
-
-        return listNode?.mapNotNull { item ->
-            if (item is Map<*, *>) {
-                val map = linkedMapOf<String, String>()
-                item.forEach { (k, v) ->
-                    val key = k?.toString()?.trim().orEmpty()
-                    if (key.isNotEmpty() && v != null && v !is Map<*, *> && v !is List<*>) {
-                        map[key] = v.toString().trim()
-                    }
-                }
-                map.takeIf { it.isNotEmpty() }
-            } else null
-        }.orEmpty()
-    }
+    fun parseJsonObjectArray(json: String?, arrayKeyCandidates: List<String>): List<Map<String, String>> =
+        HuaweiJsonCodec.parseObjectArray(json, arrayKeyCandidates)
 
     fun extractApiError(payload: String?): HuaweiApiError? {
         if (payload.isNullOrBlank()) return null
-        val format = detectFormat(payload)
-        if (format == PayloadFormat.XML) {
-            val errMatch = xmlErrorBlockRegex.find(payload) ?: return null
-            val block = errMatch.groupValues[1]
-            val code = parseXmlTag(block, "code") ?: return null
-            val rawMsg = parseXmlTag(block, "message")
-            return buildError(code, rawMsg)
-        }
-        if (format == PayloadFormat.JSON) {
-            val parsed = SimpleJsonParser.parseOrNull(payload) as? Map<*, *> ?: return null
-            val errObj = parsed["error"] as? Map<*, *>
-            val code = errObj?.get("code")?.toString()?.trim()
-                ?: parsed["errcode"]?.toString()?.trim()
-                ?: parsed["code"]?.toString()?.trim()?.takeIf { parsed.containsKey("error") || parsed.containsKey("errmsg") }
-            if (!code.isNullOrBlank() && code != "0") {
-                val rawMsg = errObj?.get("message")?.toString()?.trim()
-                    ?: parsed["errmsg"]?.toString()?.trim()
-                    ?: parsed["message"]?.toString()?.trim()
-                return buildError(code, rawMsg)
+        return when (detectFormat(payload)) {
+            PayloadFormat.XML -> {
+                val errBlock = HuaweiXmlCodec.extractErrorBlock(payload)
+                val fields = if (errBlock == null) HuaweiXmlCodec.parseFlatFields(payload) else emptyMap()
+                HuaweiErrorMapper.fromXmlOrJsonResponse(errBlock, fields)
             }
+            PayloadFormat.JSON -> {
+                val errBlock = HuaweiJsonCodec.extractErrorBlock(payload)
+                val fields = if (errBlock == null) HuaweiJsonCodec.parseFlatFields(payload) else emptyMap()
+                HuaweiErrorMapper.fromXmlOrJsonResponse(errBlock, fields)
+            }
+            else -> null
         }
-        return null
     }
 
-    fun buildError(code: String, rawMessage: String? = null): HuaweiApiError {
-        val cleanCode = code.trim()
-        val isSessionExpired = cleanCode in setOf("125001", "125002", "125003", "125004")
-        val isWrongCreds = cleanCode in setOf("108001", "108002", "108003", "108006")
-        val isAuthRequired = cleanCode == "100003" || isSessionExpired
-        val isUnsupported = cleanCode in setOf("100002", "100006")
-        return HuaweiApiError(
-            code = cleanCode,
-            rawMessage = rawMessage,
-            userMessage = mapErrorCodeToRussian(cleanCode),
-            isSessionExpired = isSessionExpired,
-            isWrongCredentials = isWrongCreds,
-            isUnsupportedApi = isUnsupported,
-            isAuthRequired = isAuthRequired
-        )
-    }
+    fun buildError(code: String, rawMessage: String? = null): HuaweiApiError =
+        HuaweiErrorMapper.fromCode(code, rawMessage)
 
-    fun mapErrorCodeToRussian(code: String): String = when (code.trim()) {
-        "108001" -> "Неверное имя пользователя"
-        "108002" -> "Неверный пароль администратора"
-        "108003" -> "Пользователь уже вошёл в систему или сессия занята"
-        "108006" -> "Неверное имя пользователя или пароль"
-        "108007" -> "Превышено число неудачных попыток входа. Подождите несколько минут."
-        "108010" -> "Учётная запись уже авторизована в другой активной сессии"
-        "100002" -> "API не поддерживается данной прошивкой"
-        "100003" -> "Доступ запрещён: требуется авторизация"
-        "100004" -> "Роутер занят, повторите запрос чуть позже"
-        "100005" -> "Неверный формат запроса или параметров"
-        "100006" -> "Операция не поддерживается устройством"
-        "100009" -> "Ошибка доступа к системным параметрам"
-        "125001" -> "Недействительный токен сессии"
-        "125002" -> "Сессия истекла, требуется повторный вход"
-        "125003" -> "Недействительный или устаревший CSRF-токен"
-        "125004" -> "Ошибка проверки активной сессии"
-        else -> "Ошибка Huawei API (код $code)"
-    }
-
-    private fun unescapeXml(value: String): String = value
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-
-    private fun escapeXml(value: String): String = value
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
+    fun mapErrorCodeToRussian(code: String): String =
+        HuaweiErrorMapper.mapErrorCodeToRussian(code)
 }
 
 /**
- * Lightweight zero-dependency JSON parser so JSON responses can be parsed identically
- * on Android and pure JVM unit tests without org.json Stub! issues.
+ * Lightweight zero-dependency JSON parser for arbitrary nested JSON arrays/objects.
  */
 object SimpleJsonParser {
 
@@ -276,7 +112,7 @@ object SimpleJsonParser {
         }
 
         private fun parseObject(): Map<String, Any?> {
-            pos++ // '{'
+            pos++
             skipWhitespace()
             val map = linkedMapOf<String, Any?>()
             if (pos < src.length && src[pos] == '}') {
@@ -306,7 +142,7 @@ object SimpleJsonParser {
         }
 
         private fun parseArray(): List<Any?> {
-            pos++ // '['
+            pos++
             skipWhitespace()
             val list = mutableListOf<Any?>()
             if (pos < src.length && src[pos] == ']') {
@@ -329,7 +165,7 @@ object SimpleJsonParser {
         }
 
         private fun parseString(): String {
-            pos++ // '"'
+            pos++
             val sb = StringBuilder()
             while (pos < src.length) {
                 val c = src[pos++]

@@ -5,35 +5,71 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.huawei.routerinspector.models.ThemeStyleOption
 
-private val InspectorDarkColorScheme = darkColorScheme(
+@Immutable
+data class InspectorPalette(
+    val background: Color,
+    val navSurface: Color,
+    val cardSurface: Color,
+    val secondarySurface: Color,
+    val elevatedSurface: Color,
+    val borderSubtle: Color
+)
+
+val DeepTechNavyPalette = InspectorPalette(
+    background = PrimaryBackground,
+    navSurface = NavSurface,
+    cardSurface = CardSurface,
+    secondarySurface = SecondarySurface,
+    elevatedSurface = ElevatedSurface,
+    borderSubtle = BorderSubtle
+)
+
+val AmoledDarkPalette = InspectorPalette(
+    background = AmoledBackground,
+    navSurface = AmoledNavSurface,
+    cardSurface = AmoledCardSurface,
+    secondarySurface = AmoledSecondarySurface,
+    elevatedSurface = AmoledElevatedSurface,
+    borderSubtle = AmoledBorderSubtle
+)
+
+val LocalInspectorPalette = staticCompositionLocalOf { DeepTechNavyPalette }
+
+private fun buildColorScheme(palette: InspectorPalette) = darkColorScheme(
     primary = BlueAccent,
     onPrimary = TextPrimary,
     primaryContainer = BlueMuted,
     onPrimaryContainer = TextPrimary,
     secondary = CyanAccent,
-    onSecondary = PrimaryBackground,
+    onSecondary = palette.background,
     secondaryContainer = CyanMuted,
     onSecondaryContainer = TextPrimary,
     tertiary = StatusSuccess,
-    onTertiary = PrimaryBackground,
+    onTertiary = palette.background,
     tertiaryContainer = StatusSuccessContainer,
     onTertiaryContainer = StatusSuccess,
-    background = PrimaryBackground,
+    background = palette.background,
     onBackground = TextPrimary,
-    surface = CardSurface,
+    surface = palette.cardSurface,
     onSurface = TextPrimary,
-    surfaceVariant = SecondarySurface,
+    surfaceVariant = palette.secondarySurface,
     onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = PrimaryBackground,
-    surfaceContainerLow = NavSurface,
-    surfaceContainer = CardSurface,
-    surfaceContainerHigh = SecondarySurface,
-    outline = BorderSubtle,
-    outlineVariant = SecondarySurface,
+    surfaceContainerLowest = palette.background,
+    surfaceContainerLow = palette.navSurface,
+    surfaceContainer = palette.cardSurface,
+    surfaceContainerHigh = palette.secondarySurface,
+    surfaceContainerHighest = palette.elevatedSurface,
+    outline = palette.borderSubtle,
+    outlineVariant = palette.secondarySurface,
     error = StatusError,
-    onError = PrimaryBackground,
+    onError = palette.background,
     errorContainer = StatusErrorContainer,
     onErrorContainer = StatusError
 )
@@ -47,12 +83,19 @@ private val InspectorShapes = Shapes(
 
 @Composable
 fun HuaweiRouterInspectorTheme(
+    themeStyle: ThemeStyleOption = ThemeStyleOption.DEEP_TECH_NAVY,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = InspectorDarkColorScheme,
-        typography = AppTypography,
-        shapes = InspectorShapes,
-        content = content
-    )
+    val palette = when (themeStyle) {
+        ThemeStyleOption.DEEP_TECH_NAVY -> DeepTechNavyPalette
+        ThemeStyleOption.AMOLED_DARK -> AmoledDarkPalette
+    }
+    CompositionLocalProvider(LocalInspectorPalette provides palette) {
+        MaterialTheme(
+            colorScheme = buildColorScheme(palette),
+            typography = AppTypography,
+            shapes = InspectorShapes,
+            content = content
+        )
+    }
 }
