@@ -326,6 +326,16 @@ class HuaweiHiLinkClient(
             executeGet(url, includeSession = true)
         }
 
+        // 125001/125003 are CSRF errors, not an expired login: refresh the SesTokInfo
+        // token once and repeat the GET instead of forcing a full re-login.
+        if (firstResp.apiError?.isCsrfError == true) {
+            if (refreshTokensInternal(cleanBase, sessionManager.sessionInfo.value.authProfile)) {
+                return@withContext sessionManager.withSessionLock {
+                    executeGet(url, includeSession = true)
+                }
+            }
+        }
+
         val needsRelogin = firstResp.statusCode in listOf(401, 403) ||
             firstResp.apiError?.isSessionExpired == true ||
             firstResp.apiError?.isAuthRequired == true
