@@ -326,13 +326,12 @@ class HuaweiHiLinkClient(
             executeGet(url, includeSession = true)
         }
 
-        // 125001/125003 are CSRF errors, not an expired login: refresh the SesTokInfo
-        // token once and repeat the GET instead of forcing a full re-login.
-        if (firstResp.apiError?.isCsrfError == true) {
-            if (refreshTokensInternal(cleanBase, sessionManager.sessionInfo.value.authProfile)) {
-                return@withContext sessionManager.withSessionLock {
-                    executeGet(url, includeSession = true)
-                }
+        // 125001/125003 = CSRF, not an expired session: refresh SesTokInfo once and retry.
+        if (firstResp.apiError?.isCsrfError == true &&
+            refreshTokensInternal(cleanBase, sessionManager.sessionInfo.value.authProfile)
+        ) {
+            return@withContext sessionManager.withSessionLock {
+                executeGet(url, includeSession = true)
             }
         }
 
@@ -904,19 +903,31 @@ class HuaweiHiLinkClient(
     ): HiLinkHttpResponse {
         // Content-Type confirmed in DEX (lib.d.a): text/plain;charset=UTF-8
         val mediaType = "text/plain; charset=UTF-8".toMediaType()
-        val builder = Request.Builder()
-            .url(url)
-            .post(xmlBody.toRequestBody(mediaType))
-            .header("User-Agent", USER_AGENT)
-            .header("Connection", "close")
-            .header("Accept", "application/xml, text/xml, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
+        val baseUrl = Regex("^https?://[^/]+").find(url)?.value ?: url.substringBefore("/api").trimEnd('/')
 
-        sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
-        if (!csrfToken.isNullOrBlank()) {
-            builder.header("__RequestVerificationToken", csrfToken)
+        fun buildRequest(token: String?): Request {
+            val builder = Request.Builder()
+                .url(url)
+                .post(xmlBody.toRequestBody(mediaType))
+                .header("User-Agent", USER_AGENT)
+                .header("Connection", "close")
+                .header("Accept", "application/xml, text/xml, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
+            sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
+            if (!token.isNullOrBlank()) {
+                builder.header("__RequestVerificationToken", token)
+            }
+            return builder.build()
         }
-        return executeRequest(builder.build(), 131_072, updateSession = true)
+
+        val first = executeRequest(buildRequest(csrfToken), 131_072, updateSession = true)
+        if (first.apiError?.isCsrfError == true &&
+            refreshTokensInternal(baseUrl, sessionManager.sessionInfo.value.authProfile)
+        ) {
+            val refreshedToken = sessionManager.popOrPeekCsrfToken() ?: csrfToken
+            return executeRequest(buildRequest(refreshedToken), 131_072, updateSession = true)
+        }
+        return first
     }
 
     private fun executePostJson(
@@ -924,17 +935,33 @@ class HuaweiHiLinkClient(
         jsonBody: String
     ): HiLinkHttpResponse {
         val mediaType = "application/json; charset=UTF-8".toMediaType()
-        val builder = Request.Builder()
-            .url(url)
-            .post(jsonBody.toRequestBody(mediaType))
-            .header("User-Agent", USER_AGENT)
-            .header("Connection", "close")
-            .header("Accept", "application/json, */*")
-            .header("X-Requested-With", "XMLHttpRequest")
+        val baseUrl = Regex("^https?://[^/]+").find(url)?.value ?: url.substringBefore("/api").trimEnd('/')
 
-        sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
-        sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
-        return executeRequest(builder.build(), 131_072, updateSession = true)
+        fun buildRequest(token: String?): Request {
+            val builder = Request.Builder()
+                .url(url)
+                .post(jsonBody.toRequestBody(mediaType))
+                .header("User-Agent", USER_AGENT)
+                .header("Connection", "close")
+                .header("Accept", "application/json, */*")
+                .header("X-Requested-With", "XMLHttpRequest")
+            sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
+            if (!token.isNullOrBlank()) {
+                builder.header("__RequestVerificationToken", token)
+            } else {
+                sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
+            }
+            return builder.build()
+        }
+
+        val first = executeRequest(buildRequest(null), 131_072, updateSession = true)
+        if (first.apiError?.isCsrfError == true &&
+            refreshTokensInternal(baseUrl, sessionManager.sessionInfo.value.authProfile)
+        ) {
+            val refreshedToken = sessionManager.popOrPeekCsrfToken()
+            return executeRequest(buildRequest(refreshedToken), 131_072, updateSession = true)
+        }
+        return first
     }
 
     private fun executeRequest(request: Request, maxBytes: Int, updateSession: Boolean): HiLinkHttpResponse {
