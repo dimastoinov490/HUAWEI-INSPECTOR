@@ -326,21 +326,20 @@ class HuaweiHiLinkClient(
             executeGet(url, includeSession = true)
         }
 
-        // 125001/125003 = CSRF, not an expired session: refresh SesTokInfo once and retry.
-        if (firstResp.apiError?.isCsrfError == true &&
-            refreshTokensInternal(cleanBase, sessionManager.sessionInfo.value.authProfile)
-        ) {
-            return@withContext sessionManager.withSessionLock {
-                executeGet(url, includeSession = true)
+        val resp = if (firstResp.apiError?.isCsrfError == true) {
+            csrfRetry(cleanBase, firstResp) { _ ->
+                sessionManager.withSessionLock { executeGet(url, includeSession = true) }
             }
+        } else {
+            firstResp
         }
 
-        val needsRelogin = firstResp.statusCode in listOf(401, 403) ||
-            firstResp.apiError?.isSessionExpired == true ||
-            firstResp.apiError?.isAuthRequired == true
+        val needsRelogin = resp.statusCode in listOf(401, 403) ||
+            resp.apiError?.isSessionExpired == true ||
+            (resp.apiError?.isAuthRequired == true && resp.apiError?.isCsrfError != true)
 
         if (needsRelogin && reloginProvider != null) {
-            if (firstResp.apiError?.isSessionExpired == true) {
+            if (resp.apiError?.isSessionExpired == true) {
                 sessionManager.withSessionLock {
                     sessionManager.tokenManager.clear()
                 }
@@ -352,7 +351,7 @@ class HuaweiHiLinkClient(
                 }
             }
         }
-        firstResp
+        resp
     }
 
     private fun ensureMbbTokenBeforePost(baseUrl: String, profile: WebUiAuthProfile) {
@@ -361,7 +360,7 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun performMbbScramLogin(
+    private suspend fun performMbbScramLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -570,7 +569,7 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun performMbbLegacyLogin(
+    private suspend fun performMbbLegacyLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -662,7 +661,7 @@ class HuaweiHiLinkClient(
         )
     }
 
-    private fun performHomeScramLogin(
+    private suspend fun performHomeScramLogin(
         baseUrl: String,
         username: String,
         password: String,
@@ -896,7 +895,7 @@ class HuaweiHiLinkClient(
         return executeRequest(builder.build(), maxBytes, updateSession)
     }
 
-    private fun executePostXml(
+    private suspend fun executePostXml(
         url: String,
         xmlBody: String,
         csrfToken: String?
@@ -921,16 +920,12 @@ class HuaweiHiLinkClient(
         }
 
         val first = executeRequest(buildRequest(csrfToken), 131_072, updateSession = true)
-        if (first.apiError?.isCsrfError == true &&
-            refreshTokensInternal(baseUrl, sessionManager.sessionInfo.value.authProfile)
-        ) {
-            val refreshedToken = sessionManager.popOrPeekCsrfToken() ?: csrfToken
-            return executeRequest(buildRequest(refreshedToken), 131_072, updateSession = true)
+        return csrfRetry(baseUrl, first) { token ->
+            executeRequest(buildRequest(token ?: csrfToken), 131_072, updateSession = true)
         }
-        return first
     }
 
-    private fun executePostJson(
+    private suspend fun executePostJson(
         url: String,
         jsonBody: String
     ): HiLinkHttpResponse {
@@ -955,13 +950,25 @@ class HuaweiHiLinkClient(
         }
 
         val first = executeRequest(buildRequest(null), 131_072, updateSession = true)
-        if (first.apiError?.isCsrfError == true &&
-            refreshTokensInternal(baseUrl, sessionManager.sessionInfo.value.authProfile)
-        ) {
-            val refreshedToken = sessionManager.popOrPeekCsrfToken()
-            return executeRequest(buildRequest(refreshedToken), 131_072, updateSession = true)
+        return csrfRetry(baseUrl, first) { token ->
+            executeRequest(buildRequest(token), 131_072, updateSession = true)
         }
-        return first
+    }
+
+    /**
+     * Runs [retry] at most once when [first] is a CSRF error (125001/125003): refreshes
+     * SesTokInfo tokens first and passes the refreshed token to [retry]. Returns [first]
+     * unchanged when the error is not CSRF-related or the refresh fails, so callers never
+     * loop. At most one retry is ever performed.
+     */
+    private suspend fun csrfRetry(
+        baseUrl: String,
+        first: HiLinkHttpResponse,
+        retry: suspend (String?) -> HiLinkHttpResponse
+    ): HiLinkHttpResponse {
+        if (first.apiError?.isCsrfError != true) return first
+        if (!refreshTokensInternal(baseUrl, sessionManager.sessionInfo.value.authProfile)) return first
+        return retry(sessionManager.popOrPeekCsrfToken())
     }
 
     private fun executeRequest(request: Request, maxBytes: Int, updateSession: Boolean): HiLinkHttpResponse {
