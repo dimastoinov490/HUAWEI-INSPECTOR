@@ -24,18 +24,18 @@ class ResearchPackageExporter(private val context: Context) {
     data class Result(val zipPath: String, val fileCount: Int, val totalBytes: Long, val errors: List<String>) {
         val success: Boolean get() = zipPath.isNotEmpty() && errors.isEmpty()
     }
-    private data class Payload(val path: String, val bytes: ByteArray, val source: String)
+    private data class Payload(val path: String, val bytes: ByteArray, val source: String, val rawSource: String? = null)
     private data class Record(val path: String, val size: Long, val sha256: String)
 
     fun export(input: Input): Result {
         val errors = mutableListOf<String>()
         val skipped = mutableListOf<String>()
         val payloads = linkedMapOf<String, Payload>()
-        fun add(path: String, source: String, text: String) {
+        fun add(path: String, source: String, text: String, rawSource: String? = null) {
             val normalized = normalizePath(path)
             if (normalized == null) { skipped += "$source: unsafe archive path"; return }
             if (payloads.containsKey(normalized)) { skipped += "$source: duplicate archive path"; return }
-            payloads[normalized] = Payload(normalized, AuthMaterialFilter.redactAuthentication(text).toByteArray(Charsets.UTF_8), source)
+            payloads[normalized] = Payload(normalized, AuthMaterialFilter.redactAuthentication(text).toByteArray(Charsets.UTF_8), source, rawSource)
         }
         input.rawResources.forEach { (source, bytes) ->
             val path = normalizePath(source)
@@ -48,10 +48,10 @@ class ResearchPackageExporter(private val context: Context) {
             }
             val target = if (path.startsWith("api-responses/")) "research-package/$path"
                 else "research-package/webui/${webuiKindDir(path)}/$path"
-            add(target, source, content)
+            add(target, source, content, source)
             if (path.startsWith("api-responses/")) {
                 val name = path.removePrefix("api-responses/")
-                add("research-package/${sectionForPath(name)}/$name", source, content)
+                add("research-package/${sectionForPath(name)}/$name", source, content, source)
             }
         }
         add("research-package/device-info/device.json", "device-info", buildDeviceJson(input))
@@ -70,18 +70,19 @@ class ResearchPackageExporter(private val context: Context) {
             }
         }
 
-        // Reserve room for manifest and checksum; if needed, omit tail entries explicitly rather
-        // than failing the whole archive or producing a package over the advertised byte budget.
         var metadata: Metadata
         while (true) {
             val contentRecords = content.map { Record(it.path, it.bytes.size.toLong(), sha256(it.bytes)) }
-            metadata = makeMetadata(input, contentRecords, skipped, contentBytes)
+            val includedSources = content.mapNotNull { it.rawSource }.toSet()
+            metadata = makeMetadata(input, contentRecords, includedSources, skipped, contentBytes)
             if (metadata.totalBytes <= MAX_PACKAGE_BYTES && metadata.manifest.size.toLong() <= MAX_RESOURCE_BYTES &&
                 metadata.checksums.size.toLong() <= MAX_RESOURCE_BYTES) break
             val removed = content.removeLastOrNull()
                 ?: return Result("", 0, 0, errors + "Manifest/checksum cannot fit within package limits" + skipped)
             contentBytes -= removed.bytes.size
-            skipped += "${removed.source}: omitted to keep package within $MAX_PACKAGE_BYTES bytes"
+            removed.rawSource?.let { source ->
+                if (content.none { it.rawSource == source }) skipped += "$source: omitted to keep package within $MAX_PACKAGE_BYTES bytes"
+            } ?: run { skipped += "${removed.source}: omitted to keep package within $MAX_PACKAGE_BYTES bytes" }
         }
 
         val directory = File(context.getExternalFilesDir(null) ?: context.filesDir, DIRECTORY_NAME)
@@ -127,13 +128,13 @@ class ResearchPackageExporter(private val context: Context) {
     }
 
     private data class Metadata(val manifest: ByteArray, val checksums: ByteArray, val totalBytes: Long)
-    private fun makeMetadata(input: Input, records: List<Record>, skipped: List<String>, contentBytes: Long): Metadata {
+    private fun makeMetadata(input: Input, records: List<Record>, includedSources: Set<String>, skipped: List<String>, contentBytes: Long): Metadata {
         val reasons = (skipped + input.report.errors +
             input.report.probeLimitPaths.map { "probe limit: $it" } +
             input.report.skippedPaths.map { "intentionally not requested: $it" } +
             listOfNotNull(input.report.note.takeIf { it.contains("предел", ignoreCase = true) }))
             .distinct()
-        val complete = reasons.isEmpty() && records.size >= input.rawResources.size
+        val complete = reasons.isEmpty() && includedSources.size == input.rawResources.size
         var total = contentBytes
         var manifest = ByteArray(0)
         var checksums = ByteArray(0)
@@ -143,10 +144,12 @@ class ResearchPackageExporter(private val context: Context) {
             }
             val reasonsJson = reasons.joinToString(",") { json(it) }
             val skippedJson = skipped.distinct().joinToString(",") { json(it) }
+            val includedCount = includedSources.size
             val manifestText = "{\"resourcesFound\":${input.report.documents.size}," +
-                "\"resourcesProvided\":${input.rawResources.size},\"sourceResourcesIncluded\":${records.map { it.path }.distinct().count { !it.contains("/research-package/") }}," +
+                "\"resourcesProvided\":${input.rawResources.size},\"sourceResourcesIncluded\":$includedCount," +
+                "\"sourceResourcesMissing\":${input.rawResources.size - includedCount}," +
                 "\"archiveEntryCount\":${records.size + 2},\"archiveUncompressedBytes\":$total," +
-                "\"complete\":$complete,\"files\":[$files]," +
+                "\"reportErrorCount\":${input.report.errors.size},\"complete\":$complete,\"files\":[$files]," +
                 "\"metadataNotSelfListed\":[\"manifest.json\",\"checksums/sha256.txt\"]," +
                 "\"skippedResources\":[$skippedJson],\"incompleteReasons\":[$reasonsJson]}"
             manifest = AuthMaterialFilter.redactAuthentication(manifestText).toByteArray(Charsets.UTF_8)
@@ -185,9 +188,12 @@ class ResearchPackageExporter(private val context: Context) {
             "\"error\":${json(e.error)},\"responseSnippetRedacted\":${json(e.responseSnippetRedacted)}}"
     }
     private fun buildCatalogJson(report: ResearchReport) = report.catalog.joinToString(prefix = "[\n", postfix = "\n]\n", separator = ",\n") { c ->
-        "{\"id\":${json(c.id)},\"title\":${json(c.title)},\"section\":${json(c.section)},\"api\":${json(c.api)},\"status\":${json(c.status.name)},\"note\":${json(c.note)}}"
+        "{\"id\":${json(c.id)},\"title\":${json(c.title)},\"section\":${json(c.section)},\"page\":${json(c.page)}," +
+            "\"purpose\":${json(c.purpose)},\"api\":${json(c.api)},\"params\":${jsonStringArray(c.params)}," +
+            "\"status\":${json(c.status.name)},\"note\":${json(c.note)}}"
     }
     private fun buildErrorsJson(report: ResearchReport) = report.errors.joinToString(prefix = "[\n", postfix = "\n]\n", separator = ",\n") { json(it) }
+    private fun jsonStringArray(values: List<String>) = values.joinToString(prefix = "[", postfix = "]") { json(it) }
     private fun jsonObject(values: Map<String, String>) = values.toSortedMap().entries.joinToString(prefix = "{", postfix = "}") { "${json(it.key)}:${json(it.value)}" }
     private fun json(value: String?): String {
         if (value == null) return "null"

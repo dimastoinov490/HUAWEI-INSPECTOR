@@ -5,14 +5,14 @@ package com.huawei.routerinspector.scanner
  * preserved, including IMEI/IMSI/ICCID, MAC addresses, phone numbers and SMS content.
  */
 internal object AuthMaterialFilter {
-    private const val AUTH_KEY = "(?:admin(?:istrator)?[_-]?)?(?:password|passwd|pwd)|session(?:id|_id)?|jsessionid|cookie|set-cookie|csrf(?:token)?|authorization|proxy-authorization|access[_-]?token|auth[_-]?token|bearer"
+    private const val AUTH_KEY = "(?:admin(?:istrator)?[_-]?)?(?:password|passwd|pwd)|session(?:[-_]?id)?|jsessionid|cookie|set-cookie|csrf(?:[-_]?token)?|xsrf(?:[-_]?token)?|authorization|proxy-authorization|access[_-]?token|auth[_-]?token|bearer"
     private val keyValue = Regex("(?i)([\\\"]?$AUTH_KEY[\\\"]?\\s*[:=]\\s*)(\\\"(?:\\\\.|[^\\\"])*\\\"|'(?:\\\\.|[^'])*'|[^&;,\\s}\\]]+)")
     private val xmlAuthElement = Regex("(?is)<((?:[\\w.-]+:)?$AUTH_KEY)\\b([^>]*)>(.*?)</\\1\\s*>")
     private val authAttribute = Regex("(?i)(\\b(?:$AUTH_KEY)\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)")
     private val sensitiveInput = Regex("(?is)<input\\b(?=[^>]*(?:name|id)\\s*=\\s*(['\\\"]?)$AUTH_KEY\\1)[^>]*>")
     private val inputValue = Regex("(?i)(\\bvalue\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)")
-    private val xmlHeader = Regex("(?is)<(?:[\\w.-]+:)?(?:header|item|entry)\\b(?=[^>]*(?:name|key)\\s*=\\s*(['\\\"]?)(?:authorization|proxy-authorization|cookie|set-cookie|csrf(?:token)?|session(?:id|_id)?|x-[\\w-]*token)\\1)[^>]*>.*?</(?:[\\w.-]+:)?(?:header|item|entry)\\s*>")
-    private val authHeader = Regex("(?im)(\\b(?:authorization|proxy-authorization|cookie|set-cookie)\\s*:\\s*)[^\\r\\n]+")
+    private val xmlHeader = Regex("(?is)<(?:[\\w.-]+:)?(?:header|item|entry)\\b(?=[^>]*(?:name|key)\\s*=\\s*(['\\\"]?)(?:authorization|proxy-authorization|cookie|set-cookie|csrf(?:[-_]?token)?|xsrf(?:[-_]?token)?|session(?:[-_]?id)?|x-[\\w-]*token)\\1)[^>]*>.*?</(?:[\\w.-]+:)?(?:header|item|entry)\\s*>")
+    private val authHeader = Regex("(?im)(\\b(?:authorization|proxy-authorization|cookie|set-cookie|x-[\\w-]*(?:csrf|xsrf|session|token)[\\w-]*)\\s*:\\s*)[^\\r\\n]+")
     private val bearer = Regex("(?i)(\\bBearer\\s+)[A-Za-z0-9._~+/-]+=*")
     private val userInfo = Regex("(?i)(https?://)[^/@\\s]+:[^/@\\s]+@")
     private val queryAuth = Regex("(?i)([?&](?:$AUTH_KEY)[^=&#]*=)[^&#\\s]*")
@@ -42,7 +42,8 @@ internal object AuthMaterialFilter {
     fun redactHeader(name: String, value: String): String {
         if (name.equals("authorization", true) || name.equals("proxy-authorization", true) ||
             name.equals("cookie", true) || name.equals("set-cookie", true) ||
-            name.contains("csrf", true) || name.contains("session", true) || name.contains("token", true)
+            name.contains("csrf", true) || name.contains("xsrf", true) ||
+            name.contains("session", true) || name.contains("token", true)
         ) return "[AUTH_REDACTED]"
         return redactAuthentication(value)
     }
