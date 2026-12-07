@@ -255,6 +255,10 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch { repository.saveResearchReport() }
     }
 
+    fun exportResearchPackage() {
+        viewModelScope.launch { repository.exportResearchPackage() }
+    }
+
     fun researchJsonText(): String = repository.currentResearchReport()?.toJson().orEmpty()
 
     fun researchText(): String = repository.currentResearchReport()?.toText().orEmpty()

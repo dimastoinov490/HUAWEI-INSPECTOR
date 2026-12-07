@@ -52,6 +52,7 @@ fun ResearchScreen(
     onStart: () -> Unit,
     onResume: () -> Unit,
     onSaveReport: () -> Unit,
+    onExportPackage: () -> Unit,
     onCopyJson: () -> Unit,
     onCopyText: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -254,6 +255,15 @@ fun ResearchScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
+                    PrimaryAction(
+                        label = "Экспорт ZIP-пакета",
+                        enabled = true,
+                        onClick = onExportPackage,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("research_export_button")
+                    )
+                    Spacer(Modifier.height(8.dp))
                     SecondaryAction(
                         label = "Копировать TXT",
                         enabled = true,
@@ -277,6 +287,15 @@ fun ResearchScreen(
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
+                    }
+                    state.exportedZipPath?.let { zip ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "ZIP: $zip",
+                            color = TextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
                     }
                 }
             }

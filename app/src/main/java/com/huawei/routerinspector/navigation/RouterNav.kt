@@ -448,6 +448,7 @@ fun RouterInspectorApp(
                                     onStart = viewModel::startResearch,
                                     onResume = viewModel::resumeResearch,
                                     onSaveReport = viewModel::saveResearchReport,
+                                    onExportPackage = viewModel::exportResearchPackage,
                                     onCopyJson = {
                                         copyToClipboard("Research JSON", viewModel.researchJsonText())
                                     },
