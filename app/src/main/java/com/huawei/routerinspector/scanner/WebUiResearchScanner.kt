@@ -12,11 +12,20 @@ import com.huawei.routerinspector.models.ApiAvailabilityStatus
  * function that is wired to `HuaweiHiLinkClient.authorizedGet` (existing SessionID cookie,
  * CSRF handling and transparent re-login all stay in the app's session manager).
  *
+ * What it extracts from every reachable document:
+ * - pages, scripts, XML/JSON resources and the links between them;
+ * - menu/submenu entries with their labels;
+ * - forms, inputs, selects and buttons (control names and labels, never saved values);
+ * - JavaScript function names and the API calls the scripts build, with the methods and
+ *   request field names the client code declares (declared only — nothing is sent);
+ * - for every discovered API path: GET result, HTTP status, Huawei error code, payload format
+ *   and the top-level response field names (never the values).
+ *
  * Safety:
  * - only GET requests are issued (the scanner cannot POST, so it cannot change settings);
  * - known destructive paths (reboot/reset/factory/firmware/restore/backup/logout/plmn-list)
  *   are never requested and are listed in the report as intentionally skipped;
- * - response bodies are analyzed in memory for links/API paths and are not stored in the report.
+ * - response bodies are analyzed in memory and are not stored in the report.
  *
  * Session expiry pauses the run instead of hiding the failure: the queue is kept and
  * [resume] continues from the exact path that failed once the user logs in again.
@@ -48,6 +57,13 @@ class WebUiResearchScanner(
     private val endpointResults = linkedMapOf<String, ResearchEndpoint>()
     private val skippedPaths = linkedSetOf<String>()
     private val errors = mutableListOf<String>()
+
+    private val menuItems = mutableListOf<ResearchMenuItem>()
+    private val menuKeys = linkedSetOf<String>()
+    private val uiControls = mutableListOf<ResearchUiControl>()
+    private val uiControlKeys = linkedSetOf<String>()
+    private val jsFiles = mutableListOf<ResearchJsFile>()
+    private val declaredCalls = linkedMapOf<String, ResearchApiCall>()
 
     private var baseUrl = ""
     private var startedAtMillis = 0L
@@ -92,7 +108,12 @@ class WebUiResearchScanner(
             endpoints = endpointResults.values.toList(),
             skippedPaths = skippedPaths.toList(),
             errors = errors.toList(),
-            note = note
+            note = note,
+            menuItems = menuItems.toList(),
+            uiControls = uiControls.toList(),
+            jsFiles = jsFiles.toList(),
+            declaredApiCalls = declaredCalls.values.toList(),
+            catalog = buildCatalog()
         )
 
     fun reset() {
@@ -104,6 +125,12 @@ class WebUiResearchScanner(
         endpointResults.clear()
         skippedPaths.clear()
         errors.clear()
+        menuItems.clear()
+        menuKeys.clear()
+        uiControls.clear()
+        uiControlKeys.clear()
+        jsFiles.clear()
+        declaredCalls.clear()
         baseUrl = ""
         startedAtMillis = 0L
         finishedAtMillis = null
@@ -155,7 +182,7 @@ class WebUiResearchScanner(
                 status = ResearchStatus.COMPLETED
                 finishedAtMillis = System.currentTimeMillis()
                 note = "Сканирование завершено: прочитано ${documents.size} документов, " +
-                    "проверено ${endpointResults.size} путей"
+                    "проверено ${endpointResults.size} путей, в каталоге ${buildCatalog().size} записей"
             }
         } catch (t: Throwable) {
             status = ResearchStatus.FAILED
@@ -197,6 +224,18 @@ class WebUiResearchScanner(
 
         if (!resp.reachable) {
             errors.add("${item.path}: ${resp.errorMessage ?: "нет ответа"}")
+        }
+
+        when (kind) {
+            "HTML" -> {
+                collectMenuItems(item.path, body)
+                collectUiControls(item.path, body)
+                collectScriptAnalysis(item.path, body)
+            }
+            "JS" -> {
+                jsFiles.add(collectScriptAnalysis(item.path, body))
+            }
+            else -> Unit
         }
 
         refs.documents.forEach { path ->
@@ -251,9 +290,301 @@ class WebUiResearchScanner(
                     ?: "HTTP ${resp.statusCode} -> ${resp.redirectLocation ?: "—"}"
                 else -> apiError?.userMessage
                     ?: "Некорректный ответ (HTTP ${resp.statusCode ?: "—"})"
-            }
+            },
+            responseFields = extractResponseFields(resp.body),
+            declaredMethods = declaredCalls.values
+                .filter { it.path == item.path && it.declaredMethod != "не указан" }
+                .map { it.declaredMethod }
+                .distinct()
         )
     }
+
+    // ------------------------------------------------------------------ WebUI structure
+
+    private fun collectMenuItems(page: String, body: String) {
+        if (body.isBlank() || menuItems.size >= MAX_MENU_ITEMS) return
+        ANCHOR_REGEX.findAll(body).forEach { match ->
+            if (menuItems.size >= MAX_MENU_ITEMS) return@forEach
+            val attributes = parseAttributes(match.groupValues[1])
+            val href = attributes["href"] ?: return@forEach
+            val label = cleanText(match.groupValues[2]).take(80)
+            if (label.isBlank()) return@forEach
+            val target = normalizeReference(page, href) ?: return@forEach
+            if (menuKeys.add("$page|$label|$target")) {
+                menuItems.add(ResearchMenuItem(page = page, label = label, target = target))
+            }
+        }
+    }
+
+    private fun collectUiControls(page: String, body: String) {
+        if (body.isBlank() || uiControls.size >= MAX_UI_CONTROLS) return
+
+        FORM_REGEX.findAll(body).forEach { match ->
+            val attributes = parseAttributes(match.groupValues[1])
+            val action = attributes["action"]?.takeIf { it.isNotBlank() }?.let { normalizeReference(page, it) }
+            val method = attributes["method"]?.uppercase()?.takeIf { it.isNotBlank() }
+            addControl(
+                ResearchUiControl(
+                    page = page,
+                    kind = "форма",
+                    name = action,
+                    label = method?.let { "метод $it" }
+                )
+            )
+        }
+
+        INPUT_REGEX.findAll(body).forEach { match ->
+            if (uiControls.size >= MAX_UI_CONTROLS) return@forEach
+            val attributes = parseAttributes(match.groupValues[1])
+            val type = attributes["type"]?.lowercase() ?: "text"
+            val kind = when (type) {
+                "checkbox" -> "переключатель"
+                "radio" -> "выбор варианта"
+                "submit", "button", "reset", "image" -> "кнопка"
+                "file" -> "загрузка файла"
+                "range" -> "ползунок"
+                "hidden" -> "скрытое поле"
+                else -> "поле ввода"
+            }
+            addControl(
+                ResearchUiControl(
+                    page = page,
+                    kind = kind,
+                    name = attributes["name"] ?: attributes["id"],
+                    label = (attributes["placeholder"]
+                        ?: attributes["aria-label"]
+                        ?: attributes["title"])?.take(80)
+                )
+            )
+        }
+
+        SELECT_REGEX.findAll(body).forEach { match ->
+            if (uiControls.size >= MAX_UI_CONTROLS) return@forEach
+            val attributes = parseAttributes(match.groupValues[1])
+            val options = OPTION_REGEX.findAll(match.groupValues[2]).mapNotNull { option ->
+                val optionAttributes = parseAttributes(option.groupValues[1])
+                val text = cleanText(option.groupValues[2])
+                (text.ifBlank { optionAttributes["value"].orEmpty() }).take(60).takeIf { it.isNotBlank() }
+            }.distinct().take(20).toList()
+            addControl(
+                ResearchUiControl(
+                    page = page,
+                    kind = "список",
+                    name = attributes["name"] ?: attributes["id"],
+                    label = (attributes["aria-label"] ?: attributes["title"])?.take(80),
+                    options = options
+                )
+            )
+        }
+
+        BUTTON_REGEX.findAll(body).forEach { match ->
+            if (uiControls.size >= MAX_UI_CONTROLS) return@forEach
+            val attributes = parseAttributes(match.groupValues[1])
+            val label = cleanText(match.groupValues[2]).take(60)
+            addControl(
+                ResearchUiControl(
+                    page = page,
+                    kind = "кнопка",
+                    name = attributes["name"] ?: attributes["id"],
+                    label = label.ifBlank { attributes["aria-label"]?.take(60) }
+                )
+            )
+        }
+    }
+
+    private fun addControl(control: ResearchUiControl) {
+        if (control.name.isNullOrBlank() && control.label.isNullOrBlank()) return
+        val key = "${control.page}|${control.kind}|${control.name}|${control.label}"
+        if (uiControlKeys.add(key)) uiControls.add(control)
+    }
+
+    private fun collectScriptAnalysis(path: String, body: String): ResearchJsFile {
+        val text = body.replace("\\/", "/")
+        val functions = linkedSetOf<String>()
+        FUNCTION_DECLARATION_REGEX.findAll(text).forEach { functions.add(it.groupValues[1]) }
+        FUNCTION_ASSIGNMENT_REGEX.findAll(text).forEach { functions.add(it.groupValues[1]) }
+
+        var calls = 0
+        API_CALL_REGEX.findAll(text).forEach { match ->
+            val apiPath = normalize(match.groupValues[1]) ?: return@forEach
+            if (!isApiPath(apiPath)) return@forEach
+            calls++
+            if (declaredCalls.size >= MAX_DECLARED_CALLS) return@forEach
+
+            val start = (match.range.first - DECLARED_CALL_WINDOW).coerceAtLeast(0)
+            val end = (match.range.last + DECLARED_CALL_WINDOW).coerceAtMost(text.length - 1)
+            if (end <= start) return@forEach
+            val window = text.substring(start, end + 1)
+            val upper = window.uppercase()
+            val declaredMethod = when {
+                upper.contains("POST") -> "POST"
+                upper.contains("PUT") -> "PUT"
+                upper.contains("DELETE") -> "DELETE"
+                upper.contains("GET") -> "GET"
+                else -> "не указан"
+            }
+            val requestFields = REQUEST_TAG_REGEX.findAll(window)
+                .map { it.groupValues[1] }
+                .filter { it.lowercase() !in NON_REQUEST_TAGS }
+                .distinct()
+                .take(12)
+                .toList()
+
+            val key = "$apiPath|$declaredMethod"
+            val existing = declaredCalls[key]
+            if (existing == null) {
+                declaredCalls[key] = ResearchApiCall(
+                    path = apiPath,
+                    declaredIn = path,
+                    declaredMethod = declaredMethod,
+                    requestFields = requestFields
+                )
+            } else if (requestFields.isNotEmpty()) {
+                declaredCalls[key] = existing.copy(
+                    requestFields = (existing.requestFields + requestFields).distinct().take(20)
+                )
+            }
+        }
+
+        return ResearchJsFile(
+            path = path,
+            functions = functions.take(MAX_JS_FUNCTIONS),
+            apiCallsFound = calls
+        )
+    }
+
+    // ------------------------------------------------------------------ catalog
+
+    private fun buildCatalog(): List<ResearchCatalogEntry> {
+        val entries = mutableListOf<ResearchCatalogEntry>()
+        var index = 0
+        fun nextId(): String = "C" + (++index).toString().padStart(3, '0')
+
+        documents.filter { it.kind == "HTML" }.forEach { page ->
+            entries.add(
+                ResearchCatalogEntry(
+                    id = nextId(),
+                    title = page.title?.takeIf { it.isNotBlank() } ?: page.path.substringAfterLast('/'),
+                    section = "Страница WebUI",
+                    page = page.path,
+                    purpose = "Документ WebUI; назначение подтверждается только на устройстве",
+                    api = null,
+                    params = emptyList(),
+                    status = CatalogStatus.FOUND,
+                    note = "Прочитана в авторизованной сессии, HTTP ${page.statusCode ?: "—"}, " +
+                        "ссылок: ${page.linksFound}, API: ${page.apiPathsFound}"
+                )
+            )
+        }
+
+        endpointResults.values.sortedBy { it.path }.forEach { endpoint ->
+            val catalogStatus = when (endpoint.status) {
+                ApiAvailabilityStatus.AVAILABLE -> CatalogStatus.CONFIRMED_ON_ROUTER
+                ApiAvailabilityStatus.NOT_FOUND -> CatalogStatus.UNSUPPORTED
+                ApiAvailabilityStatus.AUTH_REQUIRED,
+                ApiAvailabilityStatus.FORBIDDEN -> CatalogStatus.ACCESS_DENIED
+                else -> CatalogStatus.UNKNOWN
+            }
+            val note = buildString {
+                append(endpoint.note)
+                if (endpoint.declaredMethods.isNotEmpty()) {
+                    append(". Объявлено в WebUI: ")
+                    append(endpoint.declaredMethods.joinToString(", "))
+                    append(" (сканер выполняет только GET)")
+                }
+                if (endpoint.responseFields.isNotEmpty()) {
+                    append(". Поля ответа: ")
+                    append(endpoint.responseFields.take(10).joinToString(", "))
+                }
+            }
+            entries.add(
+                ResearchCatalogEntry(
+                    id = nextId(),
+                    title = titleFromPath(endpoint.path),
+                    section = sectionFor(endpoint.path),
+                    page = endpoint.discoveredIn.firstOrNull(),
+                    purpose = purposeFor(endpoint.path),
+                    api = endpoint.path,
+                    params = endpoint.responseFields.take(10),
+                    status = catalogStatus,
+                    note = note
+                )
+            )
+        }
+
+        declaredCalls.values
+            .filter { !endpointResults.containsKey(it.path) }
+            .sortedBy { it.path }
+            .forEach { call ->
+                entries.add(
+                    ResearchCatalogEntry(
+                        id = nextId(),
+                        title = titleFromPath(call.path),
+                        section = sectionFor(call.path),
+                        page = call.declaredIn,
+                        purpose = purposeFor(call.path),
+                        api = call.path,
+                        params = call.requestFields,
+                        status = CatalogStatus.API_IDENTIFIED,
+                        note = buildString {
+                            append("Встречается в ")
+                            append(call.declaredIn)
+                            append(", объявленный метод: ")
+                            if (call.declaredMethod != "не указан") {
+                                append(call.declaredMethod)
+                                append(". Вызов не выполнялся")
+                            } else {
+                                append("не указан")
+                            }
+                            if (skippedPaths.contains(call.path)) {
+                                append(". GET не выполнялся: сканер не запрашивает потенциально изменяющие операции")
+                            }
+                        }
+                    )
+                )
+            }
+
+        skippedPaths
+            .filter { path -> endpointResults.keys.none { it == path } && declaredCalls.keys.none { it.substringBefore('|') == path } }
+            .forEach { path ->
+                entries.add(
+                    ResearchCatalogEntry(
+                        id = nextId(),
+                        title = titleFromPath(path),
+                        section = sectionFor(path),
+                        page = null,
+                        purpose = purposeFor(path),
+                        api = path,
+                        params = emptyList(),
+                        status = CatalogStatus.API_IDENTIFIED,
+                        note = "Обнаружено как потенциально изменяющая операция; сканер не запрашивал этот путь"
+                    )
+                )
+            }
+
+        return entries
+    }
+
+    private fun titleFromPath(path: String): String {
+        val tail = path.substringAfterLast('/').ifBlank { path }
+        return tail.replace('-', ' ').replace('_', ' ').replace(".xml", "").ifBlank { path }
+    }
+
+    private fun sectionFor(path: String): String {
+        val lower = path.lowercase()
+        SECTIONS.forEach { (prefix, section) ->
+            if (lower.contains(prefix)) return section
+        }
+        return "Прочее"
+    }
+
+    private fun purposeFor(path: String): String {
+        val section = sectionFor(path)
+        return "Раздел «$section», операция «${titleFromPath(path)}». " +
+            "Назначение выведено из пути и контекста WebUI и не подтверждено на устройстве."
+    }
+
+    // ------------------------------------------------------------------ references
 
     private fun enqueue(path: String, kind: ItemKind, depth: Int, discoveredIn: String) {
         if (path.isBlank()) return
@@ -343,7 +674,7 @@ class WebUiResearchScanner(
             }
         }
 
-        API_LITERAL_REGEX.findAll(text).forEach { match ->
+        API_CALL_REGEX.findAll(text).forEach { match ->
             normalizeReference(currentPath, match.groupValues[1])?.let { apiPaths.add(it) }
         }
         HTML_LITERAL_REGEX.findAll(text).forEach { match ->
@@ -365,6 +696,46 @@ class WebUiResearchScanner(
             ?.takeIf { it.isNotEmpty() }
             ?.take(160)
     }
+
+    /** Top-level field names only: response values may contain tokens and are never stored. */
+    private fun extractResponseFields(body: String?): List<String> {
+        val text = body?.trim().orEmpty()
+        if (text.isEmpty()) return emptyList()
+        return when {
+            text.startsWith("<") -> XML_ELEMENT_REGEX.findAll(text)
+                .map { it.groupValues[1] }
+                .distinct()
+                .take(MAX_RESPONSE_FIELDS)
+                .toList()
+            text.startsWith("{") || text.startsWith("[") -> JSON_KEY_REGEX.findAll(text)
+                .map { it.groupValues[1] }
+                .distinct()
+                .take(MAX_RESPONSE_FIELDS)
+                .toList()
+            else -> emptyList()
+        }
+    }
+
+    private fun parseAttributes(raw: String): Map<String, String> {
+        val attributes = linkedMapOf<String, String>()
+        ATTRIBUTE_PAIR_REGEX.findAll(raw).forEach { match ->
+            val name = match.groupValues[1].lowercase()
+            val value = match.groupValues[2].ifBlank { match.groupValues[3] }
+            if (!attributes.containsKey(name)) attributes[name] = value
+        }
+        return attributes
+    }
+
+    private fun cleanText(raw: String): String =
+        raw.replace(TAG_STRIP_REGEX, " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace(WHITESPACE_REGEX, " ")
+            .trim()
 
     private fun normalizeReference(currentPath: String, raw: String): String? {
         val value = raw.trim()
@@ -429,6 +800,12 @@ class WebUiResearchScanner(
         private const val MAX_DEPTH = 3
         private const val MAX_REFERENCES_PER_DOCUMENT = 60
         private const val MAX_PATH_LENGTH = 512
+        private const val MAX_MENU_ITEMS = 300
+        private const val MAX_UI_CONTROLS = 400
+        private const val MAX_JS_FUNCTIONS = 60
+        private const val MAX_DECLARED_CALLS = 400
+        private const val MAX_RESPONSE_FIELDS = 40
+        private const val DECLARED_CALL_WINDOW = 240
 
         private val SEEDS = listOf(
             "/",
@@ -456,20 +833,87 @@ class WebUiResearchScanner(
             "simlock", "pin-manage", "pin_enable", "disconnect", "dialup/connect"
         )
 
+        /** Huawei HiLink API families, used only to group catalog entries by WebUI section. */
+        private val SECTIONS = listOf(
+            "/api/sms/" to "SMS",
+            "/api/ussd/" to "USSD",
+            "/api/phonebook/" to "Контакты",
+            "/api/contacts/" to "Контакты",
+            "/api/wlan/" to "Wi-Fi",
+            "/api/dhcp/" to "LAN и DHCP",
+            "/api/lan/" to "LAN и DHCP",
+            "/api/dialup/" to "Мобильная сеть",
+            "/api/monitoring/" to "Мониторинг",
+            "/api/device/" to "Устройство",
+            "/api/information/" to "Устройство",
+            "/api/user/" to "Администратор",
+            "/api/account/" to "Администратор",
+            "/api/security/" to "Безопасность",
+            "/api/pin/" to "SIM и PIN",
+            "/api/net/" to "Сеть и оператор",
+            "/api/ntwk/" to "Сеть и оператор",
+            "/api/online-update/" to "Обновление прошивки",
+            "/api/statistics/" to "Статистика трафика",
+            "/api/traffic/" to "Статистика трафика",
+            "/api/time/" to "Время",
+            "/api/sdcard/" to "SD-карта",
+            "/api/redirection/" to "Редирект"
+        )
+
+        private val NON_REQUEST_TAGS = setOf(
+            "html", "head", "body", "script", "style", "div", "span", "p", "a", "br",
+            "table", "tr", "td", "th", "img", "link", "meta", "form", "input", "select",
+            "option", "textarea", "button", "iframe", "ul", "ol", "li", "label", "h1", "h2",
+            "h3", "h4", "section", "header", "footer", "nav", "title"
+        )
+
         private val TITLE_REGEX = Regex(
             "<title[^>]*>(.*?)</title>",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val TAG_STRIP_REGEX = Regex("<[^>]+>")
         private val ATTRIBUTE_REFERENCE_REGEX = Regex(
             "(?:href|src|action)\\s*=\\s*[\"']([^\"']+)[\"']",
             RegexOption.IGNORE_CASE
         )
-        private val API_LITERAL_REGEX = Regex(
-            "[\"'(]((?:/api/|/config/)[A-Za-z0-9_./\\-]+)"
+        private val ATTRIBUTE_PAIR_REGEX = Regex(
+            "([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"
         )
+        private val ANCHOR_REGEX = Regex(
+            "<a\\b([^>]*)>(.*?)</a>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        private val FORM_REGEX = Regex("<form\\b([^>]*)>", RegexOption.IGNORE_CASE)
+        private val INPUT_REGEX = Regex("<input\\b([^>]*)>", RegexOption.IGNORE_CASE)
+        private val SELECT_REGEX = Regex(
+            "<select\\b([^>]*)>(.*?)</select>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        private val OPTION_REGEX = Regex(
+            "<option\\b([^>]*)>(.*?)</option>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        private val BUTTON_REGEX = Regex(
+            "<button\\b([^>]*)>(.*?)</button>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        private val FUNCTION_DECLARATION_REGEX = Regex(
+            "\\bfunction\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\("
+        )
+        private val FUNCTION_ASSIGNMENT_REGEX = Regex(
+            "([A-Za-z_$][A-Za-z0-9_$]*)\\s*[:=]\\s*function\\s*\\("
+        )
+        private val API_CALL_REGEX = Regex(
+            "[\"'(]((?:/api/|/config/)[A-Za-z0-9_./\\\\-]+)"
+        )
+        private val REQUEST_TAG_REGEX = Regex(
+            "<\\s*/?\\s*([A-Za-z][A-Za-z0-9_.-]*)\\s*/?\\s*>"
+        )
+        private val XML_ELEMENT_REGEX = Regex("<\\s*([A-Za-z_][A-Za-z0-9_.:-]*)")
+        private val JSON_KEY_REGEX = Regex("\"([A-Za-z_][A-Za-z0-9_.-]*)\"\\s*:")
         private val HTML_LITERAL_REGEX = Regex(
-            "/html/[A-Za-z0-9_./\\-]+\\.(?:html|htm|js)"
+            "/html/[A-Za-z0-9_./\\\\-]+\\.(?:html|htm|js)"
         )
     }
 }

@@ -3,6 +3,7 @@ package com.huawei.routerinspector
 import com.huawei.routerinspector.hilink.HiLinkHttpResponse
 import com.huawei.routerinspector.hilink.HuaweiErrorMapper
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
+import com.huawei.routerinspector.scanner.CatalogStatus
 import com.huawei.routerinspector.scanner.ResearchStatus
 import com.huawei.routerinspector.scanner.WebUiResearchScanner
 import kotlinx.coroutines.test.runTest
@@ -192,5 +193,116 @@ class WebUiResearchScannerUnitTest {
         assertEquals(ApiAvailabilityStatus.NOT_FOUND, endpoint.status)
         assertEquals("100003", endpoint.apiErrorCode)
         assertTrue(endpoint.note.contains("100003"))
+        val entry = report.catalog.first { it.api == "/api/device/feature-switch" }
+        assertEquals(CatalogStatus.UNSUPPORTED, entry.status)
+    }
+
+    @Test
+    fun `collects menu controls declared calls and builds catalog`() = runTest {
+        val page = """
+            <html><head><title>SMS</title></head><body>
+            <a href="/html/sms.html">Сообщения</a>
+            <form action="/api/sms/send-sms" method="post">
+              <input type="text" name="Phone" placeholder="Номер" value="SECRET_VALUE">
+              <select name="Mode"><option value="0">Немедленно</option></select>
+              <button name="Send">Отправить</button>
+            </form>
+            <script>
+              function sendSms(){ var m = "POST"; var u = "/api/sms/send-sms"; }
+            </script>
+            </body></html>
+        """.trimIndent()
+
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                when (path) {
+                    "/" -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1/",
+                        reachable = true,
+                        statusCode = 200,
+                        body = page,
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                    "/html/sms.html" -> html()
+                    "/api/sms/send-sms" -> xml("<response><Index>1</Index></response>")
+                    else -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1$path",
+                        reachable = true,
+                        statusCode = 404,
+                        body = ""
+                    )
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertTrue(report.menuItems.any { it.label == "Сообщения" && it.target == "/html/sms.html" })
+        assertTrue(report.uiControls.any { it.kind == "поле ввода" && it.name == "Phone" && it.label == "Номер" })
+        assertTrue(report.uiControls.any { it.kind == "список" && it.name == "Mode" && it.options.contains("Немедленно") })
+        assertTrue(report.uiControls.any { it.label == "Отправить" })
+
+        val entry = report.catalog.first { it.api == "/api/sms/send-sms" }
+        assertEquals("SMS", entry.section)
+        assertEquals(CatalogStatus.CONFIRMED_ON_ROUTER, entry.status)
+        assertTrue(entry.params.contains("Index"))
+        assertTrue(report.declaredApiCalls.any {
+            it.path == "/api/sms/send-sms" && it.declaredMethod == "POST"
+        })
+
+        val json = report.toJson()
+        assertTrue(json.contains("\"catalog\""))
+        assertTrue(json.contains("\"catalogSummary\""))
+        assertFalse(json.contains("SECRET_VALUE"))
+        assertTrue(report.toText().contains("Каталог функций"))
+    }
+
+    @Test
+    fun `catalog marks blocked operations as identified but never requested`() = runTest {
+        val page = """
+            <html><body>
+              <a href="/api/device/reboot">Перезагрузка</a>
+              <a href="/api/device/feature-switch">Функция</a>
+            </body></html>
+        """.trimIndent()
+        val requested = mutableListOf<String>()
+
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                requested.add(path)
+                when (path) {
+                    "/" -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1/",
+                        reachable = true,
+                        statusCode = 200,
+                        body = page,
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                    "/api/device/feature-switch" -> notFound()
+                    else -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1$path",
+                        reachable = true,
+                        statusCode = 404,
+                        body = ""
+                    )
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertFalse(requested.contains("/api/device/reboot"))
+        val rebootEntry = report.catalog.first { it.api == "/api/device/reboot" }
+        assertEquals(CatalogStatus.API_IDENTIFIED, rebootEntry.status)
+        assertTrue(rebootEntry.note.contains("не запрашивает"))
+        assertEquals(
+            CatalogStatus.UNSUPPORTED,
+            report.catalog.first { it.api == "/api/device/feature-switch" }.status
+        )
+        assertEquals(report.catalog.size, report.catalog.map { it.id }.distinct().size)
     }
 }

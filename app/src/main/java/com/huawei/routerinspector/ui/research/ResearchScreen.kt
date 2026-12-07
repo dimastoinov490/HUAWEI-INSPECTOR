@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
+import com.huawei.routerinspector.scanner.CatalogStatus
 import com.huawei.routerinspector.scanner.ResearchRunState
 import com.huawei.routerinspector.scanner.ResearchStatus
 import com.huawei.routerinspector.ui.design.Chip
@@ -383,6 +384,110 @@ fun ResearchScreen(
                 }
             }
 
+            item {
+                Panel(tone = Tone.MUTED) {
+                    SectionTitle(text = "Структура WebUI", index = report.menuItems.size.toString())
+                    Text(
+                        text = "Пунктов меню: ${report.menuItems.size} · элементов управления: " +
+                            "${report.uiControls.size} · JS-функций: " +
+                            "${report.jsFiles.sumOf { it.functions.size }} · объявленных API: " +
+                            "${report.declaredApiCalls.size}",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    if (report.menuItems.isEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Пункты меню не найдены — разметка WebUI не содержит ссылок или страницы не читались.",
+                            color = TextTertiary,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        report.menuItems.take(12).forEach { item ->
+                            Text(
+                                text = "\"${item.label}\" → ${item.target}",
+                                color = TextTertiary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (report.menuItems.size > 12) {
+                            Text(
+                                text = "Показаны первые 12 из ${report.menuItems.size}. Полный список — в JSON.",
+                                color = TextTertiary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Panel(tone = Tone.INFO) {
+                    SectionTitle(text = "Каталог функций", index = report.catalog.size.toString())
+                    Text(
+                        text = "Реестр для сверки переноса. Статус «проверена на роутере» здесь означает только " +
+                            "доступность чтения (GET): изменение настроек сканер не выполняет.",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CatalogStatus.values()
+                            .filter { report.catalogCount(it) > 0 }
+                            .take(3)
+                            .forEach { status ->
+                                Chip(
+                                    text = "${status.labelRu}: ${report.catalogCount(status)}",
+                                    tone = catalogTone(status)
+                                )
+                            }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    report.catalog.take(25).forEachIndexed { index, entry ->
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = entry.api ?: entry.page ?: entry.title,
+                                    color = TextPrimary,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Chip(text = entry.status.labelRu, tone = catalogTone(entry.status))
+                            }
+                            Text(
+                                text = buildString {
+                                    append(entry.section)
+                                    if (entry.params.isNotEmpty()) {
+                                        append(" · поля: ")
+                                        append(entry.params.take(4).joinToString(", "))
+                                    }
+                                },
+                                color = TextTertiary,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (index != report.catalog.take(25).lastIndex) DottedDivider()
+                    }
+                    if (report.catalog.size > 25) {
+                        Text(
+                            text = "Показаны первые 25 из ${report.catalog.size}. Полный реестр — в JSON и TXT.",
+                            color = TextTertiary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
+
             if (report.skippedPaths.isNotEmpty()) {
                 item {
                     Panel(tone = Tone.WARNING) {
@@ -425,6 +530,14 @@ private fun statusTone(status: ResearchStatus?, running: Boolean): Tone = when {
     status == ResearchStatus.PAUSED_SESSION -> Tone.ERROR
     status == ResearchStatus.FAILED -> Tone.ERROR
     else -> Tone.MUTED
+}
+
+private fun catalogTone(status: CatalogStatus): Tone = when (status) {
+    CatalogStatus.TESTED, CatalogStatus.IMPLEMENTED -> Tone.SUCCESS
+    CatalogStatus.CONFIRMED_ON_ROUTER -> Tone.INFO
+    CatalogStatus.FOUND, CatalogStatus.API_IDENTIFIED -> Tone.MUTED
+    CatalogStatus.UNSUPPORTED, CatalogStatus.UNKNOWN -> Tone.WARNING
+    CatalogStatus.ACCESS_DENIED -> Tone.ERROR
 }
 
 private fun endpointTone(status: ApiAvailabilityStatus): Tone = when (status) {
