@@ -1,0 +1,43 @@
+package com.huawei.routerinspector.scanner
+
+/**
+ * Narrow export boundary for authentication material only. Technical identifiers and payload values
+ * (IMEI/IMSI/ICCID, MAC addresses, phone numbers and SMS content) are intentionally left intact.
+ */
+internal object AuthMaterialFilter {
+    private const val AUTH_KEY = "(?:admin(?:istrator)?[_-]?)?(?:password|passwd|pwd)|session(?:id|_id)?|jsessionid|cookie|set-cookie|csrf(?:token)?|authorization|proxy-authorization|access[_-]?token|auth[_-]?token|bearer"
+    private val keyValue = Regex("(?i)([\\\"]?$AUTH_KEY[\\\"]?\\s*[:=]\\s*)(\\\"(?:\\\\.|[^\\\"])*\\\"|'(?:\\\\.|[^'])*'|[^&;,\\s}\\]]+)")
+    private val xmlAuthElement = Regex("(?is)<((?:[\\w.-]+:)?$AUTH_KEY)\\b([^>]*)>(.*?)</\\1\\s*>")
+    private val authAttribute = Regex("(?i)(\\b(?:$AUTH_KEY)\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)")
+    private val sensitiveInput = Regex("(?is)<input\\b(?=[^>]*(?:name|id)\\s*=\\s*(['\\\"]?)$AUTH_KEY\\1)[^>]*>")
+    private val inputValue = Regex("(?i)(\\bvalue\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)")
+    private val authHeader = Regex("(?im)(\\b(?:authorization|proxy-authorization|cookie|set-cookie)\\s*:\\s*)[^\\r\\n]+")
+    private val bearer = Regex("(?i)(\\bBearer\\s+)[A-Za-z0-9._~+/-]+=*")
+    private val userInfo = Regex("(?i)(https?://)[^/@\\s]+:[^/@\\s]+@")
+    private val queryAuth = Regex("(?i)([?&](?:$AUTH_KEY)[^=&#]*=)[^&#\\s]*")
+
+    fun redactAuthentication(text: String?): String {
+        if (text.isNullOrEmpty()) return text.orEmpty()
+        var out = text
+        repeat(3) {
+            val previous = out
+            out = sensitiveInput.replace(out) { tag ->
+                inputValue.replace(tag.value) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
+            }
+            out = xmlAuthElement.replace(out) { m -> "<${m.groupValues[1]}${m.groupValues[2]}>[AUTH_REDACTED]</${m.groupValues[1]}>" }
+            out = keyValue.replace(out) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
+            out = authAttribute.replace(out) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
+            if (out == previous) return@repeat
+        }
+        out = authHeader.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]" }
+        out = bearer.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]" }
+        out = userInfo.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]@" }
+        return queryAuth.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]" }
+    }
+
+    private fun preserveQuotes(value: String): String = when {
+        value.length >= 2 && value.first() == '"' && value.last() == '"' -> "\"[AUTH_REDACTED]\""
+        value.length >= 2 && value.first() == '\'' && value.last() == '\'' -> "'[AUTH_REDACTED]'"
+        else -> "[AUTH_REDACTED]"
+    }
+}

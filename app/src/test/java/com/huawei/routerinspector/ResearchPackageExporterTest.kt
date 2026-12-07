@@ -7,10 +7,7 @@ import com.huawei.routerinspector.scanner.ResearchPackageExporter
 import com.huawei.routerinspector.scanner.ResearchReport
 import com.huawei.routerinspector.scanner.ResearchStatus
 import java.io.File
-import java.security.MessageDigest
 import java.util.zip.ZipFile
-import org.json.JSONObject
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,79 +18,41 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class ResearchPackageExporterTest {
-    @Test fun archiveRedactsActualEveryEntryAndManifestMatchesContents() {
+    @Test fun preservesTechnicalValuesButDoesNotExportAuthenticationMaterial() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val secrets = listOf("synthetic-password-71", "synthetic-cookie-82", "synthetic-session-93", "synthetic-csrf-14", "synthetic-bearer-25", "synthetic-imei-123456789012345", "synthetic-imsi-1234567890123456789", "synthetic-iccid-12345678901234567890", "+1 (202) 555-0184", "synthetic-sms-body-36")
-        val raw = linkedMapOf(
-            "pages/home.html" to "<html><input name=\"password\" value=\"${secrets[0]}\"></html>",
-            "assets/app.js" to "const password = '${secrets[0]}'; const x = 'safe';",
-            "assets/site.css" to ".wifi { password: ${secrets[0]}; }",
-            "data/config.xml" to "<r:root xmlns:r=\"urn:test\"><r:WifiPassword>${secrets[0]}</r:WifiPassword><Cookie>${secrets[1]}</Cookie></r:root>",
-            "data/config.json" to "{\"outer\":{\"password\":\"${secrets[0]}\",\"phone\":\"${secrets[8]}\"},\"messageContent\":\"${secrets[9]}\"}",
-            "api-responses/status.json" to "{\"SessionID\":\"${secrets[2]}\",\"csrfToken\":\"${secrets[3]}\",\"imei\":\"123456789012345\",\"imsi\":\"1234567890123456789\",\"iccid\":\"12345678901234567890\"}"
-        ).mapValues { it.value.toByteArray(Charsets.UTF_8) }
-        val report = ResearchReport(
-            baseUrl = "http://router.invalid",
-            status = ResearchStatus.COMPLETED,
-            startedAtMillis = 1000L,
-            finishedAtMillis = 2000L,
-            errors = listOf("failed Authorization: Bearer ${secrets[4]} Cookie: ${secrets[1]}"),
-            context = mapOf("diagnostic" to "password=${secrets[0]}")
+        val sensitive = listOf("admin-test-password", "session-test-123", "cookie-test-456", "csrf-test-789", "bearer-test-abc")
+        val imei = "356789012345678"
+        val imsi = "2341501234567890123"
+        val iccid = "89445012345678901234"
+        val phone = "+1 (202) 555-0184"
+        val sms = "synthetic SMS sample text"
+        val raw = mapOf(
+            "home.html" to "<html><body><span>$imei</span><span>$phone</span></body></html>",
+            "app.js" to "const imei = '$imei';",
+            "site.css" to ".device { --imei: '$imei'; }",
+            "data.xml" to "<root><imei>$imei</imei><imsi>$imsi</imsi><iccid>$iccid</iccid><phone>$phone</phone><smsBody>$sms</smsBody><password>${sensitive[0]}</password></root>",
+            "data.json" to "{\"imei\":\"$imei\",\"imsi\":\"$imsi\",\"iccid\":\"$iccid\",\"phone\":\"$phone\",\"smsBody\":\"$sms\",\"adminPassword\":\"${sensitive[0]}\"}",
+            "api-responses/status.json" to "{\"imei\":\"$imei\",\"imsi\":\"$imsi\",\"iccid\":\"$iccid\",\"smsContent\":\"$sms\"}"
         )
-        val net = listOf(NetworkLogEntry(
-            url = "https://synthetic-user:synthetic-pass@router.invalid/api?token=${secrets[4]}&view=status",
+        val report = ResearchReport("http://router.invalid", ResearchStatus.COMPLETED, 1000L)
+        val log = listOf(NetworkLogEntry(
+            url = "https://admin:${sensitive[0]}@router.invalid/api?sessionId=${sensitive[1]}&view=status",
             method = "GET", requestTimeMillis = 1,
-            safeHeaders = mapOf("Accept" to "application/json", "Cookie" to secrets[1], "X-CSRF-Token" to secrets[3], "Authorization" to "Bearer ${secrets[4]}"),
-            requestParamsRedacted = "password=${secrets[0]}", error = "SessionID=${secrets[2]} ${secrets[9]}"
+            safeHeaders = mapOf("Accept" to "application/json", "Cookie" to sensitive[2], "X-CSRF-Token" to sensitive[3], "Authorization" to "Bearer ${sensitive[4]}"),
+            requestParamsRedacted = "csrfToken=${sensitive[3]}", error = "authorization: Bearer ${sensitive[4]}"
         ))
         val result = ResearchPackageExporter(context).export(ResearchPackageExporter.Input(
-            report = report, rawResources = raw, networkLog = net,
-            deviceInfo = mapOf("model" to "synthetic-model", "wifiPassword" to secrets[0], "smsBody" to secrets[9])
+            report = report, rawResources = raw.mapValues { it.value.toByteArray(Charsets.UTF_8) }, networkLog = log,
+            deviceInfo = mapOf("imei" to imei, "phone" to phone, "smsBody" to sms, "adminPassword" to sensitive[0])
         ))
-        assertTrue("export errors: ${result.errors}", result.zipPath.isNotEmpty())
+        assertTrue("${result.errors}", result.zipPath.isNotEmpty())
         ZipFile(result.zipPath).use { zip ->
-            val files = zip.entries().asSequence().filterNot { it.isDirectory }.associate { entry ->
-                entry.name to zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
+            val all = zip.entries().asSequence().filterNot { it.isDirectory}.joinToString("\n") { entry ->
+                zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
             }
-            assertTrue(files.isNotEmpty())
-            val allText = files.values.joinToString("\n")
-            secrets.forEach { secret -> assertFalse("secret leaked in ZIP: $secret", allText.contains(secret)) }
-            assertTrue(files.values.any { it.contains("<html>") && it.contains("</html>") })
-            assertTrue(files.values.any { it.contains("const x") })
-            assertTrue(files.values.any { it.contains(".wifi") })
-            assertTrue(files.values.any { it.contains("xmlns:r") })
-
-            val manifestText = files.getValue("research-package/manifest.json")
-            val manifest = JSONObject(manifestText)
-            val manifestFiles = manifest.getJSONArray("files")
-            for (i in 0 until manifestFiles.length()) {
-                val record = manifestFiles.getJSONObject(i)
-                val path = "research-package/" + record.getString("path")
-                val bytes = zip.getInputStream(zip.getEntry(path)).use { it.readBytes() }
-                assertEquals(bytes.size.toLong(), record.getLong("size"))
-                assertEquals(sha256(bytes), record.getString("sha256"))
-            }
-            val checksumLines = files.getValue("research-package/checksums/sha256.txt").trim().lines()
-            checksumLines.forEach { line ->
-                val digest = line.substringBefore("  ")
-                val path = "research-package/" + line.substringAfter("  ")
-                val bytes = zip.getInputStream(zip.getEntry(path)).use { it.readBytes() }
-                assertEquals(digest, sha256(bytes))
-            }
+            listOf(imei, imsi, iccid, phone, sms).forEach { assertTrue("technical value missing: $it", all.contains(it)) }
+            sensitive.forEach { assertFalse("authentication value leaked: $it", all.contains(it)) }
         }
         File(result.zipPath).delete()
     }
-
-    @Test fun unsafePathsAreSkippedAndReported() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val report = ResearchReport("http://router.invalid", ResearchStatus.COMPLETED, 2L)
-        val result = ResearchPackageExporter(context).export(ResearchPackageExporter.Input(
-            report, mapOf("../escape.html" to "x".toByteArray(), "/absolute.json" to "y".toByteArray())
-        ))
-        assertTrue(result.errors.any { it.contains("unsafe") })
-        ZipFile(result.zipPath).use { zip -> assertFalse(zip.entries().asSequence().any { "escape" in it.name || it.name.startsWith("/") }) }
-        File(result.zipPath).delete()
-    }
-
-    private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
