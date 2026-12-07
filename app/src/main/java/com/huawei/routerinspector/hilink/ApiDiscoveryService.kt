@@ -11,7 +11,15 @@ data class ApiDiscoverySpec(
     val groupName: String,
     val requiresAuthByDefault: Boolean,
     val provenance: ProvenanceTag,
-    val description: String
+    val description: String,
+    /**
+     * `false` for endpoints that must not be polled automatically: `/api/net/plmn-list` starts a
+     * PLMN scan that blocks the router's single-threaded WebUI for tens of seconds.
+     */
+    val autoProbe: Boolean = true,
+    /** Optional probe: a timeout means "not provided by this firmware", not a transport error. */
+    val optionalProbe: Boolean = false,
+    val probeTimeoutMs: Long? = null
 )
 
 data class ApiDiscoveryResult(
@@ -40,7 +48,10 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/net/current-plmn", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Текущий оператор (FullName, ShortName, Numeric)"),
         ApiDiscoverySpec("/api/net/net-mode", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Режим мобильной сети"),
         ApiDiscoverySpec("/api/net/network", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Настройки сети"),
-        ApiDiscoverySpec("/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список операторов (PLMN)"),
+        ApiDiscoverySpec(
+            "/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX,
+            "Список операторов (PLMN)", autoProbe = false
+        ),
 
         // SIM & Dialup & Module Switch (Section 9)
         ApiDiscoverySpec("/api/pin/status", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус PIN-кода SIM"),
@@ -49,8 +60,16 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/global/module-switch", GROUP_DEVICE, false, ProvenanceTag.CONFIRMED_IN_DEX, "Переключатели модулей прошивки"),
 
         // Radio Signal (NOT ESTABLISHED in DEX; probed gently to verify router firmware support)
-        ApiDiscoverySpec("/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "RSRP/RSRQ/SINR/Cell ID (отсутствует в DEX APK; проверяется на роутере)"),
-        ApiDiscoverySpec("/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "Расширенные радиопараметры (не подтверждено в DEX)"),
+        ApiDiscoverySpec(
+            "/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED,
+            "RSRP/RSRQ/SINR/Cell ID (не подтверждено для E5576-322)",
+            optionalProbe = true, probeTimeoutMs = 3_000L
+        ),
+        ApiDiscoverySpec(
+            "/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED,
+            "Расширенные радиопараметры (не подтверждено для E5576-322)",
+            optionalProbe = true, probeTimeoutMs = 3_000L
+        ),
 
         // Traffic (Section 9)
         ApiDiscoverySpec("/api/monitoring/traffic-statistics", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Объём трафика и время подключения"),
@@ -94,10 +113,26 @@ class ApiDiscoveryService(
                 continue
             }
 
+            if (!spec.autoProbe) {
+                discovered.add(
+                    DiscoveredApiEndpoint(
+                        path = spec.path,
+                        groupName = spec.groupName,
+                        format = "—",
+                        status = ApiAvailabilityStatus.NOT_CHECKED,
+                        provenance = spec.provenance,
+                        note = "Не опрашивается автоматически: ${spec.description}. " +
+                            "Запрос запускает длительную операцию роутера и выполняется только вручную"
+                    )
+                )
+                continue
+            }
+
             val resp = client.authorizedGet(
                 baseUrl = baseUrl,
                 path = spec.path,
-                reloginProvider = if (isAuthenticated) reloginProvider else null
+                reloginProvider = if (isAuthenticated) reloginProvider else null,
+                timeoutMs = spec.probeTimeoutMs
             )
             responses[spec.path] = resp
 
@@ -109,7 +144,10 @@ class ApiDiscoveryService(
                 PayloadFormat.OTHER -> "Текст"
             }
 
-            val status = classifyResponse(resp)
+            var status = classifyResponse(resp)
+            if (spec.optionalProbe && !resp.reachable && resp.timedOut) {
+                status = ApiAvailabilityStatus.NOT_FOUND
+            }
             val effectiveProvenance = if (status == ApiAvailabilityStatus.AVAILABLE) {
                 ProvenanceTag.CONFIRMED_ON_ROUTER
             } else {
@@ -167,6 +205,7 @@ class ApiDiscoveryService(
         if (resp.statusCode == 404) return ApiAvailabilityStatus.NOT_FOUND
         if (resp.statusCode == 401) return ApiAvailabilityStatus.AUTH_REQUIRED
         if (resp.statusCode == 403) return ApiAvailabilityStatus.FORBIDDEN
+        if (resp.endpointUnsupported) return ApiAvailabilityStatus.NOT_FOUND
 
         val apiErr = resp.apiError
         if (apiErr != null) {
@@ -199,7 +238,15 @@ class ApiDiscoveryService(
             ApiAvailabilityStatus.AUTH_REQUIRED -> resp.apiError?.userMessage ?: "Требуется авторизация администратора"
             ApiAvailabilityStatus.REDIRECT_307 -> resp.redirectDiagnosis
                 ?: "HTTP ${resp.statusCode ?: 307} -> ${resp.redirectLocation ?: "Location не указан"} (возможен редирект из-за отсутствия SessionID или маршрута WebUI)"
-            ApiAvailabilityStatus.NOT_FOUND -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
+            ApiAvailabilityStatus.NOT_FOUND -> when {
+                resp.endpointUnsupported ->
+                    "Не поддерживается этой прошивкой: роутер ответил 100003 при подтверждённой " +
+                        "активной сессии, то есть путь не опубликован (альтернативы — в подтверждённых API)"
+                spec.optionalProbe && resp.timedOut ->
+                    "Не поддерживается: нет ответа за ${spec.probeTimeoutMs ?: 3_000} мс " +
+                        "(подтверждённая альтернатива — /api/monitoring/status)"
+                else -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
+            }
             ApiAvailabilityStatus.FORBIDDEN -> "Доступ к интерфейсу запрещён (HTTP 403)"
             ApiAvailabilityStatus.NOT_CHECKED -> "Не проверено"
             ApiAvailabilityStatus.ERROR -> when {

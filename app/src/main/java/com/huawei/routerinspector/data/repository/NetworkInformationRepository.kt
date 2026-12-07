@@ -224,21 +224,37 @@ class NetworkInformationRepository {
         val signalResp = responses["/api/device/signal"]?.takeIf { it.isSuccessfulPayload }
         val paraResp = responses["/api/net/signal-para"]?.takeIf { it.isSuccessfulPayload }
         val statusResp = responses["/api/monitoring/status"]?.takeIf { it.isSuccessfulPayload }
+        val statusMap = HuaweiPayloadParser.parseFlatFields(statusResp?.body)
 
         if (signalResp == null && paraResp == null) {
+            // E5576-322 exposes radio quality only through /api/monitoring/status
+            // (SignalIcon/SignalStrength/maxSignal). Show it instead of "unsupported".
+            val fallbackBars = (statusMap["SignalIcon"] ?: statusMap["signalIcon"])?.toIntOrNull()
+            val fallbackMax = (statusMap["maxsignal"] ?: statusMap["maxSignal"])?.toIntOrNull() ?: 5
+            val fallbackStrength = (statusMap["SignalStrength"] ?: statusMap["signalStrength"])
+                ?.takeIf { it.isNotBlank() }
+            if (fallbackBars != null || fallbackStrength != null) {
+                val mode = (statusMap["CurrentNetworkType"] ?: statusMap["currentNetworkType"])
+                    ?.takeIf { it.isNotBlank() }
+                return RadioSignalInfo(
+                    available = true,
+                    signalLevelText = fallbackBars?.let { "$it / $fallbackMax" },
+                    mode = mode
+                )
+            }
             return RadioSignalInfo(
                 available = false,
                 unavailableReason = if (!isAuthenticated) {
                     "Требуется вход администратора для проверки радиопараметров"
                 } else {
-                    "Не поддерживается прошивкой (в DEX HiLink 9.0.1.323 API /api/device/signal отсутствует)"
+                    "Прошивка не отдаёт RSRP/RSRQ/SINR: /api/device/signal и /api/net/signal-para " +
+                        "не подтверждены для E5576-322, а /api/monitoring/status не вернул SignalIcon"
                 }
             )
         }
 
         val sigMap = HuaweiPayloadParser.parseFlatFields(signalResp?.body)
         val paraMap = HuaweiPayloadParser.parseFlatFields(paraResp?.body)
-        val statusMap = HuaweiPayloadParser.parseFlatFields(statusResp?.body)
         val merged = paraMap + sigMap
 
         val rssiRaw = merged["rssi"]?.takeIf { it.isNotBlank() }

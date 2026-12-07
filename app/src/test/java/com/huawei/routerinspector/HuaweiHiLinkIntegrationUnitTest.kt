@@ -257,9 +257,11 @@ class HuaweiHiLinkIntegrationUnitTest {
         assertTrue(login is HiLinkAuthOutcome.Success)
 
         simulateExpiredOnce = true
-        val resp = client.authorizedGet(baseUrl, "/api/device/signal") {
-            authRepo.tryAutoRelogin()
-        }
+        val resp = client.authorizedGet(
+            baseUrl = baseUrl,
+            path = "/api/device/signal",
+            reloginProvider = { authRepo.tryAutoRelogin() }
+        )
         assertTrue(resp.isSuccessfulPayload)
         assertTrue(resp.body?.contains("-85dBm") == true)
         assertEquals(2, signalHits.get())
@@ -532,7 +534,9 @@ class HuaweiHiLinkIntegrationUnitTest {
             assertEquals(307, statusEp.httpCode)
             assertEquals("/html/index.html?origin=aHR0cDovLw==", statusEp.redirectLocation)
             assertEquals(true, statusEp.cookiesPreserved)
-            assertEquals(true, statusEp.csrfPreserved)
+            // GET carries the SessionID cookie only: WebUI attaches __RequestVerificationToken to
+            // POSTs, and replaying a rotated token on a GET made E5576 firmware answer 100003.
+            assertEquals(false, statusEp.csrfPreserved)
         } finally {
             redirApiServer.stop(0)
         }

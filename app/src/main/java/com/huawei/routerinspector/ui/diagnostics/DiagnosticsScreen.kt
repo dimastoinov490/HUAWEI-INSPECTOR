@@ -1,105 +1,56 @@
 package com.huawei.routerinspector.ui.diagnostics
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FactCheck
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.MonitorHeart
-import androidx.compose.material.icons.filled.PriorityHigh
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.huawei.routerinspector.R
+import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
-import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
+import com.huawei.routerinspector.models.DiagnosticStepResult
+import com.huawei.routerinspector.models.DiagnosticStepStatus
 import com.huawei.routerinspector.models.ProtocolScheme
-import com.huawei.routerinspector.ui.components.ApiStatusBadge
-import com.huawei.routerinspector.ui.components.CheckIndicatorState
-import com.huawei.routerinspector.ui.components.DiagnosticCheckRow
-import com.huawei.routerinspector.ui.components.DiagnosticStepRow
-import com.huawei.routerinspector.ui.components.InspectorCard
-import com.huawei.routerinspector.ui.components.KeyValueRow
-import com.huawei.routerinspector.ui.components.NextGenIconBadge
-import com.huawei.routerinspector.ui.components.ProvenanceBadge
-import com.huawei.routerinspector.ui.components.RouterLoginFormContent
-import com.huawei.routerinspector.ui.components.SectionHeader
-import com.huawei.routerinspector.ui.theme.BlueAccent
-import com.huawei.routerinspector.ui.theme.BlueMuted
+import com.huawei.routerinspector.ui.design.Chip
+import com.huawei.routerinspector.ui.design.DottedDivider
+import com.huawei.routerinspector.ui.design.MetricTile
+import com.huawei.routerinspector.ui.design.Notice
+import com.huawei.routerinspector.ui.design.Panel
+import com.huawei.routerinspector.ui.design.ScreenHeader
+import com.huawei.routerinspector.ui.design.SectionTitle
+import com.huawei.routerinspector.ui.design.Tone
 import com.huawei.routerinspector.ui.theme.CyanAccent
-import com.huawei.routerinspector.ui.theme.CyanMuted
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
-import com.huawei.routerinspector.ui.theme.MonoTextStyle
-import com.huawei.routerinspector.ui.theme.PurpleAccent
+import com.huawei.routerinspector.ui.theme.PrimaryBackground
 import com.huawei.routerinspector.ui.theme.StatusError
-import com.huawei.routerinspector.ui.theme.StatusErrorContainer
 import com.huawei.routerinspector.ui.theme.StatusSuccess
-import com.huawei.routerinspector.ui.theme.StatusSuccessContainer
 import com.huawei.routerinspector.ui.theme.StatusWarning
-import com.huawei.routerinspector.ui.theme.StatusWarningContainer
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
-import com.huawei.routerinspector.utils.NetworkUtils
+import com.huawei.routerinspector.ui.theme.TextTertiary
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiagnosticsScreen(
     snapshot: DiagnosticSnapshot,
@@ -124,735 +75,459 @@ fun DiagnosticsScreen(
     onClearSavedClick: () -> Unit,
     onCopyReport: () -> Unit,
     onCopyHeaders: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    onOpenSettings: () -> Unit
 ) {
     val palette = LocalInspectorPalette.current
-    val isProbing = snapshot.connectionState == ConnectionState.PROBING
-    val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
-    var showTechnicalDetails by remember { mutableStateOf(false) }
-
-    val primaryLatency = snapshot.httpProbe?.takeIf { it.reachable }?.latencyMs
-        ?: snapshot.httpsProbe?.takeIf { it.reachable }?.latencyMs
-    val httpOk = snapshot.httpProbe?.reachable == true || snapshot.httpsProbe?.reachable == true
-    val webUiOk = snapshot.httpProbe?.webUiAccessible == true ||
-        snapshot.httpsProbe?.webUiAccessible == true ||
-        snapshot.htmlInspection?.isHuaweiWebUi == true
-    val availableApisCount = snapshot.discoveredApis.count { it.status == ApiAvailabilityStatus.AVAILABLE }
+    val session = snapshot.sessionInfo
+    val isAuthenticated = session.state == AuthSessionState.AUTHENTICATED
+    val probing = snapshot.connectionState == com.huawei.routerinspector.models.ConnectionState.PROBING
+    val steps = snapshot.diagnosticSteps
+    val failed = steps.count { it.status == DiagnosticStepStatus.FAIL }
+    val warnings = steps.count { it.status == DiagnosticStepStatus.WARN }
+    val unsupported = snapshot.discoveredApis.count { it.status == ApiAvailabilityStatus.NOT_FOUND }
+    val availableApis = snapshot.discoveredApis.count { it.status == ApiAvailabilityStatus.AVAILABLE }
+    val overallTone = when {
+        !isAuthenticated -> Tone.INFO
+        failed > 0 -> Tone.ERROR
+        unsupported > 0 || warnings > 0 -> Tone.WARNING
+        else -> Tone.SUCCESS
+    }
 
     LazyColumn(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .testTag("diagnostics_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Header with Settings button
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Диагностика",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "13-шаговая проверка протокола HiLink",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
+            ScreenHeader(
+                eyebrow = "Диагностика",
+                title = "Проверки",
+                subtitle = "Подключение, вход, CSRF и доступность API роутера",
+                trailing = {
+                    TextButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("diagnostics_open_settings_button")
+                        modifier = Modifier.testTag("diagnostics_open_settings_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Settings,
-                            contentDescription = "Открыть настройки",
-                            tint = CyanAccent
-                        )
+                        Text("Настройки", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    NextGenIconBadge(
-                        icon = Icons.Filled.MonitorHeart,
-                        accentColor = CyanAccent,
-                        size = 42.dp,
-                        iconSize = 22.dp
-                    )
                 }
-            }
+            )
         }
 
-        // 2. Hero Status Card
         item {
-            val (badgeColor, badgeBg, iconVec, headline, subline) = when {
-                isProbing -> StatusHeroData(
-                    CyanAccent, CyanMuted, Icons.Filled.Refresh,
-                    "Выполняется проверка…",
-                    "Опрашиваем ${snapshot.targetHost}"
-                )
-                snapshot.connectionState == ConnectionState.UNREACHABLE -> StatusHeroData(
-                    StatusError, StatusErrorContainer, Icons.Filled.Close,
-                    "Роутер недоступен",
-                    snapshot.diagnosticErrors.firstOrNull()?.explanation
-                        ?: "Проверьте подключение к Wi-Fi роутера и IP-адрес"
-                )
-                snapshot.timestampMillis == null -> StatusHeroData(
-                    CyanAccent, BlueMuted, Icons.Filled.PriorityHigh,
-                    "Диагностика не запускалась",
-                    "Нажмите «Обновить» для проверки ${snapshot.targetHost}"
-                )
-                !isAuthenticated -> StatusHeroData(
-                    StatusWarning, StatusWarningContainer, Icons.Filled.PriorityHigh,
-                    "Требуется авторизация",
-                    "Роутер доступен, но для полного опроса API нужен вход"
-                )
-                snapshot.connectionState == ConnectionState.PARTIAL -> StatusHeroData(
-                    StatusWarning, StatusWarningContainer, Icons.Filled.PriorityHigh,
-                    "Частичный отклик",
-                    snapshot.summaryMessage
-                )
-                else -> StatusHeroData(
-                    StatusSuccess, StatusSuccessContainer, Icons.Filled.Check,
-                    "Всё в порядке!",
-                    "Роутер отвечает стабильно (${snapshot.sessionInfo.authProfile.family.labelRu})"
-                )
-            }
-
-            InspectorCard(highlighted = isProbing || snapshot.connectionState == ConnectionState.CONNECTED) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(CircleShape)
-                            .background(badgeBg)
-                            .border(1.5.dp, badgeColor.copy(alpha = 0.5f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isProbing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                strokeWidth = 2.5.dp,
-                                color = CyanAccent
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(badgeColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = iconVec,
-                                    contentDescription = null,
-                                    tint = Color(0xFF06131C),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
+            Panel(tone = overallTone) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = headline,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = badgeColor
+                            text = snapshot.connectionState.labelRu,
+                            color = TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = subline,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
+                            text = "${snapshot.targetHost} · ${snapshot.protocolMode.labelRu}",
+                            color = TextSecondary,
+                            fontSize = 12.sp
                         )
                     }
-                }
-            }
-        }
-
-        // 3. Checks Card
-        item {
-            InspectorCard {
-                Text(
-                    text = "Проверки",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                DiagnosticCheckRow(
-                    label = "Доступность роутера",
-                    resultText = when {
-                        snapshot.timestampMillis == null -> "Не проверено"
-                        snapshot.connectionState == ConnectionState.UNREACHABLE -> "Недоступен"
-                        primaryLatency != null -> "$primaryLatency мс"
-                        else -> "OK"
-                    },
-                    state = when {
-                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
-                        snapshot.connectionState == ConnectionState.UNREACHABLE -> CheckIndicatorState.FAIL
-                        else -> CheckIndicatorState.PASS
-                    }
-                )
-                DiagnosticCheckRow(
-                    label = "HTTP / HTTPS",
-                    resultText = when {
-                        snapshot.timestampMillis == null -> "Не проверено"
-                        httpOk -> "OK"
-                        else -> "Ошибка"
-                    },
-                    state = when {
-                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
-                        httpOk -> CheckIndicatorState.PASS
-                        else -> CheckIndicatorState.FAIL
-                    }
-                )
-                DiagnosticCheckRow(
-                    label = "WebUI доступен",
-                    resultText = when {
-                        snapshot.timestampMillis == null -> "Не проверено"
-                        webUiOk -> "OK"
-                        httpOk -> "Ограничен"
-                        else -> "Недоступен"
-                    },
-                    state = when {
-                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
-                        webUiOk -> CheckIndicatorState.PASS
-                        httpOk -> CheckIndicatorState.WARN
-                        else -> CheckIndicatorState.FAIL
-                    }
-                )
-                DiagnosticCheckRow(
-                    label = "Авторизация",
-                    resultText = when (snapshot.sessionInfo.state) {
-                        AuthSessionState.AUTHENTICATED -> "OK"
-                        AuthSessionState.AUTHENTICATING -> "Вход…"
-                        AuthSessionState.EXPIRED -> "Истекла"
-                        AuthSessionState.ERROR -> "Ошибка"
-                        AuthSessionState.LOGGED_OUT -> "Не выполнена"
-                    },
-                    state = when (snapshot.sessionInfo.state) {
-                        AuthSessionState.AUTHENTICATED -> CheckIndicatorState.PASS
-                        AuthSessionState.AUTHENTICATING -> CheckIndicatorState.NEUTRAL
-                        AuthSessionState.EXPIRED -> CheckIndicatorState.WARN
-                        AuthSessionState.ERROR -> CheckIndicatorState.FAIL
-                        AuthSessionState.LOGGED_OUT -> CheckIndicatorState.WARN
-                    }
-                )
-                DiagnosticCheckRow(
-                    label = "API обнаружены",
-                    resultText = if (snapshot.discoveredApis.isEmpty()) "0" else "$availableApisCount / ${snapshot.discoveredApis.size}",
-                    state = when {
-                        snapshot.timestampMillis == null -> CheckIndicatorState.NEUTRAL
-                        availableApisCount > 0 -> CheckIndicatorState.PASS
-                        httpOk -> CheckIndicatorState.WARN
-                        else -> CheckIndicatorState.FAIL
-                    }
-                )
-            }
-        }
-
-        // 4. Refresh Card
-        item {
-            InspectorCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    NextGenIconBadge(
-                        icon = Icons.Filled.Schedule,
-                        accentColor = CyanAccent,
-                        size = 36.dp,
-                        iconSize = 18.dp
+                    Chip(
+                        text = if (isAuthenticated) "Администратор" else "Гость",
+                        tone = if (isAuthenticated) Tone.SUCCESS else Tone.MUTED,
+                        solid = true
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Сведения о системе",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Последнее обновление: ${NetworkUtils.formatTimestamp(snapshot.timestampMillis)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricTile(
+                        label = "Шаги",
+                        value = if (steps.isEmpty()) "—" else "${steps.size - failed}/${steps.size}",
+                        hint = if (failed > 0) "ошибок: $failed" else "ошибок нет",
+                        available = steps.isNotEmpty(),
+                        accent = if (failed > 0) StatusError else StatusSuccess,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricTile(
+                        label = "API доступно",
+                        value = if (snapshot.discoveredApis.isEmpty()) "—" else "$availableApis",
+                        hint = "не поддержано: $unsupported",
+                        available = snapshot.discoveredApis.isNotEmpty(),
+                        accent = CyanAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                RunButton(
+                    label = if (probing) "Выполняется диагностика…" else "Запустить диагностику",
+                    enabled = !probing,
+                    onClick = onRunDiagnostics,
+                    modifier = Modifier.testTag("run_diagnostics_button")
+                )
+            }
+        }
+
+        item {
+            Panel(tone = Tone.NEUTRAL) {
+                SectionTitle(text = "Подключение и вход")
+                OutlinedTextField(
+                    value = hostInput,
+                    onValueChange = onHostInputChanged,
+                    label = { Text("Адрес роутера") },
+                    isError = hostError != null,
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    supportingText = {
+                        if (hostError != null) Text(hostError, color = StatusError, fontSize = 11.sp)
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("192.168.8.1", "192.168.1.1").forEach { preset ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.secondarySurface)
+                                .clickable { onApplyPreset(preset) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(preset, color = TextSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.secondarySurface)
+                            .clickable { onRefreshGateway() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Определить шлюз", color = CyanAccent, fontSize = 11.sp)
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProtocolScheme.entries.forEach { scheme ->
+                        val selected = scheme == selectedProtocol
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) CyanAccent.copy(alpha = 0.16f) else palette.secondarySurface
+                                )
+                                .clickable { onProtocolSelected(scheme) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = scheme.labelRu,
+                                color = if (selected) CyanAccent else TextSecondary,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                DottedDivider()
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isAuthenticated) "Сессия: ${session.username}" else "Вход не выполнен",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = session.statusMessage,
+                            color = TextSecondary,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
+                        )
+                    }
+                    if (isAuthenticated) {
+                        TextButton(onClick = onLogoutClick) {
+                            Text("Выйти", color = StatusWarning, fontSize = 12.sp)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = onLoginClick,
+                            enabled = !isLoggingIn && lockoutRemainingSeconds <= 0L
+                        ) {
+                            Text(
+                                text = if (lockoutRemainingSeconds > 0L) "${lockoutRemainingSeconds}s" else "Войти",
+                                color = CyanAccent,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+                if (session.errorDetail != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Notice(title = session.statusMessage, message = session.errorDetail, tone = Tone.ERROR)
+                }
+            }
+        }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                    onClick = onRunDiagnostics,
-                    enabled = !isProbing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .testTag("run_diagnostics_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = TextPrimary,
-                        disabledContainerColor = palette.secondarySurface,
-                        disabledContentColor = TextSecondary
-                    ),
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Box(
+        if (steps.isNotEmpty()) {
+            item {
+                SectionTitle(
+                    text = "Пошаговая диагностика (${steps.size} шагов)",
+                    index = "02",
+                    trailing = {
+                        TextButton(onClick = onCopyReport) {
+                            Text("Отчёт", color = CyanAccent, fontSize = 11.sp)
+                        }
+                    }
+                )
+                Panel(tone = when {
+                    failed > 0 -> Tone.ERROR
+                    warnings > 0 -> Tone.WARNING
+                    else -> Tone.SUCCESS
+                }) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isProbing) {
-                                    Brush.horizontalGradient(listOf(palette.secondarySurface, palette.secondarySurface))
-                                } else {
-                                    Brush.horizontalGradient(listOf(BlueAccent, CyanAccent.copy(alpha = 0.85f)))
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
+                            .testTag("diagnostic_steps_list")
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (isProbing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = CyanAccent
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text("Обновление…", style = MaterialTheme.typography.labelLarge)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Обновить", style = MaterialTheme.typography.labelLarge)
-                            }
+                        steps.forEachIndexed { index, step ->
+                            StepRow(step)
+                            if (index != steps.lastIndex) DottedDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
                         }
                     }
                 }
             }
         }
 
-        // 5. Useful info / Errors
-        item {
-            val hasErrors = snapshot.diagnosticErrors.isNotEmpty()
-            InspectorCard(
-                containerColor = if (hasErrors) StatusErrorContainer.copy(alpha = 0.55f) else null
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NextGenIconBadge(
-                        icon = Icons.Filled.Lightbulb,
-                        accentColor = if (hasErrors) StatusError else StatusWarning,
-                        size = 36.dp,
-                        iconSize = 18.dp
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (hasErrors) "Обнаружены проблемы" else "Полезная информация",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TextPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        val tip = when {
-                            hasErrors -> snapshot.diagnosticErrors.joinToString("\n") { "• ${it.title}: ${it.explanation}" }
-                            isAuthenticated && availableApisCount > 0 -> "Основные сервисы доступны. Приложение получает актуальные данные с роутера."
-                            !isAuthenticated && httpOk -> "Роутер отвечает, но для получения IMEI, сети и трафика выполните вход ниже."
-                            else -> "Подключитесь к Wi-Fi роутера Huawei (например, 192.168.8.1 или определённый шлюз) и запустите проверку."
-                        }
-                        Text(
-                            text = tip,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                    if (!hasErrors && isAuthenticated) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = StatusSuccess,
-                            modifier = Modifier.size(20.dp)
-                        )
+        if (snapshot.diagnosticErrors.isNotEmpty()) {
+            item {
+                SectionTitle(text = "Ошибки и предупреждения", index = "03")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    snapshot.diagnosticErrors.forEach { error ->
+                        Notice(title = error.title, message = error.explanation, tone = Tone.ERROR)
                     }
                 }
             }
         }
 
-        // 6. Router Address & Login Card
-        item {
-            InspectorCard(highlighted = !isAuthenticated) {
-                SectionHeader(
-                    title = "Подключение и авторизация",
-                    subtitle = "Адрес WebUI, режим протокола и сессия администратора",
-                    icon = Icons.Filled.Key,
-                    accentColor = CyanAccent
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                RouterLoginFormContent(
-                    hostInput = hostInput,
-                    hostError = hostError,
-                    usernameInput = usernameInput,
-                    passwordInput = passwordInput,
-                    rememberCredentials = rememberCredentials,
-                    sessionInfo = snapshot.sessionInfo,
-                    lockoutRemainingSeconds = lockoutRemainingSeconds,
-                    isLoggingIn = isLoggingIn,
-                    onHostChanged = onHostInputChanged,
-                    onUsernameChanged = onUsernameChanged,
-                    onPasswordChanged = onPasswordChanged,
-                    onRememberChanged = onRememberChanged,
-                    onLoginClick = onLoginClick,
-                    onLogoutClick = onLogoutClick,
-                    onClearSavedClick = onClearSavedClick
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = palette.borderSubtle)
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SuggestionChip(
-                        onClick = { onApplyPreset("192.168.8.1") },
-                        label = { Text(stringResource(R.string.label_default_ip_chip)) },
-                        colors = SuggestionChipDefaults.suggestionChipColors(
-                            containerColor = palette.secondarySurface,
-                            labelColor = CyanAccent
-                        )
-                    )
-                    if (!snapshot.detectedGatewayIp.isNullOrBlank()) {
-                        SuggestionChip(
-                            onClick = { onApplyPreset(snapshot.detectedGatewayIp) },
-                            label = {
-                                Text(stringResource(R.string.label_gateway_chip, snapshot.detectedGatewayIp))
-                            },
-                            colors = SuggestionChipDefaults.suggestionChipColors(
-                                containerColor = BlueMuted,
-                                labelColor = TextPrimary
-                            )
-                        )
-                    }
-                    IconButton(
-                        onClick = onRefreshGateway,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("refresh_gateway_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Обновить шлюз Wi-Fi",
-                            tint = TextSecondary
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ProtocolScheme.entries.forEach { scheme ->
-                        FilterChip(
-                            selected = selectedProtocol == scheme,
-                            onClick = { onProtocolSelected(scheme) },
-                            label = { Text(scheme.labelRu) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = BlueMuted,
-                                selectedLabelColor = CyanAccent,
-                                containerColor = palette.secondarySurface,
-                                labelColor = TextSecondary
-                            )
-                        )
-                    }
-                }
-            }
-        }
-
-        // 7. Capability Matrix
         if (snapshot.capabilityMatrix.isNotEmpty()) {
             item {
-                InspectorCard {
-                    SectionHeader(
-                        title = "Возможности устройства",
-                        subtitle = "Статус групп API для обнаруженной прошивки",
-                        icon = Icons.AutoMirrored.Filled.FactCheck,
-                        accentColor = PurpleAccent
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = palette.borderSubtle)
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    snapshot.capabilityMatrix.forEachIndexed { idx, cap ->
-                        if (idx > 0) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 8.dp),
-                                color = palette.borderSubtle
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                SectionTitle(text = "Возможности API", index = "04")
+                Panel(tone = Tone.INFO) {
+                    snapshot.capabilityMatrix.forEachIndexed { index, entry ->
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = cap.groupName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = cap.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
+                                Text(entry.groupName, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Text(entry.detail, color = TextTertiary, fontSize = 11.sp, lineHeight = 14.sp)
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            ApiStatusBadge(status = cap.status)
+                            Spacer(Modifier.width(8.dp))
+                            Chip(
+                                text = entry.status.labelRu,
+                                tone = when (entry.status) {
+                                    ApiAvailabilityStatus.AVAILABLE -> Tone.SUCCESS
+                                    ApiAvailabilityStatus.NOT_FOUND -> Tone.MUTED
+                                    ApiAvailabilityStatus.AUTH_REQUIRED, ApiAvailabilityStatus.NOT_CHECKED -> Tone.INFO
+                                    else -> Tone.WARNING
+                                }
+                            )
                         }
+                        if (index != snapshot.capabilityMatrix.lastIndex) DottedDivider()
                     }
                 }
             }
         }
 
-        // 7b. 13-Step Sequential Diagnostics
-        if (snapshot.diagnosticSteps.isNotEmpty()) {
+        if (snapshot.discoveredApis.isNotEmpty()) {
             item {
-                InspectorCard {
-                    SectionHeader(
-                        title = "Пошаговая диагностика (13 шагов)",
-                        subtitle = "Последовательность Wi-Fi -> WebUI -> SessionID -> CSRF -> Авторизация -> API",
-                        icon = Icons.AutoMirrored.Filled.FactCheck,
-                        accentColor = CyanAccent
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    KeyValueRow(
-                        label = "Wi-Fi и шлюз",
-                        value = buildString {
-                            append(
-                                when (snapshot.wifiConnected) {
-                                    true -> "Wi-Fi активен"
-                                    false -> "Wi-Fi отключён"
-                                    null -> "Статус не проверялся"
-                                }
-                            )
-                            snapshot.detectedGatewayIp?.let { append(" • шлюз $it") }
-                        },
-                        monospaceValue = snapshot.detectedGatewayIp != null
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(
-                        modifier = Modifier.testTag("diagnostic_steps_list"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        snapshot.diagnosticSteps.forEach { step ->
-                            DiagnosticStepRow(step = step)
+                SectionTitle(
+                    text = "Эндпоинты (${snapshot.discoveredApis.size})",
+                    index = "05",
+                    trailing = {
+                        TextButton(onClick = onCopyHeaders) {
+                            Text("Заголовки", color = CyanAccent, fontSize = 11.sp)
                         }
+                    }
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    snapshot.discoveredApis.forEach { endpoint ->
+                        EndpointRow(endpoint)
                     }
                 }
             }
         }
 
-        // 8. Expandable Technical Details
-        if (snapshot.discoveredApis.isNotEmpty() || snapshot.httpProbe != null || snapshot.httpsProbe != null) {
-            item {
-                InspectorCard {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { showTechnicalDetails = !showTechnicalDetails }
-                            .testTag("toggle_details_button"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NextGenIconBadge(
-                                icon = Icons.Filled.Build,
-                                accentColor = CyanAccent,
-                                size = 32.dp,
-                                iconSize = 17.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Подробности (API и заголовки)",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
-                            )
-                        }
-                        Icon(
-                            imageVector = if (showTechnicalDetails) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = if (showTechnicalDetails) "Свернуть" else "Развернуть",
-                            tint = TextSecondary
-                        )
-                    }
-
-                    AnimatedVisibility(visible = showTechnicalDetails) {
-                        Column(
-                            modifier = Modifier.padding(top = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val profile = snapshot.sessionInfo.authProfile
-                            if (profile.notes.isNotEmpty() || profile.sesTokInfoStatusCode != null || profile.lowercaseSesTokInfoResult != null) {
-                                Text(
-                                    text = "Профиль авторизации WebUI:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CyanAccent
-                                )
-                                profile.sesTokInfoStatusCode?.let { code ->
-                                    Text(
-                                        text = "• /api/webserver/SesTokInfo: HTTP $code" +
-                                            (profile.sesTokInfoRedirectLocation?.let { " -> $it" } ?: ""),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                profile.lowercaseSesTokInfoResult?.let { lower ->
-                                    Text(
-                                        text = "• Проверка регистра /api/webserver/sestokinfo: $lower",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                profile.notes.forEach { note ->
-                                    Text(
-                                        text = "• $note",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                HorizontalDivider(color = palette.borderSubtle)
-                            }
-
-                            if (snapshot.discoveredApis.isNotEmpty()) {
-                                Text(
-                                    text = "Обнаруженные API:",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CyanAccent
-                                )
-                                snapshot.discoveredApis.forEach { api ->
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(palette.secondarySurface.copy(alpha = 0.65f))
-                                            .padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = api.path,
-                                                style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                                                color = TextPrimary,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            ApiStatusBadge(status = api.status)
-                                        }
-                                        ProvenanceBadge(provenance = api.provenance)
-                                        Text(
-                                            text = buildString {
-                                                append(api.format)
-                                                api.httpCode?.let { append(" • HTTP $it") }
-                                                api.apiErrorCode?.let { append(" • ERR $it") }
-                                                api.latencyMs?.let { append(" • ${it} мс") }
-                                                api.redirectLocation?.let { append(" • Location: $it") }
-                                                api.cookiesPreserved?.let { append(" • Cookies: ${if (it) "сохранены" else "потеряны"}") }
-                                                api.csrfPreserved?.let { append(" • CSRF: ${if (it) "есть" else "нет"}") }
-                                                append(" — ${api.note}")
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
-                                        )
-                                    }
-                                }
-                            }
-
-                            val headers = snapshot.httpProbe?.headers?.takeIf { it.isNotEmpty() }
-                                ?: snapshot.httpsProbe?.headers.orEmpty()
-                            if (headers.isNotEmpty()) {
-                                HorizontalDivider(color = palette.borderSubtle)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "HTTP-заголовки (очищены)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CyanAccent
-                                    )
-                                    OutlinedButton(
-                                        onClick = onCopyHeaders,
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    ) {
-                                        Text("Копировать")
-                                    }
-                                }
-                                headers.forEach { h ->
-                                    Text(
-                                        text = "${h.name}: ${h.value}",
-                                        style = MonoTextStyle,
-                                        color = TextSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 9. Export Report
-        if (snapshot.timestampMillis != null) {
-            item {
-                OutlinedButton(
-                    onClick = onCopyReport,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("export_report_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, palette.glassBorderStart)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = null,
-                        tint = CyanAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Копировать диагностический отчёт", color = TextPrimary)
-                }
-            }
+        item {
+            Text(
+                text = "100003 при активной сессии означает, что прошивка не публикует этот путь, " +
+                    "а не что вы разлогинены. Такие API помечены как «Не поддерживается».",
+                color = TextTertiary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
         }
     }
 }
 
-private data class StatusHeroData(
-    val color: Color,
-    val containerColor: Color,
-    val icon: ImageVector,
-    val title: String,
-    val subtitle: String
-)
+@Composable
+private fun StepRow(step: DiagnosticStepResult) {
+    val (tone, badge) = when (step.status) {
+        DiagnosticStepStatus.PASS -> Tone.SUCCESS to "OK"
+        DiagnosticStepStatus.WARN -> Tone.WARNING to "WARN"
+        DiagnosticStepStatus.FAIL -> Tone.ERROR to "FAIL"
+        DiagnosticStepStatus.SKIPPED -> Tone.MUTED to "SKIP"
+        DiagnosticStepStatus.PENDING -> Tone.INFO to "…"
+    }
+    val color = com.huawei.routerinspector.ui.design.toneColor(tone)
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BoundedBadge(index = step.stepNumber, tone = tone)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = step.title,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = badge,
+                color = color,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = step.detail,
+            color = TextSecondary,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
+            modifier = Modifier.padding(start = 34.dp)
+        )
+        if (step.redirectLocation != null) {
+            Text(
+                text = "Location: ${step.redirectLocation}",
+                color = StatusWarning,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(start = 34.dp, top = 2.dp)
+            )
+        }
+        if (step.category != com.huawei.routerinspector.models.DiagnosticFailureCategory.NONE) {
+            Text(
+                text = step.category.labelRu + (step.httpCode?.let { " · HTTP $it" } ?: ""),
+                color = TextTertiary,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(start = 34.dp, top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoundedBadge(index: Int, tone: Tone) {
+    val color = com.huawei.routerinspector.ui.design.toneColor(tone)
+    Box(
+        modifier = Modifier
+            .width(24.dp)
+            .height(24.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = index.toString(),
+            color = color,
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+private fun EndpointRow(endpoint: com.huawei.routerinspector.models.DiscoveredApiEndpoint) {
+    val palette = LocalInspectorPalette.current
+    val tone = when (endpoint.status) {
+        ApiAvailabilityStatus.AVAILABLE -> Tone.SUCCESS
+        ApiAvailabilityStatus.NOT_FOUND -> Tone.MUTED
+        ApiAvailabilityStatus.REDIRECT_307 -> Tone.WARNING
+        ApiAvailabilityStatus.AUTH_REQUIRED, ApiAvailabilityStatus.NOT_CHECKED -> Tone.INFO
+        else -> Tone.ERROR
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.cardSurface.copy(alpha = 0.6f))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = endpoint.path,
+                color = TextPrimary,
+                fontSize = 11.5.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f)
+            )
+            Chip(text = endpoint.status.labelRu, tone = tone)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = listOfNotNull(
+                endpoint.format.takeIf { it != "—" },
+                endpoint.httpCode?.let { "HTTP $it" },
+                endpoint.apiErrorCode?.let { "код $it" },
+                endpoint.latencyMs?.let { "${it} мс" }
+            ).joinToString(" · "),
+            color = TextTertiary,
+            fontSize = 10.5.sp,
+            fontFamily = FontFamily.Monospace
+        )
+        if (endpoint.note.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(text = endpoint.note, color = TextSecondary, fontSize = 11.sp, lineHeight = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun RunButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (enabled) {
+                    Brush.horizontalGradient(listOf(StatusSuccess, CyanAccent))
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(TextTertiary.copy(alpha = 0.3f), TextTertiary.copy(alpha = 0.2f))
+                    )
+                }
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) PrimaryBackground else TextTertiary,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}

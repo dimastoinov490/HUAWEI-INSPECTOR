@@ -28,7 +28,14 @@ data class HiLinkHttpResponse(
     val latencyMs: Long = 0L,
     val errorType: String? = null,
     val errorMessage: String? = null,
-    val apiError: HuaweiApiError? = null
+    val apiError: HuaweiApiError? = null,
+    /**
+     * True when the router answered `100003` while the administrator session was verified as
+     * still active. E5576-class firmware answers 100003 ("no permission") for paths it does not
+     * expose instead of 404, so this is an unavailable endpoint, not an expired session.
+     */
+    val endpointUnsupported: Boolean = false,
+    val timedOut: Boolean = false
 ) {
     val isSuccessfulPayload: Boolean
         get() = reachable && statusCode in 200..299 && apiError == null && !body.isNullOrBlank()
@@ -85,6 +92,7 @@ class HuaweiHiLinkClient(
 ) {
 
     private val detector by lazy { HuaweiRouterDetector(this) }
+    private val timeoutClients = java.util.concurrent.ConcurrentHashMap<Long, OkHttpClient>()
 
     suspend fun inspectWebUiAuthProfile(baseUrl: String): WebUiAuthProfile = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
@@ -117,9 +125,16 @@ class HuaweiHiLinkClient(
                 sessionManager.pushCsrfToken(metaCsrfTokens.single())
                 notes.add("В HTML обнаружен <meta name=\"csrf_token\">")
             }
-            metaCsrfTokens.size > 1 -> notes.add(
-                "В HTML найдено несколько разных csrf_token (${metaCsrfTokens.size}); токен берётся только из SesTokInfo"
-            )
+            metaCsrfTokens.size > 1 -> {
+                // Two different meta csrf_token values appear because the WebUI ships a separate
+                // token for the shell (index/home frames) and refreshes it after every document.
+                // The newest document is authoritative; SesTokInfo (fetched below) still wins.
+                sessionManager.pushCsrfToken(metaCsrfTokens.last())
+                notes.add(
+                    "В HTML найдено несколько разных csrf_token (${metaCsrfTokens.size}); " +
+                        "используется токен последнего документа, авторитетный источник — SesTokInfo"
+                )
+            }
         }
 
         val candidateScripts = (extractScriptSrcs(htmlBody).filter {
@@ -318,20 +333,30 @@ class HuaweiHiLinkClient(
     suspend fun authorizedGet(
         baseUrl: String,
         path: String,
-        reloginProvider: (suspend () -> Boolean)? = null
+        reloginProvider: (suspend () -> Boolean)? = null,
+        timeoutMs: Long? = null
     ): HiLinkHttpResponse = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
         val url = resolvePathUrl(cleanBase, path)
         val firstResp = sessionManager.withSessionLock {
-            executeGet(url, includeSession = true)
+            executeGet(url, includeSession = true, timeoutMs = timeoutMs)
         }
 
         val resp = if (firstResp.apiError?.isCsrfError == true) {
             csrfRetry(cleanBase, firstResp) { _ ->
-                sessionManager.withSessionLock { executeGet(url, includeSession = true) }
+                sessionManager.withSessionLock { executeGet(url, includeSession = true, timeoutMs = timeoutMs) }
             }
         } else {
             firstResp
+        }
+
+        // 100003 after a successful login usually means "this firmware has no such endpoint":
+        // HiLink answers 100003 instead of 404 for unknown /api paths. Confirm the session with
+        // /api/user/state-login before spending a full re-login, and never mask 100003 as success.
+        if (resp.apiError?.isAuthRequired == true && !resp.apiError.isSessionExpired &&
+            resp.apiError.code == "100003" && isSessionActive(cleanBase)
+        ) {
+            return@withContext resp.copy(endpointUnsupported = true)
         }
 
         val needsRelogin = resp.statusCode in listOf(401, 403) ||
@@ -347,7 +372,7 @@ class HuaweiHiLinkClient(
             val relogged = reloginProvider.invoke()
             if (relogged) {
                 return@withContext sessionManager.withSessionLock {
-                    executeGet(url, includeSession = true)
+                    executeGet(url, includeSession = true, timeoutMs = timeoutMs)
                 }
             }
         }
@@ -872,11 +897,30 @@ class HuaweiHiLinkClient(
         )
     }
 
+    /**
+     * Verifies the administrator session with the same endpoint the WebUI polls.
+     * Returns `true` when the router still reports an authenticated session (`State=0`).
+     * Network failures return `true` so a flaky link never triggers a password re-login loop.
+     */
+    fun isSessionActive(baseUrl: String): Boolean {
+        val resp = executeGet(
+            url = "${normalizeBaseUrl(baseUrl)}/api/user/state-login",
+            includeSession = true,
+            updateSession = false,
+            timeoutMs = 4_000L
+        )
+        if (!resp.reachable) return true
+        val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
+        val state = (fields["State"] ?: fields["state"])?.trim()?.toIntOrNull()
+        return state == 0
+    }
+
     private fun executeGet(
         url: String,
         includeSession: Boolean,
         maxBytes: Int = 131_072,
-        updateSession: Boolean = true
+        updateSession: Boolean = true,
+        timeoutMs: Long? = null
     ): HiLinkHttpResponse {
         val builder = Request.Builder()
             .url(url)
@@ -890,9 +934,11 @@ class HuaweiHiLinkClient(
         }
         if (includeSession) {
             sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
-            sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
+            // WebUI public.js attaches __RequestVerificationToken only to POST requests; GETs are
+            // authorised by the SessionID cookie alone. Replaying a rotated token on a GET made
+            // E5576-class firmware answer 100003 for endpoints that work with the cookie only.
         }
-        return executeRequest(builder.build(), maxBytes, updateSession)
+        return executeRequest(builder.build(), maxBytes, updateSession, timeoutMs)
     }
 
     private suspend fun executePostXml(
@@ -971,12 +1017,17 @@ class HuaweiHiLinkClient(
         return retry(sessionManager.popOrPeekCsrfToken())
     }
 
-    private fun executeRequest(request: Request, maxBytes: Int, updateSession: Boolean): HiLinkHttpResponse {
+    private fun executeRequest(
+        request: Request,
+        maxBytes: Int,
+        updateSession: Boolean,
+        timeoutMs: Long? = null
+    ): HiLinkHttpResponse {
         val startNs = System.nanoTime()
         val hadCookieBefore = !request.header("Cookie").isNullOrBlank()
         val hadCsrfBefore = !request.header("__RequestVerificationToken").isNullOrBlank()
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            clientFor(timeoutMs).newCall(request).execute().use { response ->
                 val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
                 val setCookies = response.headers("Set-Cookie")
                 // HiLink rotates CSRF tokens in FIFO order through `…Tokenone` and `…TokenTwo`:
@@ -1048,8 +1099,21 @@ class HuaweiHiLinkClient(
                 reachable = false,
                 latencyMs = latencyMs,
                 errorType = errType,
-                errorMessage = errMsg
+                errorMessage = errMsg,
+                timedOut = e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
             )
+        }
+    }
+
+    /** Cached per-timeout OkHttp clients so a short probe timeout never changes the global one. */
+    private fun clientFor(timeoutMs: Long?): OkHttpClient {
+        if (timeoutMs == null) return httpClient
+        return timeoutClients.getOrPut(timeoutMs) {
+            httpClient.newBuilder()
+                .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                .connectTimeout(minOf(timeoutMs, 4_000L), TimeUnit.MILLISECONDS)
+                .build()
         }
     }
 
@@ -1132,7 +1196,8 @@ class HuaweiHiLinkClient(
             .toList()
     }
 
-    private fun extractMetaCsrfToken(html: String): String? = extractMetaCsrfTokens(html).singleOrNull()
+    /** Latest document token: the second meta tag is the one re-rendered after login. */
+    private fun extractMetaCsrfToken(html: String): String? = extractMetaCsrfTokens(html).lastOrNull()
 
     private fun extractScriptSrcs(html: String): List<String> {
         val regex = Regex("<script[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
