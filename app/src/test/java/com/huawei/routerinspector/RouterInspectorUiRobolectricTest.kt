@@ -2,6 +2,7 @@ package com.huawei.routerinspector
 
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -193,5 +194,23 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("traffic_period_monthly").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Месячная статистика").assertIsDisplayed()
+    }
+
+    @Test
+    fun `research screen opens from the dashboard and reuses the app session`() {
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dashboard_screen_list")
+            .performScrollToNode(hasTestTag("open_research_button"))
+        composeTestRule.onNodeWithTag("open_research_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Полное исследование").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Требуется вход в роутер").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("research_login_button").performScrollTo().assertIsDisplayed()
+        // The scanner never offers its own password form: it runs only on the app session.
+        composeTestRule.onNodeWithTag("research_start_button")
+            .performScrollTo()
+            .assertIsNotEnabled()
     }
 }

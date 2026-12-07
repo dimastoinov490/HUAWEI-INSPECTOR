@@ -28,6 +28,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     val snapshot: StateFlow<DiagnosticSnapshot> = repository.snapshot
 
+    val researchState = repository.researchState
+
     private val _hostInput = MutableStateFlow(repository.snapshot.value.targetHost)
     val hostInput: StateFlow<String> = _hostInput.asStateFlow()
 
@@ -240,6 +242,22 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             }
         }
     }
+
+    fun startResearch() {
+        viewModelScope.launch { repository.startResearch() }
+    }
+
+    fun resumeResearch() {
+        viewModelScope.launch { repository.resumeResearch() }
+    }
+
+    fun saveResearchReport() {
+        viewModelScope.launch { repository.saveResearchReport() }
+    }
+
+    fun researchJsonText(): String = repository.currentResearchReport()?.toJson().orEmpty()
+
+    fun researchText(): String = repository.currentResearchReport()?.toText().orEmpty()
 
     private fun startLockoutTicker(untilMillis: Long) {
         if (lockoutTickerJob?.isActive == true) return

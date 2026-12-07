@@ -9,6 +9,12 @@ import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
 import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
 import com.huawei.routerinspector.hilink.SavedCredentials
+import com.huawei.routerinspector.scanner.ResearchProgress
+import com.huawei.routerinspector.scanner.ResearchReport
+import com.huawei.routerinspector.scanner.ResearchReportStore
+import com.huawei.routerinspector.scanner.ResearchRunState
+import com.huawei.routerinspector.scanner.ResearchStatus
+import com.huawei.routerinspector.scanner.WebUiResearchScanner
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthProtocolKind
@@ -35,6 +41,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class RouterDiagnosticRepository(
     private val appContext: Context,
@@ -51,6 +60,12 @@ class RouterDiagnosticRepository(
     private val initialWifiConnected = NetworkUtils.isWifiOrEthernetConnected(appContext)
     private val initialGateway = NetworkUtils.detectWifiGatewayIp(appContext)
     private var lastAuthOutcome: HiLinkAuthOutcome? = null
+
+    private val researchReportStore = ResearchReportStore(appContext)
+    private var researchScanner: WebUiResearchScanner? = null
+
+    private val _researchState = MutableStateFlow(ResearchRunState())
+    val researchState: StateFlow<ResearchRunState> = _researchState.asStateFlow()
 
     private val _snapshot = MutableStateFlow(
         DiagnosticSnapshot(
@@ -272,6 +287,20 @@ class RouterDiagnosticRepository(
         )
         lastAuthOutcome = outcome
 
+        if (outcome is HiLinkAuthOutcome.Success) {
+            // A research run that paused on an expired session can now be continued by the user.
+            _researchState.update { state ->
+                if (state.report?.status == ResearchStatus.PAUSED_SESSION) {
+                    state.copy(
+                        requiresLogin = false,
+                        message = "Сессия восстановлена. Нажмите «Продолжить сканирование»."
+                    )
+                } else {
+                    state
+                }
+            }
+        }
+
         _snapshot.update { snap ->
             val updated = snap.copy(sessionInfo = sessionManager.sessionInfo.value)
             if (updated.timestampMillis != null) {
@@ -326,6 +355,159 @@ class RouterDiagnosticRepository(
                 )
                 updated.copy(diagnosticSteps = buildDiagnosticSteps(updated, null))
             }
+        }
+    }
+
+    /**
+     * Full WebUI research that reuses the app's authenticated session (no second login form).
+     * Pauses instead of failing when the router ends the session; [resumeResearch] continues it.
+     */
+    suspend fun startResearch() = runResearch(resume = false)
+
+    suspend fun resumeResearch() = runResearch(resume = true)
+
+    fun currentResearchReport(): ResearchReport? = _researchState.value.report
+
+    fun saveResearchReport(): List<String> {
+        val report = _researchState.value.report ?: return emptyList()
+        val files = researchReportStore.save(report)
+        _researchState.update { state ->
+            state.copy(
+                savedFiles = if (files.isEmpty()) state.savedFiles else files,
+                message = if (files.isEmpty()) {
+                    "Не удалось сохранить файлы отчёта"
+                } else {
+                    "Отчёт сохранён: ${files.joinToString(" и ")}"
+                }
+            )
+        }
+        return files
+    }
+
+    private suspend fun runResearch(resume: Boolean) {
+        if (_researchState.value.running) return
+
+        val session = sessionManager.sessionInfo.value
+        if (session.state != AuthSessionState.AUTHENTICATED) {
+            _researchState.update {
+                it.copy(
+                    requiresLogin = true,
+                    message = "Сканирование работает только в авторизованной сессии. Войдите в роутер и запустите снова."
+                )
+            }
+            return
+        }
+
+        val snap = _snapshot.value
+        val baseUrl = session.activeBaseUrl
+            ?: authRepository.resolveBaseUrl(
+                snap.targetHost,
+                snap.activeProtocolUsed?.lowercase(),
+                snap.protocolMode
+            )
+
+        if (!authRepository.verifyActiveSession(baseUrl)) {
+            _researchState.update {
+                it.copy(
+                    requiresLogin = true,
+                    message = "Сессия роутера неактивна. Войдите снова, чтобы запустить или продолжить исследование."
+                )
+            }
+            return
+        }
+
+        val resumable = researchScanner?.takeIf { it.hasResumableSession() }
+        if (resume && resumable == null) {
+            _researchState.update {
+                it.copy(
+                    requiresLogin = false,
+                    message = "Нет приостановленного сканирования. Запустите новое исследование."
+                )
+            }
+            return
+        }
+
+        val scanner = resumable ?: WebUiResearchScanner(
+            fetch = { path ->
+                hiLinkClient.authorizedGet(
+                    baseUrl = baseUrl,
+                    path = path,
+                    reloginProvider = { authRepository.tryAutoRelogin() },
+                    timeoutMs = RESEARCH_REQUEST_TIMEOUT_MS
+                )
+            }
+        ).also { researchScanner = it }
+
+        _researchState.update {
+            it.copy(
+                running = true,
+                requiresLogin = false,
+                message = null,
+                progress = ResearchProgress()
+            )
+        }
+
+        try {
+            val onProgress: (ResearchProgress) -> Unit = { progress ->
+                _researchState.update { it.copy(progress = progress) }
+            }
+            val rawReport = if (resume) {
+                scanner.resume(onProgress)
+            } else {
+                scanner.start(baseUrl, onProgress)
+            }
+            val report = rawReport.copy(context = buildResearchContext(baseUrl))
+            val files = if (
+                report.status == ResearchStatus.COMPLETED ||
+                report.status == ResearchStatus.PAUSED_SESSION
+            ) {
+                researchReportStore.save(report)
+            } else {
+                emptyList()
+            }
+            _researchState.update {
+                it.copy(
+                    running = false,
+                    report = report,
+                    savedFiles = files,
+                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION,
+                    message = when (report.status) {
+                        ResearchStatus.COMPLETED ->
+                            "Прочитано ${report.documents.size} документов, проверено ${report.endpoints.size} путей" +
+                                if (files.isEmpty()) "." else ". Отчёт сохранён."
+                        ResearchStatus.PAUSED_SESSION ->
+                            "Сессия роутера завершилась. Войдите снова и нажмите «Продолжить сканирование»."
+                        ResearchStatus.FAILED -> report.note
+                        else -> null
+                    }
+                )
+            }
+        } finally {
+            _researchState.update { it.copy(running = false) }
+        }
+    }
+
+    private fun buildResearchContext(baseUrl: String): Map<String, String> {
+        val snap = _snapshot.value
+        val session = sessionManager.sessionInfo.value
+        val device = snap.deviceInfo
+        return buildMap {
+            put("generatedBy", "Huawei Router Inspector — WebUiResearchScanner")
+            put("baseUrl", baseUrl)
+            put("sessionUser", session.username)
+            put("sessionState", session.state.name)
+            put(
+                "authProtocol",
+                "${session.authProfile.family.labelRu} / ${session.authProfile.protocolKind.labelRu}"
+            )
+            device.model.value?.let { put("model", it) }
+            device.manufacturer.value?.let { put("manufacturer", it) }
+            device.firmwareVersion.value?.let { put("firmware", it) }
+            device.webUiVersion.value?.let { put("webUiVersion", it) }
+            put("targetHost", snap.targetHost)
+            put("generatedAtLocal", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
+            put("scope", "HTML, JavaScript, XML/JSON и /api/ пути, доступные после входа")
+            put("methods", "GET (только чтение)")
         }
     }
 
@@ -952,5 +1134,9 @@ class RouterDiagnosticRepository(
             headers = HuaweiCryptoUtils.redactHeaders(headers),
             bodySnippet = bodySnippet?.let { HuaweiCryptoUtils.redactSensitiveText(it) }
         )
+    }
+
+    private companion object {
+        const val RESEARCH_REQUEST_TIMEOUT_MS = 5_000L
     }
 }

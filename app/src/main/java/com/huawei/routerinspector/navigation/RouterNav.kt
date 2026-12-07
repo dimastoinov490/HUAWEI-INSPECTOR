@@ -80,6 +80,7 @@ import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
+import com.huawei.routerinspector.ui.research.ResearchScreen
 import com.huawei.routerinspector.ui.settings.SettingsScreen
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
@@ -96,6 +97,7 @@ const val ROUTE_NETWORK = "network"
 const val ROUTE_TRAFFIC = "traffic"
 const val ROUTE_DEVICE = "device"
 const val ROUTE_DIAGNOSTICS = "diagnostics"
+const val ROUTE_RESEARCH = "research"
 const val ROUTE_WIFI = "wifi"
 const val ROUTE_SETTINGS = "settings"
 
@@ -167,6 +169,7 @@ fun RouterInspectorApp(
     val showLoginDialog by viewModel.showLoginDialog.collectAsStateWithLifecycle()
     val refreshInterval by viewModel.refreshInterval.collectAsStateWithLifecycle()
     val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
+    val researchState by viewModel.researchState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -378,7 +381,8 @@ fun RouterInspectorApp(
                                     onOpenWifi = { navController.navigate(ROUTE_WIFI) },
                                     onOpenTraffic = { navigateToTopLevel(ROUTE_TRAFFIC) },
                                     onOpenDevice = { navigateToTopLevel(ROUTE_DEVICE) },
-                                    onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) }
+                                    onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) },
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
                                 )
                             }
                             composable(ROUTE_NETWORK) {
@@ -435,6 +439,23 @@ fun RouterInspectorApp(
                                         copyToClipboard("HTTP Headers", viewModel.buildHeadersText())
                                     },
                                     onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
+                                )
+                            }
+                            composable(ROUTE_RESEARCH) {
+                                ResearchScreen(
+                                    snapshot = snapshot,
+                                    state = researchState,
+                                    onStart = viewModel::startResearch,
+                                    onResume = viewModel::resumeResearch,
+                                    onSaveReport = viewModel::saveResearchReport,
+                                    onCopyJson = {
+                                        copyToClipboard("Research JSON", viewModel.researchJsonText())
+                                    },
+                                    onCopyText = {
+                                        copyToClipboard("Research TXT", viewModel.researchText())
+                                    },
+                                    onOpenLogin = viewModel::openLoginDialog,
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                             composable(ROUTE_SETTINGS) {

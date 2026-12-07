@@ -63,6 +63,7 @@ fun DashboardScreen(
     onOpenTraffic: () -> Unit,
     onOpenDevice: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenResearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -307,6 +308,32 @@ fun DashboardScreen(
                     label = "Открыть диагностику",
                     onClick = onOpenDiagnostics,
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        item {
+            Panel(tone = if (isAuthenticated) Tone.INFO else Tone.MUTED) {
+                SectionTitle(text = "Полное исследование роутера")
+                Text(
+                    text = if (isAuthenticated) {
+                        "Авторизованный обход WebUI: страницы, подменю, HTML, JavaScript и API. " +
+                            "Только чтение, с отчётами JSON и TXT."
+                    } else {
+                        "Сканирование использует вашу сессию в приложении. Сначала войдите в роутер — " +
+                            "отдельный пароль сканер не запрашивает."
+                    },
+                    color = TextSecondary,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                SecondaryAction(
+                    label = if (isAuthenticated) "Открыть исследование" else "Войти и исследовать",
+                    onClick = onOpenResearch,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_research_button")
                 )
             }
         }
