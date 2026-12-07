@@ -128,6 +128,7 @@ data class ResearchRunState(
     val progress: ResearchProgress = ResearchProgress(),
     val report: ResearchReport? = null,
     val savedFiles: List<String> = emptyList(),
+    val exportedZipPath: String? = null,
     val message: String? = null,
     val requiresLogin: Boolean = false
 )

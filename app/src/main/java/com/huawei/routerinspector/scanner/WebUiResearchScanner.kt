@@ -62,6 +62,10 @@ class WebUiResearchScanner(
 
     private val menuItems = mutableListOf<ResearchMenuItem>()
     private val menuKeys = linkedSetOf<String>()
+
+    private val collectedResources = linkedMapOf<String, ByteArray>()
+    private val networkLog = mutableListOf<NetworkLogEntry>()
+    private var collectedBytesTotal = 0L
     private val uiControls = mutableListOf<ResearchUiControl>()
     private val uiControlKeys = linkedSetOf<String>()
     private val jsFiles = mutableListOf<ResearchJsFile>()
@@ -78,6 +82,12 @@ class WebUiResearchScanner(
     val isRunning: Boolean get() = status == ResearchStatus.RUNNING
 
     fun hasResumableSession(): Boolean = status == ResearchStatus.PAUSED_SESSION && queue.isNotEmpty()
+
+    /** Raw bodies collected during the run (path -> bytes). Secrets are NOT redacted here; redact at export. */
+    fun collectedResources(): Map<String, ByteArray> = collectedResources.toMap()
+
+    /** Diagnostic network log recorded during the run. */
+    fun networkLog(): List<NetworkLogEntry> = networkLog.toList()
 
     suspend fun start(
         baseUrl: String,
@@ -135,6 +145,9 @@ class WebUiResearchScanner(
         uiControlKeys.clear()
         jsFiles.clear()
         declaredCalls.clear()
+        collectedResources.clear()
+        networkLog.clear()
+        collectedBytesTotal = 0L
         baseUrl = ""
         startedAtMillis = 0L
         finishedAtMillis = null
@@ -207,6 +220,30 @@ class WebUiResearchScanner(
         return currentReport()
     }
 
+    private fun storeResource(path: String, bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        if (bytes.size > MAX_RESOURCE_BYTES) return
+        if (collectedBytesTotal + bytes.size > MAX_TOTAL_COLLECTED_BYTES) return
+        val key = path.trimStart('/')
+        if (collectedResources.containsKey(key)) return
+        collectedResources[key] = bytes
+        collectedBytesTotal += bytes.size
+    }
+
+    private fun sanitizeResourceName(path: String): String {
+        val base = path.trimStart('/').replace('/', '_')
+        val ext = when {
+            base.endsWith(".json", true) -> "json"
+            base.endsWith(".xml", true) -> "xml"
+            base.endsWith(".html", true) || base.endsWith(".htm", true) -> "html"
+            base.endsWith(".js", true) -> "js"
+            base.endsWith(".css", true) -> "css"
+            else -> "txt"
+        }
+        val safe = base.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
+        return if (safe.endsWith(".$ext", true)) safe else "$safe.$ext"
+    }
+
     private fun progress(currentPath: String): ResearchProgress =
         ResearchProgress(
             currentPath = currentPath,
@@ -220,6 +257,22 @@ class WebUiResearchScanner(
         val body = resp.body.orEmpty()
         val kind = detectKind(item.path, resp, body)
         val refs = extractReferences(item.path, body, kind)
+
+        storeResource(item.path, body.toByteArray(Charsets.UTF_8))
+        networkLog.add(
+            NetworkLogEntry(
+                url = resp.url,
+                method = "GET",
+                requestTimeMillis = System.currentTimeMillis(),
+                safeHeaders = SecretRedactor.redactHeaders(resp.headers),
+                requestParamsRedacted = "",
+                httpStatus = resp.statusCode,
+                apiErrorCode = resp.apiError?.code,
+                responseSnippetRedacted = SecretRedactor.redact(body.take(512)),
+                latencyMs = resp.latencyMs,
+                error = if (resp.reachable) null else (resp.errorMessage ?: resp.errorType)
+            )
+        )
 
         documents.add(
             ResearchDocument(
@@ -274,6 +327,23 @@ class WebUiResearchScanner(
             return
         }
         endpointProbes++
+
+        val body = resp.body.orEmpty()
+        storeResource("api-responses/${sanitizeResourceName(item.path)}", body.toByteArray(Charsets.UTF_8))
+        networkLog.add(
+            NetworkLogEntry(
+                url = resp.url,
+                method = "GET",
+                requestTimeMillis = System.currentTimeMillis(),
+                safeHeaders = SecretRedactor.redactHeaders(resp.headers),
+                requestParamsRedacted = "",
+                httpStatus = resp.statusCode,
+                apiErrorCode = resp.apiError?.code,
+                responseSnippetRedacted = SecretRedactor.redact(body.take(512)),
+                latencyMs = resp.latencyMs,
+                error = if (resp.reachable) null else (resp.errorMessage ?: resp.errorType)
+            )
+        )
 
         val format = when (HuaweiPayloadParser.detectFormat(resp.body)) {
             PayloadFormat.XML -> "XML"
@@ -863,6 +933,8 @@ class WebUiResearchScanner(
     }
 
     companion object {
+        const val MAX_RESOURCE_BYTES = 2 * 1024 * 1024
+        const val MAX_TOTAL_COLLECTED_BYTES = 64 * 1024 * 1024
         const val DEFAULT_MAX_DOCUMENTS = 120
         const val DEFAULT_MAX_ENDPOINT_PROBES = 160
         private const val MAX_DEPTH = 3

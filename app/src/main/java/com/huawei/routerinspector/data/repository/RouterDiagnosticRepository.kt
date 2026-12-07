@@ -11,6 +11,8 @@ import com.huawei.routerinspector.hilink.HuaweiSessionManager
 import com.huawei.routerinspector.hilink.SavedCredentials
 import com.huawei.routerinspector.scanner.ResearchProgress
 import com.huawei.routerinspector.scanner.ResearchReport
+import com.huawei.routerinspector.scanner.NetworkLogEntry
+import com.huawei.routerinspector.scanner.ResearchPackageExporter
 import com.huawei.routerinspector.scanner.ResearchReportStore
 import com.huawei.routerinspector.scanner.ResearchRunState
 import com.huawei.routerinspector.scanner.ResearchStatus
@@ -62,7 +64,10 @@ class RouterDiagnosticRepository(
     private var lastAuthOutcome: HiLinkAuthOutcome? = null
 
     private val researchReportStore = ResearchReportStore(appContext)
+    private val researchPackageExporter = ResearchPackageExporter(appContext)
     private var researchScanner: WebUiResearchScanner? = null
+    private var collectedResources: Map<String, ByteArray> = emptyMap()
+    private var collectedNetworkLog: List<NetworkLogEntry> = emptyList()
 
     private val _researchState = MutableStateFlow(ResearchRunState())
     val researchState: StateFlow<ResearchRunState> = _researchState.asStateFlow()
@@ -384,6 +389,37 @@ class RouterDiagnosticRepository(
         return files
     }
 
+    fun exportResearchPackage(): String? {
+        val report = _researchState.value.report ?: return null
+        val snap = _snapshot.value
+        val deviceInfo = buildMap<String, String> {
+            snap.deviceInfo.model.value?.let { put("model", it) }
+            snap.deviceInfo.manufacturer.value?.let { put("manufacturer", it) }
+            snap.deviceInfo.firmwareVersion.value?.let { put("firmware", it) }
+            snap.deviceInfo.webUiVersion.value?.let { put("webUiVersion", it) }
+            put("baseUrl", report.baseUrl)
+        }
+        val result = researchPackageExporter.export(
+            ResearchPackageExporter.Input(
+                report = report,
+                rawResources = collectedResources,
+                networkLog = collectedNetworkLog,
+                deviceInfo = deviceInfo
+            )
+        )
+        _researchState.update { state ->
+            state.copy(
+                exportedZipPath = if (result.errors.isEmpty()) result.zipPath else state.exportedZipPath,
+                message = if (result.errors.isEmpty()) {
+                    "ZIP создан: ${result.zipPath} (${result.fileCount} файлов, ${result.totalBytes} Б)"
+                } else {
+                    "ZIP создан с ошибками: ${result.errors.joinToString("; ")}"
+                }
+            )
+        }
+        return result.zipPath
+    }
+
     private suspend fun runResearch(resume: Boolean) {
         if (_researchState.value.running) return
 
@@ -456,6 +492,8 @@ class RouterDiagnosticRepository(
             } else {
                 scanner.start(baseUrl, onProgress)
             }
+            collectedResources = scanner.collectedResources()
+            collectedNetworkLog = scanner.networkLog()
             val report = rawReport.copy(context = buildResearchContext(baseUrl))
             val files = if (
                 report.status == ResearchStatus.COMPLETED ||
