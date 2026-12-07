@@ -3,6 +3,8 @@ package com.huawei.routerinspector.scanner
 import android.content.Context
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -11,7 +13,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
-/** Research archive writer. Source data is retained except for authentication material. */
+/** Research archive writer. Source documents are preserved except for authentication material. */
 class ResearchPackageExporter(private val context: Context) {
     data class Input(
         val report: ResearchReport,
@@ -38,15 +40,15 @@ class ResearchPackageExporter(private val context: Context) {
         input.rawResources.forEach { (source, bytes) ->
             val path = normalizePath(source)
             if (path == null) { skipped += "$source: unsafe resource path"; return@forEach }
-            val target = if (path.startsWith("api-responses/")) "research-package/$path" else
-                "research-package/webui/${webuiKindDir(path)}/$path"
-            val safeTarget = normalizePath(target)
-            if (safeTarget == null) { skipped += "$source: unsafe archive path"; return@forEach }
-            // Preserve bytes exactly for decoding/encoding round-trips of valid UTF-8 text resources.
-            val content = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString() } catch (_: Exception) {
+            val content = try {
+                Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+            } catch (_: Exception) {
                 skipped += "$source: resource is not valid UTF-8 text"; return@forEach
             }
-            add(safeTarget, source, content)
+            val target = if (path.startsWith("api-responses/")) "research-package/$path"
+                else "research-package/webui/${webuiKindDir(path)}/$path"
+            add(target, source, content)
             if (path.startsWith("api-responses/")) {
                 val name = path.removePrefix("api-responses/")
                 add("research-package/${sectionForPath(name)}/$name", source, content)
@@ -60,36 +62,49 @@ class ResearchPackageExporter(private val context: Context) {
         add("research-package/errors/errors.json", "errors", buildErrorsJson(input.report))
 
         val content = mutableListOf<Payload>()
-        var used = 0L
-        payloads.values.forEach { p -> when {
-            p.bytes.size > MAX_RESOURCE_BYTES -> skipped += "${p.source}: exceeds per-resource limit ($MAX_RESOURCE_BYTES bytes)"
-            used + p.bytes.size > MAX_PACKAGE_BYTES -> skipped += "${p.source}: exceeds package limit ($MAX_PACKAGE_BYTES bytes)"
-            else -> { content += p; used += p.bytes.size }
-        } }
-        val sourceCount = input.rawResources.size
-        val contentRecords = content.map { Record(it.path, it.bytes.size.toLong(), sha256(it.bytes)) }
-        val manifestBytes = AuthMaterialFilter.redactAuthentication(buildManifest(input, sourceCount, contentRecords, skipped)).toByteArray(Charsets.UTF_8)
-        if (manifestBytes.size > MAX_RESOURCE_BYTES || used + manifestBytes.size > MAX_PACKAGE_BYTES)
-            return Result("", 0, 0, errors + "Manifest cannot fit within package limits" + skipped)
-        val manifestPayload = Payload(MANIFEST_PATH, manifestBytes, "manifest")
-        val checksumRecords = contentRecords + Record(MANIFEST_PATH, manifestBytes.size.toLong(), sha256(manifestBytes))
-        val checksumBytes = checksumRecords.joinToString("\n") { "${it.sha256}  ${it.path.removePrefix("research-package/")}" }.plus("\n").toByteArray(Charsets.UTF_8)
-        if (checksumBytes.size > MAX_RESOURCE_BYTES || used + manifestBytes.size + checksumBytes.size > MAX_PACKAGE_BYTES)
-            return Result("", 0, 0, errors + "Checksums cannot fit within package limits" + skipped)
-        val checksumPayload = Payload(CHECKSUM_PATH, checksumBytes, "checksums")
+        var contentBytes = 0L
+        payloads.values.forEach { p ->
+            when {
+                p.bytes.size.toLong() > MAX_RESOURCE_BYTES -> skipped += "${p.source}: exceeds per-resource limit ($MAX_RESOURCE_BYTES bytes)"
+                else -> { content += p; contentBytes += p.bytes.size }
+            }
+        }
+
+        // Reserve room for manifest and checksum; if needed, omit tail entries explicitly rather
+        // than failing the whole archive or producing a package over the advertised byte budget.
+        var metadata: Metadata
+        while (true) {
+            val contentRecords = content.map { Record(it.path, it.bytes.size.toLong(), sha256(it.bytes)) }
+            metadata = makeMetadata(input, contentRecords, skipped, contentBytes)
+            if (metadata.totalBytes <= MAX_PACKAGE_BYTES && metadata.manifest.size.toLong() <= MAX_RESOURCE_BYTES &&
+                metadata.checksums.size.toLong() <= MAX_RESOURCE_BYTES) break
+            val removed = content.removeLastOrNull()
+                ?: return Result("", 0, 0, errors + "Manifest/checksum cannot fit within package limits" + skipped)
+            contentBytes -= removed.bytes.size
+            skipped += "${removed.source}: omitted to keep package within $MAX_PACKAGE_BYTES bytes"
+        }
 
         val directory = File(context.getExternalFilesDir(null) ?: context.filesDir, DIRECTORY_NAME)
         if (!directory.exists() && !directory.mkdirs()) return Result("", 0, 0, errors + "Cannot create export directory" + skipped)
-        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(Date(input.report.finishedAtMillis ?: input.report.startedAtMillis))
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
+            .format(Date(input.report.finishedAtMillis ?: input.report.startedAtMillis))
         var destination: File
         var suffix = 0
-        do { destination = File(directory, "huawei-research-package-$stamp${if (suffix == 0) "" else "-$suffix"}.zip"); suffix++ } while (destination.exists())
+        do {
+            destination = File(directory, "huawei-research-package-$stamp${if (suffix == 0) "" else "-$suffix"}.zip")
+            suffix++
+        } while (destination.exists())
         if (!destination.createNewFile()) return Result("", 0, 0, errors + "Cannot reserve a unique output archive" + skipped)
+
+        val payloadsToWrite = content + Payload(MANIFEST_PATH, metadata.manifest, "manifest") +
+            Payload(CHECKSUM_PATH, metadata.checksums, "checksums")
         val records = mutableListOf<Record>()
         try {
             ZipOutputStream(FileOutputStream(destination)).use { zip ->
-                (content + manifestPayload + checksumPayload).forEach { p ->
-                    zip.putNextEntry(ZipEntry(p.path)); zip.write(p.bytes); zip.closeEntry()
+                payloadsToWrite.forEach { p ->
+                    zip.putNextEntry(ZipEntry(p.path))
+                    zip.write(p.bytes)
+                    zip.closeEntry()
                     records += Record(p.path, p.bytes.size.toLong(), sha256(p.bytes))
                 }
             }
@@ -99,7 +114,9 @@ class ResearchPackageExporter(private val context: Context) {
                 records.forEach { expected ->
                     val entry = zip.getEntry(expected.path) ?: error("Missing ZIP entry ${expected.path}")
                     val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                    check(bytes.size.toLong() == expected.size && sha256(bytes) == expected.sha256) { "ZIP verification failed for ${expected.path}" }
+                    check(bytes.size.toLong() == expected.size && sha256(bytes) == expected.sha256) {
+                        "ZIP verification failed for ${expected.path}"
+                    }
                 }
             }
             return Result(destination.absolutePath, records.size, records.sumOf { it.size }, errors + skipped)
@@ -109,8 +126,45 @@ class ResearchPackageExporter(private val context: Context) {
         }
     }
 
+    private data class Metadata(val manifest: ByteArray, val checksums: ByteArray, val totalBytes: Long)
+    private fun makeMetadata(input: Input, records: List<Record>, skipped: List<String>, contentBytes: Long): Metadata {
+        val reasons = (skipped + input.report.errors +
+            input.report.probeLimitPaths.map { "probe limit: $it" } +
+            input.report.skippedPaths.map { "intentionally not requested: $it" } +
+            listOfNotNull(input.report.note.takeIf { it.contains("предел", ignoreCase = true) }))
+            .distinct()
+        val complete = reasons.isEmpty() && records.size >= input.rawResources.size
+        var total = contentBytes
+        var manifest = ByteArray(0)
+        var checksums = ByteArray(0)
+        repeat(8) {
+            val files = records.joinToString(",") {
+                "{\"path\":${json(it.path.removePrefix("research-package/"))},\"size\":${it.size},\"sha256\":${json(it.sha256)}}"
+            }
+            val reasonsJson = reasons.joinToString(",") { json(it) }
+            val skippedJson = skipped.distinct().joinToString(",") { json(it) }
+            val manifestText = "{\"resourcesFound\":${input.report.documents.size}," +
+                "\"resourcesProvided\":${input.rawResources.size},\"sourceResourcesIncluded\":${records.map { it.path }.distinct().count { !it.contains("/research-package/") }}," +
+                "\"archiveEntryCount\":${records.size + 2},\"archiveUncompressedBytes\":$total," +
+                "\"complete\":$complete,\"files\":[$files]," +
+                "\"metadataNotSelfListed\":[\"manifest.json\",\"checksums/sha256.txt\"]," +
+                "\"skippedResources\":[$skippedJson],\"incompleteReasons\":[$reasonsJson]}"
+            manifest = AuthMaterialFilter.redactAuthentication(manifestText).toByteArray(Charsets.UTF_8)
+            val checksumRecords = records + Record(MANIFEST_PATH, manifest.size.toLong(), sha256(manifest))
+            checksums = checksumRecords.joinToString("\n") {
+                "${it.sha256}  ${it.path.removePrefix("research-package/")}"
+            }.plus("\n").toByteArray(Charsets.UTF_8)
+            val calculated = contentBytes + manifest.size + checksums.size
+            if (calculated == total) return Metadata(manifest, checksums, calculated)
+            total = calculated
+        }
+        val calculated = contentBytes + manifest.size + checksums.size
+        return Metadata(manifest, checksums, calculated)
+    }
+
     private fun normalizePath(path: String): String? {
-        if (path.isBlank() || path.startsWith('/') || path.startsWith('\\') || Regex("^[A-Za-z]:").containsMatchIn(path)) return null
+        if (path.isBlank() || path.startsWith('/') || path.startsWith('\\') ||
+            Regex("^[A-Za-z]:").containsMatchIn(path) || path.contains('%')) return null
         val parts = path.replace('\\', '/').split('/')
         if (parts.any { it.isBlank() || it == "." || it == ".." || it.contains('\u0000') }) return null
         return parts.joinToString("/")
@@ -124,11 +178,9 @@ class ResearchPackageExporter(private val context: Context) {
     }
     private fun buildDeviceJson(input: Input) = jsonObject(input.deviceInfo + input.report.context.filterKeys { it in DEVICE_KEYS })
     private fun buildNetworkLogJson(log: List<NetworkLogEntry>) = log.joinToString(prefix = "[\n", postfix = "\n]\n", separator = ",\n") { e ->
-        val safeHeaders = e.safeHeaders.mapValues { (name, value) ->
-            if (name.equals("cookie", true) || name.equals("set-cookie", true) || name.contains("authorization", true) || name.contains("csrf", true) || name.contains("session", true)) "[AUTH_REDACTED]" else value
-        }
+        val headers = e.safeHeaders.mapValues { (name, value) -> AuthMaterialFilter.redactHeader(name, value) }
         "{\"url\":${json(e.url)},\"method\":${json(e.method)},\"requestTimeMillis\":${e.requestTimeMillis}," +
-            "\"safeHeaders\":${jsonObject(safeHeaders)},\"requestParamsRedacted\":${json(e.requestParamsRedacted)}," +
+            "\"safeHeaders\":${jsonObject(headers)},\"requestParamsRedacted\":${json(e.requestParamsRedacted)}," +
             "\"httpStatus\":${e.httpStatus ?: "null"},\"apiErrorCode\":${json(e.apiErrorCode)},\"latencyMs\":${e.latencyMs}," +
             "\"error\":${json(e.error)},\"responseSnippetRedacted\":${json(e.responseSnippetRedacted)}}"
     }
@@ -136,23 +188,18 @@ class ResearchPackageExporter(private val context: Context) {
         "{\"id\":${json(c.id)},\"title\":${json(c.title)},\"section\":${json(c.section)},\"api\":${json(c.api)},\"status\":${json(c.status.name)},\"note\":${json(c.note)}}"
     }
     private fun buildErrorsJson(report: ResearchReport) = report.errors.joinToString(prefix = "[\n", postfix = "\n]\n", separator = ",\n") { json(it) }
-    private fun buildManifest(input: Input, sourceCount: Int, records: List<Record>, skipped: List<String>): String {
-        val reasons = skipped + input.report.probeLimitPaths.map { "probe limit: $it" } + input.report.skippedPaths.map { "intentionally not probed: $it" }
-        val complete = reasons.isEmpty()
-        return "{\"model\":${json(input.deviceInfo["model"] ?: input.report.context["model"])}," +
-            "\"firmware\":${json(input.deviceInfo["firmware"] ?: input.report.context["firmware"])}," +
-            "\"webUi\":${json(input.deviceInfo["webUiVersion"] ?: input.report.context["webUiVersion"])}," +
-            "\"resourcesFound\":${input.report.documents.size},\"resourcesProvided\":$sourceCount,\"resourcesDownloaded\":$sourceCount," +
-            "\"endpointsChecked\":${input.report.endpoints.size},\"complete\":$complete," +
-            "\"files\":[${records.joinToString(",") { "{\"path\":${json(it.path.removePrefix("research-package/"))},\"size\":${it.size},\"sha256\":${json(it.sha256)}}" }}]," +
-            "\"skipped\":[${skipped.joinToString(",") { json(it) }}]," +
-            "\"incompleteReasons\":[${reasons.distinct().joinToString(",") { json(it) }}]}"
-    }
     private fun jsonObject(values: Map<String, String>) = values.toSortedMap().entries.joinToString(prefix = "{", postfix = "}") { "${json(it.key)}:${json(it.value)}" }
     private fun json(value: String?): String {
         if (value == null) return "null"
         val safe = AuthMaterialFilter.redactAuthentication(value)
-        return buildString { append('"'); safe.forEach { c -> when (c) { '"' -> append("\\\""); '\\' -> append("\\\\"); '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t"); else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c) } }; append('"') }
+        return buildString {
+            append('"')
+            safe.forEach { c -> when (c) {
+                '"' -> append("\\\""); '\\' -> append("\\\\"); '\n' -> append("\\n"); '\r' -> append("\\r"); '\t' -> append("\\t")
+                else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+            } }
+            append('"')
+        }
     }
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 

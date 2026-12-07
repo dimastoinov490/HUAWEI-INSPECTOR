@@ -1,8 +1,8 @@
 package com.huawei.routerinspector.scanner
 
 /**
- * Narrow export boundary for authentication material only. Technical identifiers and payload values
- * (IMEI/IMSI/ICCID, MAC addresses, phone numbers and SMS content) are intentionally left intact.
+ * Removes authentication material only. Router identifiers, contact data and technical values are
+ * preserved, including IMEI/IMSI/ICCID, MAC addresses, phone numbers and SMS content.
  */
 internal object AuthMaterialFilter {
     private const val AUTH_KEY = "(?:admin(?:istrator)?[_-]?)?(?:password|passwd|pwd)|session(?:id|_id)?|jsessionid|cookie|set-cookie|csrf(?:token)?|authorization|proxy-authorization|access[_-]?token|auth[_-]?token|bearer"
@@ -11,6 +11,7 @@ internal object AuthMaterialFilter {
     private val authAttribute = Regex("(?i)(\\b(?:$AUTH_KEY)\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)")
     private val sensitiveInput = Regex("(?is)<input\\b(?=[^>]*(?:name|id)\\s*=\\s*(['\\\"]?)$AUTH_KEY\\1)[^>]*>")
     private val inputValue = Regex("(?i)(\\bvalue\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)")
+    private val xmlHeader = Regex("(?is)<(?:[\\w.-]+:)?(?:header|item|entry)\\b(?=[^>]*(?:name|key)\\s*=\\s*(['\\\"]?)(?:authorization|proxy-authorization|cookie|set-cookie|csrf(?:token)?|session(?:id|_id)?|x-[\\w-]*token)\\1)[^>]*>.*?</(?:[\\w.-]+:)?(?:header|item|entry)\\s*>")
     private val authHeader = Regex("(?im)(\\b(?:authorization|proxy-authorization|cookie|set-cookie)\\s*:\\s*)[^\\r\\n]+")
     private val bearer = Regex("(?i)(\\bBearer\\s+)[A-Za-z0-9._~+/-]+=*")
     private val userInfo = Regex("(?i)(https?://)[^/@\\s]+:[^/@\\s]+@")
@@ -25,6 +26,9 @@ internal object AuthMaterialFilter {
                 inputValue.replace(tag.value) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
             }
             out = xmlAuthElement.replace(out) { m -> "<${m.groupValues[1]}${m.groupValues[2]}>[AUTH_REDACTED]</${m.groupValues[1]}>" }
+            out = xmlHeader.replace(out) { tag ->
+                Regex("(?i)(\\bvalue\\s*=\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s>]+)").replace(tag.value) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
+            }
             out = keyValue.replace(out) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
             out = authAttribute.replace(out) { m -> m.groupValues[1] + preserveQuotes(m.groupValues[2]) }
             if (out == previous) return@repeat
@@ -33,6 +37,14 @@ internal object AuthMaterialFilter {
         out = bearer.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]" }
         out = userInfo.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]@" }
         return queryAuth.replace(out) { "${it.groupValues[1]}[AUTH_REDACTED]" }
+    }
+
+    fun redactHeader(name: String, value: String): String {
+        if (name.equals("authorization", true) || name.equals("proxy-authorization", true) ||
+            name.equals("cookie", true) || name.equals("set-cookie", true) ||
+            name.contains("csrf", true) || name.contains("session", true) || name.contains("token", true)
+        ) return "[AUTH_REDACTED]"
+        return redactAuthentication(value)
     }
 
     private fun preserveQuotes(value: String): String = when {
