@@ -144,6 +144,8 @@ data class ResearchReport(
     val documents: List<ResearchDocument> = emptyList(),
     val endpoints: List<ResearchEndpoint> = emptyList(),
     val skippedPaths: List<String> = emptyList(),
+    /** Paths that were never probed because the per-run probe budget was exhausted. */
+    val probeLimitPaths: List<String> = emptyList(),
     val errors: List<String> = emptyList(),
     val note: String = "",
     val context: Map<String, String> = emptyMap(),
@@ -192,6 +194,7 @@ data class ResearchReport(
         sb.append("    \"catalogEntries\": ").append(catalog.size).append(",\n")
         sb.append("    \"confirmedOnRouter\": ").append(confirmedCount).append(",\n")
         sb.append("    \"skippedPaths\": ").append(skippedPaths.size).append(",\n")
+        sb.append("    \"probeLimitPaths\": ").append(probeLimitPaths.size).append(",\n")
         sb.append("    \"errors\": ").append(errors.size).append("\n")
         sb.append("  },\n")
 
@@ -288,6 +291,7 @@ data class ResearchReport(
         }
 
         sb.append("  \"skippedPaths\": ").append(jsonStringArray(skippedPaths)).append(",\n")
+        sb.append("  \"probeLimitPaths\": ").append(jsonStringArray(probeLimitPaths)).append(",\n")
         sb.append("  \"errors\": ").append(jsonStringArray(errors)).append(",\n")
         sb.append("  \"safety\": {\n")
         sb.append("    \"readOnly\": true,\n")
@@ -338,6 +342,7 @@ data class ResearchReport(
         appendLine("API, объявленных в JS: ${declaredApiCalls.size}")
         appendLine("Записей в каталоге функций: ${catalog.size}")
         appendLine("Пропущено намеренно: ${skippedPaths.size}")
+        appendLine("Не опрошено из-за лимита: ${probeLimitPaths.size}")
         appendLine("Ошибок: ${errors.size}")
         appendLine()
         appendLine("[Каталог функций по статусам]")
@@ -440,6 +445,11 @@ data class ResearchReport(
             appendLine()
             appendLine("[Намеренно не опрашивалось]")
             skippedPaths.forEach { appendLine("$it — потенциально опасная операция, GET не выполнялся") }
+        }
+        if (probeLimitPaths.isNotEmpty()) {
+            appendLine()
+            appendLine("[Не опрошено из-за лимита]")
+            probeLimitPaths.forEach { appendLine("$it — исчерпан лимит опроса, GET не выполнялся") }
         }
         if (errors.isNotEmpty()) {
             appendLine()

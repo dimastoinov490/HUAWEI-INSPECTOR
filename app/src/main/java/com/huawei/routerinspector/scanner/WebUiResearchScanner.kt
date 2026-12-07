@@ -4,6 +4,7 @@ import com.huawei.routerinspector.hilink.HiLinkHttpResponse
 import com.huawei.routerinspector.hilink.HuaweiPayloadParser
 import com.huawei.routerinspector.hilink.PayloadFormat
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
+import kotlin.math.abs
 
 /**
  * Read-only WebUI researcher that runs on the **already authorized** app session.
@@ -56,6 +57,7 @@ class WebUiResearchScanner(
     private val endpoints = linkedMapOf<String, EndpointAccumulator>()
     private val endpointResults = linkedMapOf<String, ResearchEndpoint>()
     private val skippedPaths = linkedSetOf<String>()
+    private val probeLimitPaths = linkedSetOf<String>()
     private val errors = mutableListOf<String>()
 
     private val menuItems = mutableListOf<ResearchMenuItem>()
@@ -107,6 +109,7 @@ class WebUiResearchScanner(
             documents = documents.toList(),
             endpoints = endpointResults.values.toList(),
             skippedPaths = skippedPaths.toList(),
+            probeLimitPaths = probeLimitPaths.toList(),
             errors = errors.toList(),
             note = note,
             menuItems = menuItems.toList(),
@@ -124,6 +127,7 @@ class WebUiResearchScanner(
         endpoints.clear()
         endpointResults.clear()
         skippedPaths.clear()
+        probeLimitPaths.clear()
         errors.clear()
         menuItems.clear()
         menuKeys.clear()
@@ -181,8 +185,18 @@ class WebUiResearchScanner(
             if (status == ResearchStatus.RUNNING) {
                 status = ResearchStatus.COMPLETED
                 finishedAtMillis = System.currentTimeMillis()
+                val limits = buildString {
+                    if (documentLimitReached) {
+                        append(" Предел документов ($maxDocuments) достигнут: часть ссылок не читалась.")
+                    }
+                    if (probeLimitPaths.isNotEmpty()) {
+                        append(" Опрос API остановлен на лимите $maxEndpointProbes; не опрошено путей: ")
+                        append(probeLimitPaths.size).append(".")
+                    }
+                }
                 note = "Сканирование завершено: прочитано ${documents.size} документов, " +
-                    "проверено ${endpointResults.size} путей, в каталоге ${buildCatalog().size} записей"
+                    "проверено ${endpointResults.size} путей, в каталоге ${buildCatalog().size} записей." +
+                    limits
             }
         } catch (t: Throwable) {
             status = ResearchStatus.FAILED
@@ -254,7 +268,9 @@ class WebUiResearchScanner(
         accumulator.discoveredIn.add(item.discoveredIn)
 
         if (endpointProbes >= maxEndpointProbes) {
-            skippedPaths.add(item.path)
+            // Kept apart from `skippedPaths`: this path was not requested because of the probe
+            // budget, not because it looked destructive.
+            probeLimitPaths.add(item.path)
             return
         }
         endpointProbes++
@@ -377,6 +393,21 @@ class WebUiResearchScanner(
             )
         }
 
+        TEXTAREA_REGEX.findAll(body).forEach { match ->
+            if (uiControls.size >= MAX_UI_CONTROLS) return@forEach
+            val attributes = parseAttributes(match.groupValues[1])
+            addControl(
+                ResearchUiControl(
+                    page = page,
+                    kind = "многострочное поле",
+                    name = attributes["name"] ?: attributes["id"],
+                    label = (attributes["placeholder"]
+                        ?: attributes["aria-label"]
+                        ?: attributes["title"])?.take(80)
+                )
+            )
+        }
+
         BUTTON_REGEX.findAll(body).forEach { match ->
             if (uiControls.size >= MAX_UI_CONTROLS) return@forEach
             val attributes = parseAttributes(match.groupValues[1])
@@ -415,14 +446,13 @@ class WebUiResearchScanner(
             val end = (match.range.last + DECLARED_CALL_WINDOW).coerceAtMost(text.length - 1)
             if (end <= start) return@forEach
             val window = text.substring(start, end + 1)
-            val upper = window.uppercase()
-            val declaredMethod = when {
-                upper.contains("POST") -> "POST"
-                upper.contains("PUT") -> "PUT"
-                upper.contains("DELETE") -> "DELETE"
-                upper.contains("GET") -> "GET"
-                else -> "не указан"
-            }
+            // Whole words only: `INPUT` used to match "PUT" and `getElementById` used to match
+            // "GET", which mislabelled the declared method of nearby API calls.
+            val anchor = match.range.first - start
+            val declaredMethod = METHOD_TOKEN_REGEX.findAll(window)
+                .minByOrNull { abs(it.range.first - anchor) }
+                ?.groupValues?.get(1)?.uppercase()
+                ?: "не указан"
             val requestFields = REQUEST_TAG_REGEX.findAll(window)
                 .map { it.groupValues[1] }
                 .filter { it.lowercase() !in NON_REQUEST_TAGS }
@@ -461,6 +491,13 @@ class WebUiResearchScanner(
         fun nextId(): String = "C" + (++index).toString().padStart(3, '0')
 
         documents.filter { it.kind == "HTML" }.forEach { page ->
+            // A linked page the firmware does not serve is not a found function: 404 pages are
+            // reported as unsupported so the catalog never claims a page that does not exist.
+            val pageStatus = when {
+                page.statusCode in 200..299 -> CatalogStatus.FOUND
+                page.statusCode == 404 -> CatalogStatus.UNSUPPORTED
+                else -> CatalogStatus.UNKNOWN
+            }
             entries.add(
                 ResearchCatalogEntry(
                     id = nextId(),
@@ -470,9 +507,13 @@ class WebUiResearchScanner(
                     purpose = "Документ WebUI; назначение подтверждается только на устройстве",
                     api = null,
                     params = emptyList(),
-                    status = CatalogStatus.FOUND,
-                    note = "Прочитана в авторизованной сессии, HTTP ${page.statusCode ?: "—"}, " +
-                        "ссылок: ${page.linksFound}, API: ${page.apiPathsFound}"
+                    status = pageStatus,
+                    note = if (pageStatus == CatalogStatus.FOUND) {
+                        "Прочитана в авторизованной сессии, HTTP ${page.statusCode}, " +
+                            "ссылок: ${page.linksFound}, API: ${page.apiPathsFound}"
+                    } else {
+                        "Прошивка не отдала страницу по ссылке из WebUI (HTTP ${page.statusCode ?: "—"})"
+                    }
                 )
             )
         }
@@ -539,6 +580,9 @@ class WebUiResearchScanner(
                             if (skippedPaths.contains(call.path)) {
                                 append(". GET не выполнялся: сканер не запрашивает потенциально изменяющие операции")
                             }
+                            if (probeLimitPaths.contains(call.path)) {
+                                append(". GET не выполнялся: исчерпан лимит опроса ($maxEndpointProbes путей)")
+                            }
                         }
                     )
                 )
@@ -558,6 +602,25 @@ class WebUiResearchScanner(
                         params = emptyList(),
                         status = CatalogStatus.API_IDENTIFIED,
                         note = "Обнаружено как потенциально изменяющая операция; сканер не запрашивал этот путь"
+                    )
+                )
+            }
+
+        probeLimitPaths
+            .filter { path -> endpointResults.keys.none { it == path } && declaredCalls.keys.none { it.substringBefore('|') == path } }
+            .forEach { path ->
+                entries.add(
+                    ResearchCatalogEntry(
+                        id = nextId(),
+                        title = titleFromPath(path),
+                        section = sectionFor(path),
+                        page = null,
+                        purpose = purposeFor(path),
+                        api = path,
+                        params = emptyList(),
+                        status = CatalogStatus.API_IDENTIFIED,
+                        note = "Путь найден в WebUI, но GET не выполнялся: исчерпан лимит опроса " +
+                            "($maxEndpointProbes путей за запуск)"
                     )
                 )
             }
@@ -589,11 +652,13 @@ class WebUiResearchScanner(
     private fun enqueue(path: String, kind: ItemKind, depth: Int, discoveredIn: String) {
         if (path.isBlank()) return
         val normalized = normalize(path) ?: return
-        if (depth > MAX_DEPTH) return
+        // Checked before the depth limit: a destructive link must be reported even when it sits
+        // deeper than the scanner is willing to crawl.
         if (isBlocked(normalized)) {
             skippedPaths.add(normalized)
             return
         }
+        if (depth > MAX_DEPTH) return
         when (kind) {
             ItemKind.DOCUMENT -> if (!isDocumentPath(normalized) || visitedDocuments.contains(normalized)) return
             ItemKind.ENDPOINT -> if (endpointResults.containsKey(normalized)) return
@@ -791,7 +856,10 @@ class WebUiResearchScanner(
 
     private fun isBlocked(path: String): Boolean {
         val lower = path.lowercase()
-        return BLOCKED_FRAGMENTS.any { lower.contains(it) }
+        if (BLOCKED_FRAGMENTS.any { lower.contains(it) }) return true
+        // `update` counts only as a whole segment. `/api/online-update/update` is blocked, while the
+        // read-only `/api/online-update/status` must stay reachable for the firmware section.
+        return lower.split('/').any { it == "update" }
     }
 
     companion object {
@@ -829,8 +897,11 @@ class WebUiResearchScanner(
          */
         private val BLOCKED_FRAGMENTS = listOf(
             "reboot", "reset", "factory", "restore", "backup", "upgrade", "firmware",
-            "update", "logout", "plmn-list", "erase", "delete", "unlock",
-            "simlock", "pin-manage", "pin_enable", "disconnect", "dialup/connect"
+            "logout", "plmn-list", "erase", "delete", "unlock",
+            "simlock", "pin-manage", "pin_enable", "disconnect", "dialup/connect",
+            // `update` itself is matched as a whole path segment in [isBlocked] so that
+            // `/api/online-update/status` (read-only) is still probed.
+            "online-update/update"
         )
 
         /** Huawei HiLink API families, used only to group catalog entries by WebUI section. */
@@ -886,6 +957,7 @@ class WebUiResearchScanner(
         )
         private val FORM_REGEX = Regex("<form\\b([^>]*)>", RegexOption.IGNORE_CASE)
         private val INPUT_REGEX = Regex("<input\\b([^>]*)>", RegexOption.IGNORE_CASE)
+        private val TEXTAREA_REGEX = Regex("<textarea\\b([^>]*)>", RegexOption.IGNORE_CASE)
         private val SELECT_REGEX = Regex(
             "<select\\b([^>]*)>(.*?)</select>",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
@@ -906,6 +978,12 @@ class WebUiResearchScanner(
         )
         private val API_CALL_REGEX = Regex(
             "[\"'(]((?:/api/|/config/)[A-Za-z0-9_./\\\\-]+)"
+        )
+        // HEAD is deliberately absent: `<head>` in HTML markup matched it and stole the token
+        // from the real `type: "GET"` next to the path. HiLink scripts use none of HEAD.
+        private val METHOD_TOKEN_REGEX = Regex(
+            "\\b(GET|POST|PUT|DELETE|PATCH)\\b",
+            RegexOption.IGNORE_CASE
         )
         private val REQUEST_TAG_REGEX = Regex(
             "<\\s*/?\\s*([A-Za-z][A-Za-z0-9_.-]*)\\s*/?\\s*>"
