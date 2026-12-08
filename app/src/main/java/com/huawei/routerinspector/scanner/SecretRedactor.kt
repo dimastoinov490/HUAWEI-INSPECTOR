@@ -20,7 +20,7 @@ object SecretRedactor {
     /** Keeps markup/field structure while replacing values, including namespace-qualified XML. */
     fun redact(text: String?): String {
         if (text.isNullOrEmpty()) return text.orEmpty()
-        var out = text
+        var out = text.orEmpty()
         repeat(3) {
             val before = out
             out = sensitiveInput.replace(out) { tag -> inputValue.replace(tag.value) { m -> m.groupValues[1] + quotedRedaction(m.groupValues[2]) } }

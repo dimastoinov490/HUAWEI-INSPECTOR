@@ -19,7 +19,7 @@ internal object AuthMaterialFilter {
 
     fun redactAuthentication(text: String?): String {
         if (text.isNullOrEmpty()) return text.orEmpty()
-        var out = text
+        var out = text.orEmpty()
         repeat(3) {
             val previous = out
             out = sensitiveInput.replace(out) { tag ->
