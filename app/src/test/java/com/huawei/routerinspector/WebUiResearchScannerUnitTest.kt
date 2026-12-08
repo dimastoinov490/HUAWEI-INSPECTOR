@@ -491,4 +491,52 @@ class WebUiResearchScannerUnitTest {
         )
         assertEquals(report.catalog.size, report.catalog.map { it.id }.distinct().size)
     }
+
+    @Test
+    fun `reads emui menu_v2 config xml and queues the pages it declares`() = runTest {
+        val config = """
+            <config>
+              <menu_v2>
+                <main>
+                  <wlanbasicsettings>
+                    <pagename>wlanbasicsettings</pagename>
+                  </wlanbasicsettings>
+                  <dhcpsettings/>
+                </main>
+              </menu_v2>
+            </config>
+        """.trimIndent()
+
+        val requested = mutableListOf<String>()
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                requested.add(path)
+                when (path) {
+                    "/config/global/config.xml" -> xml(config)
+                    "/js/wlanbasicsettings.js" -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1/js/wlanbasicsettings.js",
+                        reachable = true,
+                        statusCode = 200,
+                        body = "var a = \"/api/wlan/basic-settings\";",
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry(
+                                "Content-Type",
+                                "application/javascript"
+                            )
+                        )
+                    )
+                    "/api/wlan/basic-settings" -> xml("<response><SsidName>Synthetic</SsidName></response>")
+                    else -> notFound()
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertTrue(requested.contains("/config/global/config.xml"))
+        assertTrue(requested.contains("/js/wlanbasicsettings.js"))
+        assertTrue(report.menuItems.any { it.target == "/js/wlanbasicsettings.js" })
+        assertTrue(report.endpoints.any { it.path == "/api/wlan/basic-settings" })
+        assertTrue(report.documents.any { it.path == "/config/global/config.xml" && it.kind == "XML" })
+    }
 }

@@ -390,6 +390,11 @@ class WebUiResearchScanner(
             "JS" -> {
                 jsFiles.add(collectScriptAnalysis(item.path, body))
             }
+            "XML" -> {
+                collectXmlMenuItems(item.path, body).forEach { scriptPath ->
+                    enqueue(scriptPath, ItemKind.DOCUMENT, item.depth + 1, item.path)
+                }
+            }
             else -> Unit
         }
 
@@ -502,6 +507,45 @@ class WebUiResearchScanner(
         }
     }
 
+    /**
+     * Parses EMUI 6.0 `<menu_v2>` / `<menu>` XML configs (e.g. `/config/global/config.xml`)
+     * and returns `/js/<pagename>.js` paths to crawl for each discovered section/subsection.
+     */
+    private fun collectXmlMenuItems(page: String, body: String): List<String> {
+        if (body.isBlank() || (!body.contains("<menu_v2", ignoreCase = true) && !body.contains("<menu", ignoreCase = true))) {
+            return emptyList()
+        }
+        val discoveredScripts = linkedSetOf<String>()
+        val block = MENU_V2_BLOCK_REGEX.find(body)?.groupValues?.get(1) ?: body
+        XML_LEAF_TAG_REGEX.findAll(block).forEach { match ->
+            val tag = match.groupValues[1].trim()
+            val value = match.groupValues[2].trim()
+            if (tag.equals("pagename", ignoreCase = true) ||
+                (value.isNotEmpty() && value.matches(PAGENAME_VALUE_REGEX) && tag.lowercase() !in NON_MENU_XML_TAGS)
+            ) {
+                val pageName = value.ifBlank { tag }
+                val jsTarget = "/js/$pageName.js"
+                discoveredScripts.add(jsTarget)
+                discoveredScripts.add("/html/$pageName.html")
+                if (menuItems.size < MAX_MENU_ITEMS && menuKeys.add("$page|$tag|$jsTarget")) {
+                    menuItems.add(ResearchMenuItem(page = page, label = tag, target = jsTarget))
+                }
+            }
+        }
+        // Also pick empty self-closing/container menu tags like `<wlanbasicsettings/>` or `<dhcp>`
+        XML_OPEN_TAG_REGEX.findAll(block).forEach { match ->
+            val tag = match.groupValues[1].trim()
+            val lower = tag.lowercase()
+            if (lower !in NON_MENU_XML_TAGS && tag.matches(PAGENAME_VALUE_REGEX) && !tag.startsWith("/")) {
+                val jsTarget = "/js/$tag.js"
+                if (discoveredScripts.add(jsTarget) && menuItems.size < MAX_MENU_ITEMS && menuKeys.add("$page|$tag|$jsTarget")) {
+                    menuItems.add(ResearchMenuItem(page = page, label = tag, target = jsTarget))
+                }
+            }
+        }
+        return discoveredScripts.toList()
+    }
+
     private fun collectUiControls(page: String, body: String) {
         if (body.isBlank() || uiControls.size >= MAX_UI_CONTROLS) return
 
@@ -606,19 +650,32 @@ class WebUiResearchScanner(
         FUNCTION_ASSIGNMENT_REGEX.findAll(text).forEach { functions.add(it.groupValues[1]) }
 
         var calls = 0
+        val matchedCallRanges = mutableListOf<Pair<String, IntRange>>()
         API_CALL_REGEX.findAll(text).forEach { match ->
-            val apiPath = normalize(match.groupValues[1]) ?: return@forEach
+            val rawPath = match.groupValues[1].let {
+                if (it.startsWith("api/", ignoreCase = true) || it.startsWith("config/", ignoreCase = true)) "/$it" else it
+            }
+            val apiPath = normalize(rawPath) ?: return@forEach
+            matchedCallRanges.add(apiPath to match.range)
+        }
+        EMUI_OBJ_NAME_REGEX.findAll(text).forEach { match ->
+            val rawObj = match.groupValues[1].substringBefore('?').trimStart('/')
+            if (rawObj.isBlank() || rawObj.contains(" ")) return@forEach
+            val apiPath = normalize(if (rawObj.startsWith("api/") || rawObj.startsWith("config/")) "/$rawObj" else "/api/$rawObj") ?: return@forEach
+            matchedCallRanges.add(apiPath to match.range)
+        }
+        matchedCallRanges.forEach { (apiPath, range) ->
             if (!isApiPath(apiPath)) return@forEach
             calls++
             if (declaredCalls.size >= MAX_DECLARED_CALLS) return@forEach
 
-            val start = (match.range.first - DECLARED_CALL_WINDOW).coerceAtLeast(0)
-            val end = (match.range.last + DECLARED_CALL_WINDOW).coerceAtMost(text.length - 1)
+            val start = (range.first - DECLARED_CALL_WINDOW).coerceAtLeast(0)
+            val end = (range.last + DECLARED_CALL_WINDOW).coerceAtMost(text.length - 1)
             if (end <= start) return@forEach
             val window = text.substring(start, end + 1)
             // Whole words only: `INPUT` used to match "PUT" and `getElementById` used to match
             // "GET", which mislabelled the declared method of nearby API calls.
-            val anchor = match.range.first - start
+            val anchor = range.first - start
             val declaredMethod = METHOD_TOKEN_REGEX.findAll(window)
                 .minByOrNull { abs(it.range.first - anchor) }
                 ?.groupValues?.get(1)?.uppercase()
@@ -926,7 +983,16 @@ class WebUiResearchScanner(
         }
 
         API_CALL_REGEX.findAll(text).forEach { match ->
-            normalizeReference(currentPath, match.groupValues[1])?.let { apiPaths.add(it) }
+            val raw = match.groupValues[1]
+            val rooted = if (raw.startsWith("api/", ignoreCase = true) || raw.startsWith("config/", ignoreCase = true)) "/$raw" else raw
+            normalizeReference(currentPath, rooted)?.let { apiPaths.add(it) }
+        }
+        EMUI_OBJ_NAME_REGEX.findAll(text).forEach { match ->
+            val rawObj = match.groupValues[1].substringBefore('?').trimStart('/')
+            if (rawObj.isNotBlank() && !rawObj.contains(" ")) {
+                val candidate = if (rawObj.startsWith("api/") || rawObj.startsWith("config/")) "/$rawObj" else "/api/$rawObj"
+                normalize(candidate)?.let { apiPaths.add(it) }
+            }
         }
         HTML_LITERAL_REGEX.findAll(text).forEach { match ->
             normalizeReference(currentPath, match.value)?.let { documents.add(it) }
@@ -1034,11 +1100,20 @@ class WebUiResearchScanner(
         return path
     }
 
-    private fun isApiPath(path: String): Boolean =
-        path.startsWith("/api/") ||
+    private fun isApiPath(path: String): Boolean {
+        // `/config/*.xml` are the EMUI menu/config documents that declare the WebUI pages
+        // (`<menu_v2>`), so they are read as documents; other `/config/` paths stay API paths.
+        if (isConfigXmlDocument(path)) return false
+        return path.startsWith("/api/") ||
             path.startsWith("/config/") ||
             path.contains("/api/") ||
             path.endsWith(".xml") && path.contains("/api/")
+    }
+
+    private fun isConfigXmlDocument(path: String): Boolean {
+        val lower = path.lowercase()
+        return lower.startsWith("/config/") && lower.endsWith(".xml")
+    }
 
     private fun isDocumentPath(path: String): Boolean {
         if (isApiPath(path)) return false
@@ -1073,15 +1148,15 @@ class WebUiResearchScanner(
     companion object {
         const val MAX_RESOURCE_BYTES = 2 * 1024 * 1024
         const val MAX_TOTAL_COLLECTED_BYTES = 64 * 1024 * 1024
-        const val DEFAULT_MAX_DOCUMENTS = 120
-        const val DEFAULT_MAX_ENDPOINT_PROBES = 160
-        private const val MAX_DEPTH = 3
-        private const val MAX_REFERENCES_PER_DOCUMENT = 60
+        const val DEFAULT_MAX_DOCUMENTS = 300
+        const val DEFAULT_MAX_ENDPOINT_PROBES = 320
+        private const val MAX_DEPTH = 5
+        private const val MAX_REFERENCES_PER_DOCUMENT = 150
         private const val MAX_PATH_LENGTH = 512
         private const val MAX_MENU_ITEMS = 300
         private const val MAX_UI_CONTROLS = 400
         private const val MAX_JS_FUNCTIONS = 60
-        private const val MAX_DECLARED_CALLS = 400
+        private const val MAX_DECLARED_CALLS = 800
         private const val MAX_RESPONSE_FIELDS = 40
         private const val DECLARED_CALL_WINDOW = 240
 
@@ -1089,7 +1164,14 @@ class WebUiResearchScanner(
             "/",
             "/html/home.html",
             "/html/index.html",
-            "/html/redirect.html"
+            "/html/content.html",
+            "/html/redirect.html",
+            "/config/global/config.xml",
+            "/config/pc/config.xml",
+            "/config/wifi/configure.xml",
+            "/config/dialup/config.xml",
+            "/config/lan/config.xml",
+            "/api/global/module-switch"
         )
 
         private val DOCUMENT_EXTENSIONS = setOf(
@@ -1190,7 +1272,26 @@ class WebUiResearchScanner(
             "([A-Za-z_$][A-Za-z0-9_$]{0,63})\\s*[:=]\\s*function\\s*\\("
         )
         private val API_CALL_REGEX = Regex(
-            "[\"'(]((?:/api/|/config/)[A-Za-z0-9_./\\\\-]+)"
+            "[\"'(]((?:/?api/|/?config/)[A-Za-z0-9_./\\\\-]+)"
+        )
+        private val EMUI_OBJ_NAME_REGEX = Regex(
+            "objName\\s*:\\s*[\"']([A-Za-z0-9_./?=&-]+)[\"']"
+        )
+        private val MENU_V2_BLOCK_REGEX = Regex(
+            "<menu_v2[^>]*>(.*?)</menu_v2>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        private val XML_LEAF_TAG_REGEX = Regex(
+            "<([A-Za-z0-9_.-]+)>([^<]+)</\\1>"
+        )
+        private val XML_OPEN_TAG_REGEX = Regex(
+            "<([A-Za-z0-9_.-]+)(?:\\s*/)?\\s*>"
+        )
+        private val PAGENAME_VALUE_REGEX = Regex("^[a-zA-Z0-9_-]{2,48}$")
+        private val NON_MENU_XML_TAGS = setOf(
+            "config", "menu", "menu_v2", "main", "sub", "item", "index", "enable", "title",
+            "id", "name", "type", "value", "response", "error", "code", "message", "xml",
+            "true", "false", "0", "1"
         )
         // HEAD is deliberately absent: `<head>` in HTML markup matched it and stole the token
         // from the real `type: "GET"` next to the path. HiLink scripts use none of HEAD.
