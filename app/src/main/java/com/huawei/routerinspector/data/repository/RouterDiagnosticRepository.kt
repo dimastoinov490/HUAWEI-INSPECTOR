@@ -9,8 +9,10 @@ import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
 import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
 import com.huawei.routerinspector.hilink.SavedCredentials
+import com.huawei.routerinspector.scanner.CollectedResource
 import com.huawei.routerinspector.scanner.ResearchProgress
 import com.huawei.routerinspector.scanner.ResearchReport
+import com.huawei.routerinspector.scanner.SkippedResource
 import com.huawei.routerinspector.scanner.NetworkLogEntry
 import com.huawei.routerinspector.scanner.ResearchPackageExporter
 import com.huawei.routerinspector.scanner.ResearchReportStore
@@ -38,6 +40,8 @@ import com.huawei.routerinspector.models.SpeedSample
 import com.huawei.routerinspector.models.TrafficStatsInfo
 import com.huawei.routerinspector.models.WifiInfo
 import com.huawei.routerinspector.utils.NetworkUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,8 +70,9 @@ class RouterDiagnosticRepository(
     private val researchReportStore = ResearchReportStore(appContext)
     private val researchPackageExporter = ResearchPackageExporter(appContext)
     private var researchScanner: WebUiResearchScanner? = null
-    private var collectedResources: Map<String, ByteArray> = emptyMap()
+    private var collectedResources: Map<String, CollectedResource> = emptyMap()
     private var collectedNetworkLog: List<NetworkLogEntry> = emptyList()
+    private var collectedSkippedResources: List<SkippedResource> = emptyList()
 
     private val _researchState = MutableStateFlow(ResearchRunState())
     val researchState: StateFlow<ResearchRunState> = _researchState.asStateFlow()
@@ -373,8 +378,8 @@ class RouterDiagnosticRepository(
 
     fun currentResearchReport(): ResearchReport? = _researchState.value.report
 
-    fun saveResearchReport(): List<String> {
-        val report = _researchState.value.report ?: return emptyList()
+    suspend fun saveResearchReport(): List<String> = withContext(Dispatchers.IO) {
+        val report = _researchState.value.report ?: return@withContext emptyList()
         val files = researchReportStore.save(report)
         _researchState.update { state ->
             state.copy(
@@ -386,11 +391,12 @@ class RouterDiagnosticRepository(
                 }
             )
         }
-        return files
+        files
     }
 
-    fun exportResearchPackage(): String? {
-        val report = _researchState.value.report ?: return null
+    /** Runs the ZIP build off the main thread: it hashes and compresses every stored body. */
+    suspend fun exportResearchPackage(): String? = withContext(Dispatchers.IO) {
+        val report = _researchState.value.report ?: return@withContext null
         val snap = _snapshot.value
         val deviceInfo = buildMap<String, String> {
             snap.deviceInfo.model.value?.let { put("model", it) }
@@ -404,20 +410,27 @@ class RouterDiagnosticRepository(
                 report = report,
                 rawResources = collectedResources,
                 networkLog = collectedNetworkLog,
-                deviceInfo = deviceInfo
+                deviceInfo = deviceInfo,
+                skippedResources = collectedSkippedResources
             )
         )
         _researchState.update { state ->
             state.copy(
-                exportedZipPath = if (result.errors.isEmpty()) result.zipPath else state.exportedZipPath,
-                message = if (result.errors.isEmpty()) {
-                    "ZIP создан: ${result.zipPath} (${result.fileCount} файлов, ${result.totalBytes} Б)"
-                } else {
-                    "ZIP создан с ошибками: ${result.errors.joinToString("; ")}"
+                // The archive is reported when it exists and reopens, even if some entries failed:
+                // a warning is not a reason to hide a ZIP that the user can already share.
+                exportedZipPath = if (result.succeeded) result.zipPath else state.exportedZipPath,
+                message = when {
+                    !result.succeeded ->
+                        "ZIP не создан: ${result.errors.joinToString("; ").ifBlank { "архив не открылся" }}"
+                    result.complete ->
+                        "ZIP создан: ${result.zipPath} (${result.fileCount} файлов, ${result.totalBytes} Б)"
+                    else ->
+                        "ZIP создан: ${result.zipPath} (${result.fileCount} файлов, ${result.totalBytes} Б). " +
+                            "Не всё включено: ${result.incompleteReasons.joinToString("; ")}"
                 }
             )
         }
-        return result.zipPath
+        result.zipPath
     }
 
     private suspend fun runResearch(resume: Boolean) {
@@ -442,14 +455,27 @@ class RouterDiagnosticRepository(
                 snap.protocolMode
             )
 
-        if (!authRepository.verifyActiveSession(baseUrl)) {
-            _researchState.update {
-                it.copy(
-                    requiresLogin = true,
-                    message = "Сессия роутера неактивна. Войдите снова, чтобы запустить или продолжить исследование."
-                )
+        when (authRepository.verifySession(baseUrl)) {
+            SessionVerification.UNREACHABLE -> {
+                _researchState.update {
+                    it.copy(
+                        requiresLogin = false,
+                        message = "Роутер недоступен по сети. Проверьте подключение к Wi-Fi роутера и повторите запуск: " +
+                            "это не ошибка авторизации, сессия сохранена."
+                    )
+                }
+                return
             }
-            return
+            SessionVerification.EXPIRED -> {
+                _researchState.update {
+                    it.copy(
+                        requiresLogin = true,
+                        message = "Сессия роутера завершена. Войдите снова, чтобы запустить или продолжить исследование."
+                    )
+                }
+                return
+            }
+            SessionVerification.ACTIVE -> Unit
         }
 
         val resumable = researchScanner?.takeIf { it.hasResumableSession() }
@@ -469,7 +495,11 @@ class RouterDiagnosticRepository(
                     baseUrl = baseUrl,
                     path = path,
                     reloginProvider = { authRepository.tryAutoRelogin() },
-                    timeoutMs = RESEARCH_REQUEST_TIMEOUT_MS
+                    timeoutMs = RESEARCH_REQUEST_TIMEOUT_MS,
+                    // The research archive needs whole pages/scripts: 2 MB per body instead of the
+                    // 128 KB cap used by the diagnostic screens. The scanner keeps the cap and
+                    // marks a body truncated only when the router really sent more.
+                    maxBytes = WebUiResearchScanner.MAX_RESOURCE_BYTES
                 )
             }
         ).also { researchScanner = it }
@@ -494,6 +524,7 @@ class RouterDiagnosticRepository(
             }
             collectedResources = scanner.collectedResources()
             collectedNetworkLog = scanner.networkLog()
+            collectedSkippedResources = scanner.skippedResources()
             val report = rawReport.copy(context = buildResearchContext(baseUrl))
             val files = if (
                 report.status == ResearchStatus.COMPLETED ||

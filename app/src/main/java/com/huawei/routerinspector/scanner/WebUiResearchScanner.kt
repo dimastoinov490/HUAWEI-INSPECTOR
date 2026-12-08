@@ -63,7 +63,8 @@ class WebUiResearchScanner(
     private val menuItems = mutableListOf<ResearchMenuItem>()
     private val menuKeys = linkedSetOf<String>()
 
-    private val collectedResources = linkedMapOf<String, ByteArray>()
+    private val collectedResources = linkedMapOf<String, CollectedResource>()
+    private val skippedResources = mutableListOf<SkippedResource>()
     private val networkLog = mutableListOf<NetworkLogEntry>()
     private var collectedBytesTotal = 0L
     private val uiControls = mutableListOf<ResearchUiControl>()
@@ -83,8 +84,11 @@ class WebUiResearchScanner(
 
     fun hasResumableSession(): Boolean = status == ResearchStatus.PAUSED_SESSION && queue.isNotEmpty()
 
-    /** Raw bodies collected during the run (path -> bytes). Secrets are NOT redacted here; redact at export. */
-    fun collectedResources(): Map<String, ByteArray> = collectedResources.toMap()
+    /** Raw bodies collected during the run (archive key -> resource). Secrets are NOT redacted here; redact at export. */
+    fun collectedResources(): Map<String, CollectedResource> = collectedResources.toMap()
+
+    /** Resources that were seen but not stored, with the reason that must reach the manifest. */
+    fun skippedResources(): List<SkippedResource> = skippedResources.toList()
 
     /** Diagnostic network log recorded during the run. */
     fun networkLog(): List<NetworkLogEntry> = networkLog.toList()
@@ -120,6 +124,8 @@ class WebUiResearchScanner(
             endpoints = endpointResults.values.toList(),
             skippedPaths = skippedPaths.toList(),
             probeLimitPaths = probeLimitPaths.toList(),
+            skippedResources = skippedResources.toList(),
+            storedResources = collectedResources.size,
             errors = errors.toList(),
             note = note,
             menuItems = menuItems.toList(),
@@ -146,6 +152,7 @@ class WebUiResearchScanner(
         jsFiles.clear()
         declaredCalls.clear()
         collectedResources.clear()
+        skippedResources.clear()
         networkLog.clear()
         collectedBytesTotal = 0L
         baseUrl = ""
@@ -220,19 +227,78 @@ class WebUiResearchScanner(
         return currentReport()
     }
 
-    private fun storeResource(path: String, bytes: ByteArray) {
-        if (bytes.isEmpty()) return
-        if (bytes.size > MAX_RESOURCE_BYTES) return
-        if (collectedBytesTotal + bytes.size > MAX_TOTAL_COLLECTED_BYTES) return
-        val key = path.trimStart('/')
-        if (collectedResources.containsKey(key)) return
-        collectedResources[key] = bytes
-        collectedBytesTotal += bytes.size
+    /**
+     * Stores one response body for the ZIP archive. Never drops a resource silently: every
+     * rejection is recorded in [skippedResources] with its reason and real size, and a truncated
+     * body is stored as-is with `truncated = true` instead of disappearing.
+     */
+    private fun storeResource(
+        archiveKey: String,
+        requestPath: String,
+        resp: HiLinkHttpResponse,
+        body: String,
+        source: String
+    ) {
+        val raw = body.toByteArray(Charsets.UTF_8)
+        val declaredLength = resp.contentLength
+        if (raw.isEmpty()) {
+            skippedResources.add(
+                SkippedResource(
+                    path = requestPath,
+                    reason = if (resp.reachable) "Пустой ответ (0 байт)" else "Нет ответа: ${resp.errorMessage ?: resp.errorType ?: "сеть"}",
+                    sizeBytes = declaredLength
+                )
+            )
+            return
+        }
+        if (collectedResources.containsKey(archiveKey)) {
+            val existing = collectedResources[archiveKey]
+            if (existing != null && !existing.bytes.contentEquals(raw)) {
+                skippedResources.add(
+                    SkippedResource(
+                        path = requestPath,
+                        reason = "Повторный ответ по тому же архиву (сохранён первый вариант)",
+                        sizeBytes = raw.size.toLong()
+                    )
+                )
+            }
+            return
+        }
+        var stored = raw
+        var truncated = resp.truncated
+        if (stored.size > MAX_RESOURCE_BYTES) {
+            stored = stored.copyOf(MAX_RESOURCE_BYTES)
+            truncated = true
+        }
+        if (collectedBytesTotal + stored.size > MAX_TOTAL_COLLECTED_BYTES) {
+            skippedResources.add(
+                SkippedResource(
+                    path = requestPath,
+                    reason = "Исчерпан бюджет архива $MAX_TOTAL_COLLECTED_BYTES Б " +
+                        "(уже собрано $collectedBytesTotal Б)",
+                    sizeBytes = stored.size.toLong()
+                )
+            )
+            return
+        }
+        collectedResources[archiveKey] = CollectedResource(
+            path = archiveKey,
+            requestPath = requestPath,
+            bytes = stored,
+            originalBytes = maxOf(resp.bytesRead, declaredLength?.toInt() ?: 0, raw.size),
+            truncated = truncated,
+            httpStatus = resp.statusCode,
+            contentType = resp.headers.firstOrNull {
+                it.name.equals("Content-Type", ignoreCase = true)
+            }?.value,
+            source = source
+        )
+        collectedBytesTotal += stored.size
     }
 
-    private fun sanitizeResourceName(path: String): String {
+    private fun sanitizeResourceName(path: String, extension: String? = null): String {
         val base = path.trimStart('/').replace('/', '_')
-        val ext = when {
+        val ext = extension ?: when {
             base.endsWith(".json", true) -> "json"
             base.endsWith(".xml", true) -> "xml"
             base.endsWith(".html", true) || base.endsWith(".htm", true) -> "html"
@@ -242,6 +308,18 @@ class WebUiResearchScanner(
         }
         val safe = base.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
         return if (safe.endsWith(".$ext", true)) safe else "$safe.$ext"
+    }
+
+    private fun documentArchiveKey(path: String): String {
+        val key = path.trimStart('/')
+        return if (key.isBlank()) "index-root.html" else key
+    }
+
+    private fun responseUrlRedacted(url: String): String = SecretRedactor.redactUrl(url)
+
+    private fun requestParamsRedacted(url: String): String {
+        val query = url.substringAfter('?', "")
+        return if (query.isBlank()) "" else SecretRedactor.redactUrl(query)
     }
 
     private fun progress(currentPath: String): ResearchProgress =
@@ -258,19 +336,19 @@ class WebUiResearchScanner(
         val kind = detectKind(item.path, resp, body)
         val refs = extractReferences(item.path, body, kind)
 
-        storeResource(item.path, body.toByteArray(Charsets.UTF_8))
+        storeResource(documentArchiveKey(item.path), item.path, resp, body, "webui")
         networkLog.add(
             NetworkLogEntry(
-                url = resp.url,
+                url = responseUrlRedacted(resp.url),
                 method = "GET",
                 requestTimeMillis = System.currentTimeMillis(),
                 safeHeaders = SecretRedactor.redactHeaders(resp.headers),
-                requestParamsRedacted = "",
+                requestParamsRedacted = requestParamsRedacted(resp.url),
                 httpStatus = resp.statusCode,
                 apiErrorCode = resp.apiError?.code,
                 responseSnippetRedacted = SecretRedactor.redact(body.take(512)),
                 latencyMs = resp.latencyMs,
-                error = if (resp.reachable) null else (resp.errorMessage ?: resp.errorType)
+                error = describeFailure(resp)
             )
         )
 
@@ -282,15 +360,25 @@ class WebUiResearchScanner(
                 contentType = resp.headers.firstOrNull {
                     it.name.equals("Content-Type", ignoreCase = true)
                 }?.value,
-                sizeBytes = body.toByteArray(Charsets.UTF_8).size,
+                sizeBytes = if (resp.bytesRead > 0) resp.bytesRead else body.toByteArray(Charsets.UTF_8).size,
                 title = extractTitle(body, kind),
                 linksFound = refs.documents.size,
-                apiPathsFound = refs.apiPaths.size
+                apiPathsFound = refs.apiPaths.size,
+                truncated = resp.truncated,
+                declaredBytes = resp.contentLength
             )
         )
 
         if (!resp.reachable) {
-            errors.add("${item.path}: ${resp.errorMessage ?: "нет ответа"}")
+            errors.add("${item.path}: ${describeFailure(resp) ?: "нет ответа"}")
+        } else {
+            resp.readError?.let { errors.add("${item.path}: $it") }
+            if (resp.truncated) {
+                errors.add(
+                    "${item.path}: ответ усечён на лимите $MAX_RESOURCE_BYTES Б " +
+                        "(заявлено ${resp.contentLength ?: "неизвестно"} Б); сохранён фрагмент"
+                )
+            }
         }
 
         when (kind) {
@@ -329,22 +417,6 @@ class WebUiResearchScanner(
         endpointProbes++
 
         val body = resp.body.orEmpty()
-        storeResource("api-responses/${sanitizeResourceName(item.path)}", body.toByteArray(Charsets.UTF_8))
-        networkLog.add(
-            NetworkLogEntry(
-                url = resp.url,
-                method = "GET",
-                requestTimeMillis = System.currentTimeMillis(),
-                safeHeaders = SecretRedactor.redactHeaders(resp.headers),
-                requestParamsRedacted = "",
-                httpStatus = resp.statusCode,
-                apiErrorCode = resp.apiError?.code,
-                responseSnippetRedacted = SecretRedactor.redact(body.take(512)),
-                latencyMs = resp.latencyMs,
-                error = if (resp.reachable) null else (resp.errorMessage ?: resp.errorType)
-            )
-        )
-
         val format = when (HuaweiPayloadParser.detectFormat(resp.body)) {
             PayloadFormat.XML -> "XML"
             PayloadFormat.JSON -> "JSON"
@@ -352,6 +424,33 @@ class WebUiResearchScanner(
             PayloadFormat.EMPTY -> "Пусто"
             PayloadFormat.OTHER -> "Текст"
         }
+        val archiveExtension = when (format) {
+            "XML" -> "xml"
+            "JSON" -> "json"
+            "HTML" -> "html"
+            else -> "txt"
+        }
+        storeResource(
+            "api-responses/${sanitizeResourceName(item.path, archiveExtension)}",
+            item.path,
+            resp,
+            body,
+            "api"
+        )
+        networkLog.add(
+            NetworkLogEntry(
+                url = responseUrlRedacted(resp.url),
+                method = "GET",
+                requestTimeMillis = System.currentTimeMillis(),
+                safeHeaders = SecretRedactor.redactHeaders(resp.headers),
+                requestParamsRedacted = requestParamsRedacted(resp.url),
+                httpStatus = resp.statusCode,
+                apiErrorCode = resp.apiError?.code,
+                responseSnippetRedacted = SecretRedactor.redact(body.take(512)),
+                latencyMs = resp.latencyMs,
+                error = describeFailure(resp)
+            )
+        )
         val endpointStatus = classify(resp)
         val apiError = resp.apiError
 
@@ -364,7 +463,7 @@ class WebUiResearchScanner(
             apiErrorCode = apiError?.code,
             format = format,
             note = when {
-                !resp.reachable -> resp.errorMessage ?: "Сетевой сбой"
+                !resp.reachable -> "Сетевой сбой: ${describeFailure(resp) ?: "роутер недоступен"}"
                 resp.endpointUnsupported ->
                     "Не поддерживается этой прошивкой: 100003 при активной сессии (аналог 404)"
                 endpointStatus == ApiAvailabilityStatus.AVAILABLE -> "Отвечает на GET"
@@ -378,6 +477,7 @@ class WebUiResearchScanner(
                     ?: "Некорректный ответ (HTTP ${resp.statusCode ?: "—"})"
             },
             responseFields = extractResponseFields(resp.body),
+            truncated = resp.truncated,
             declaredMethods = declaredCalls.values
                 .filter { it.path == item.path && it.declaredMethod != "не указан" }
                 .map { it.declaredMethod }
@@ -738,6 +838,22 @@ class WebUiResearchScanner(
         queue.addLast(QueueItem(normalized, kind, depth, discoveredIn))
     }
 
+    /** Human-readable failure that still distinguishes a timeout from auth or HTTP errors. */
+    private fun describeFailure(resp: HiLinkHttpResponse): String? {
+        if (resp.reachable) {
+            return when {
+                resp.readError != null -> resp.readError
+                resp.truncated -> "Ответ усечён на лимите чтения"
+                else -> null
+            }
+        }
+        return when {
+            resp.timedOut -> "Таймаут запроса (${resp.latencyMs} мс)"
+            resp.errorMessage != null -> "${resp.errorType ?: "Сетевая ошибка"}: ${resp.errorMessage}"
+            else -> resp.errorType ?: "Нет ответа от роутера"
+        }
+    }
+
     private fun isSessionExpired(resp: HiLinkHttpResponse): Boolean {
         if (!resp.reachable) return false
         if (resp.statusCode == 401) return true
@@ -814,6 +930,13 @@ class WebUiResearchScanner(
         }
         HTML_LITERAL_REGEX.findAll(text).forEach { match ->
             normalizeReference(currentPath, match.value)?.let { documents.add(it) }
+        }
+        // Scripts also build resource URLs in quoted literals (`"../html/sms.html"`). Without this
+        // pass those pages were never queued even though the WebUI can open them.
+        QUOTED_RESOURCE_REGEX.findAll(text).forEach { match ->
+            normalizeReference(currentPath, match.groupValues[1])?.let { resolved ->
+                if (isDocumentPath(resolved)) documents.add(resolved)
+            }
         }
 
         return ExtractedReferences(
@@ -924,12 +1047,27 @@ class WebUiResearchScanner(
         return extension in DOCUMENT_EXTENSIONS || !path.substringAfterLast('/').contains('.')
     }
 
+    /**
+     * Decides whether a path may be requested at all.
+     *
+     * Static documents (`.html/.htm/.js/.css`) are never blocked just because their file name
+     * contains "upgrade", "backup", "reboot" or "firmware": `/html/upgrade.html` is a read-only
+     * page, not the firmware update operation. API paths are matched per path segment, so
+     * `/api/device/reboot` is blocked while `/api/online-update/status` is still probed.
+     */
     private fun isBlocked(path: String): Boolean {
         val lower = path.lowercase()
-        if (BLOCKED_FRAGMENTS.any { lower.contains(it) }) return true
-        // `update` counts only as a whole segment. `/api/online-update/update` is blocked, while the
-        // read-only `/api/online-update/status` must stay reachable for the firmware section.
-        return lower.split('/').any { it == "update" }
+        val extension = lower.substringAfterLast('/').substringAfterLast('.', "")
+        if (extension in STATIC_SAFE_EXTENSIONS) return false
+        val segments = lower.split('/').filter { it.isNotBlank() }
+        if (segments.any { it == "update" }) return true
+        if (lower.contains("online-update/update")) return true
+        if (lower.contains("dialup/connect")) return true
+        return segments.any { segment ->
+            BLOCKED_SEGMENT_PREFIXES.any { prefix ->
+                segment == prefix || segment.startsWith("$prefix-") || segment.startsWith("${prefix}_")
+            }
+        }
     }
 
     companion object {
@@ -964,17 +1102,18 @@ class WebUiResearchScanner(
         )
 
         /**
-         * Read-only safety net: even a GET to these paths can reboot, reset or reconfigure the
-         * router (or start a PLMN scan that blocks its WebUI), so they are never requested.
+         * Read-only safety net: a GET to these operations-reboots, resets or reconfigures the
+         * router (or starts a PLMN scan that blocks its WebUI), so they are never requested.
+         * Matched as whole path segments/prefixes, never as arbitrary substrings.
          */
-        private val BLOCKED_FRAGMENTS = listOf(
+        private val BLOCKED_SEGMENT_PREFIXES = listOf(
             "reboot", "reset", "factory", "restore", "backup", "upgrade", "firmware",
             "logout", "plmn-list", "erase", "delete", "unlock",
-            "simlock", "pin-manage", "pin_enable", "disconnect", "dialup/connect",
-            // `update` itself is matched as a whole path segment in [isBlocked] so that
-            // `/api/online-update/status` (read-only) is still probed.
-            "online-update/update"
+            "simlock", "pin-manage", "pin_enable", "disconnect"
         )
+
+        /** Static WebUI documents are always safe to GET, whatever their file name says. */
+        private val STATIC_SAFE_EXTENSIONS = setOf("html", "htm", "js", "css")
 
         /** Huawei HiLink API families, used only to group catalog entries by WebUI section. */
         private val SECTIONS = listOf(
@@ -1045,8 +1184,10 @@ class WebUiResearchScanner(
         private val FUNCTION_DECLARATION_REGEX = Regex(
             "\\bfunction\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\("
         )
+        // The identifier is length-bounded: an unbounded `[A-Za-z0-9_$]*` made this expression
+        // quadratic on a long minified token (a 200 KB script never finished scanning).
         private val FUNCTION_ASSIGNMENT_REGEX = Regex(
-            "([A-Za-z_$][A-Za-z0-9_$]*)\\s*[:=]\\s*function\\s*\\("
+            "([A-Za-z_$][A-Za-z0-9_$]{0,63})\\s*[:=]\\s*function\\s*\\("
         )
         private val API_CALL_REGEX = Regex(
             "[\"'(]((?:/api/|/config/)[A-Za-z0-9_./\\\\-]+)"
@@ -1064,6 +1205,10 @@ class WebUiResearchScanner(
         private val JSON_KEY_REGEX = Regex("\"([A-Za-z_][A-Za-z0-9_.-]*)\"\\s*:")
         private val HTML_LITERAL_REGEX = Regex(
             "/html/[A-Za-z0-9_./\\\\-]+\\.(?:html|htm|js)"
+        )
+        private val QUOTED_RESOURCE_REGEX = Regex(
+            "[\"']((?:\\.{0,2}/)?[A-Za-z0-9_%./\\\\-]{1,200}\\.(?:html|htm|js|xml|json|css))[\"']",
+            RegexOption.IGNORE_CASE
         )
     }
 }

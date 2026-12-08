@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Research ZIP/TXT/JSON live in getExternalFilesDir(null)/research-reports -->
+    <external-files-path
+        name="research_reports"
+        path="research-reports/" />
+    <files-path
+        name="research_reports_internal"
+        path="research-reports/" />
+</paths>

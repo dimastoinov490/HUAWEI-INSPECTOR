@@ -42,6 +42,19 @@ object HuaweiPayloadParser {
     fun parseXmlRepeatedBlocks(xml: String?, itemTag: String): List<Map<String, String>> =
         HuaweiXmlCodec.parseRepeatedBlocks(xml, itemTag)
 
+    /** All values of every leaf tag: use when a tag can repeat (several SSIDs, host lists). */
+    fun parseXmlAllFields(xml: String?): Map<String, List<String>> =
+        when (val parsed = HuaweiXmlCodec.parseAllFields(xml)) {
+            is XmlParseResult.Success -> parsed.value
+            is XmlParseResult.Malformed -> emptyMap()
+        }
+
+    fun parseXmlTagValues(xml: String?, tagName: String): List<String> =
+        HuaweiXmlCodec.parseTagValues(xml, tagName)
+
+    fun parseXmlRepeatedBlocksAll(xml: String?, itemTag: String): List<Map<String, List<String>>> =
+        HuaweiXmlCodec.parseRepeatedBlocksAll(xml, itemTag)
+
     fun parseJsonFlatFields(json: String?): Map<String, String> =
         HuaweiJsonCodec.parseFlatFields(json)
 

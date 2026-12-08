@@ -77,6 +77,68 @@ object HuaweiXmlCodec {
         }
     }
 
+    /**
+     * Every leaf value per tag name, preserving repeats.
+     *
+     * [parseFlatFieldsStrict] returns the first value for each tag (kept for the existing
+     * single-value API); this variant is the one to use for repeated elements such as several
+     * SSIDs, host lists or SMS entries, so later values are never silently dropped.
+     */
+    fun parseAllFields(xml: String?): XmlParseResult<Map<String, List<String>>> {
+        if (xml.isNullOrBlank()) return XmlParseResult.Malformed("Пустой XML-ответ")
+        return try {
+            val doc = createDocumentBuilder().parse(InputSource(StringReader(xml.trim())))
+            val root = doc.documentElement
+                ?: return XmlParseResult.Malformed("Отсутствует корневой XML-элемент")
+            val result = linkedMapOf<String, MutableList<String>>()
+            collectAllLeafElements(root, result)
+            XmlParseResult.Success(result)
+        } catch (e: Exception) {
+            XmlParseResult.Malformed("Некорректный XML: ${e.localizedMessage ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** All non-empty values of a repeating tag, in document order. */
+    fun parseTagValues(xml: String?, tagName: String): List<String> {
+        if (xml.isNullOrBlank()) return emptyList()
+        return try {
+            val doc = createDocumentBuilder().parse(InputSource(StringReader(xml.trim())))
+            val nodes = doc.getElementsByTagName(tagName)
+            val values = mutableListOf<String>()
+            for (i in 0 until nodes.length) {
+                val node = nodes.item(i)
+                if (node is Element && !hasChildElements(node)) {
+                    val value = node.textContent?.trim()
+                    if (!value.isNullOrEmpty()) values.add(value)
+                }
+            }
+            values
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Repeating blocks where repeated child tags keep all values instead of the first one. */
+    fun parseRepeatedBlocksAll(xml: String?, itemTag: String): List<Map<String, List<String>>> {
+        if (xml.isNullOrBlank()) return emptyList()
+        return try {
+            val doc = createDocumentBuilder().parse(InputSource(StringReader(xml.trim())))
+            val nodes = doc.getElementsByTagName(itemTag)
+            val list = mutableListOf<Map<String, List<String>>>()
+            for (i in 0 until nodes.length) {
+                val node = nodes.item(i)
+                if (node is Element) {
+                    val map = linkedMapOf<String, MutableList<String>>()
+                    collectAllLeafElements(node, map)
+                    if (map.isNotEmpty()) list.add(map)
+                }
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun parseTag(xml: String?, tagName: String): String? {
         if (xml.isNullOrBlank()) return null
         return try {
@@ -160,6 +222,27 @@ object HuaweiXmlCodec {
             val text = element.textContent?.trim().orEmpty()
             if (tag.isNotEmpty() && !out.containsKey(tag)) {
                 out[tag] = text
+            }
+        }
+    }
+
+    private fun collectAllLeafElements(
+        element: Element,
+        out: MutableMap<String, MutableList<String>>
+    ) {
+        val children = element.childNodes
+        var hasElementChild = false
+        for (i in 0 until children.length) {
+            val child = children.item(i)
+            if (child.nodeType == Node.ELEMENT_NODE && child is Element) {
+                hasElementChild = true
+                collectAllLeafElements(child, out)
+            }
+        }
+        if (!hasElementChild) {
+            val tag = element.tagName?.trim().orEmpty()
+            if (tag.isNotEmpty()) {
+                out.getOrPut(tag) { mutableListOf() }.add(element.textContent?.trim().orEmpty())
             }
         }
     }
