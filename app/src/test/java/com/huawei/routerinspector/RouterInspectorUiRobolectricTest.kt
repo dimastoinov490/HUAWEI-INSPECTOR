@@ -2,21 +2,30 @@ package com.huawei.routerinspector
 
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticFailureCategory
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.DiagnosticStepResult
 import com.huawei.routerinspector.models.DiagnosticStepStatus
 import com.huawei.routerinspector.models.ProtocolScheme
+import com.huawei.routerinspector.models.SessionInfo
+import com.huawei.routerinspector.models.WifiInfo
+import com.huawei.routerinspector.ui.dashboard.DashboardScreen
+import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
+import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
 import com.huawei.routerinspector.ui.theme.HuaweiRouterInspectorTheme
+import com.huawei.routerinspector.ui.wifi.WifiScreen
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,10 +40,10 @@ class RouterInspectorUiRobolectricTest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun `navigation tabs switch all six diagnostic screens and render honest unauthenticated state`() {
+    fun `navigation tabs switch all five primary screens and More section sub-screens`() {
         composeTestRule.waitForIdle()
 
-        // Overview tab initial state
+        // Overview tab initial state & 5 bottom navigation items
         composeTestRule.onNodeWithText("Модель не определена").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_overview").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_network").assertIsDisplayed()
@@ -42,37 +51,67 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("nav_traffic").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_more").assertIsDisplayed()
 
-        // Switch to Network
+        // Switch to Network (Mobile only)
         composeTestRule.onNodeWithTag("nav_network").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Мобильная сеть").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("network_screen_list").assertIsDisplayed()
 
-        // Switch to Wi-Fi
+        // Switch to Wi-Fi top-level tab
         composeTestRule.onNodeWithTag("nav_wifi").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wifi_screen_list")
+            .performScrollToNode(hasText("Параметры Wi-Fi"))
+        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
 
         // Switch to Traffic
         composeTestRule.onNodeWithTag("nav_traffic").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Трафик и счётчики").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("traffic_screen_list")
+            .performScrollToNode(hasText("Общий трафик"))
+        composeTestRule.onNodeWithText("Общий трафик").assertIsDisplayed()
 
-        // Switch to Device
+        // Switch to More
         composeTestRule.onNodeWithTag("nav_more").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Информация об устройстве").performClick()
+        composeTestRule.onNodeWithTag("more_screen_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("more_device_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("more_diagnostics_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("more_event_log_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToNode(hasTestTag("more_settings_row"))
+        composeTestRule.onNodeWithTag("more_settings_row").assertIsDisplayed()
+
+        // Open Device from More -> back
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToNode(hasTestTag("more_device_row"))
+        composeTestRule.onNodeWithTag("more_device_row").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Основная информация").assertIsDisplayed()
         composeTestRule.onNodeWithTag("header_copy_all_device_button").assertIsDisplayed()
-
-        // Switch to Diagnostics
-        composeTestRule.onNodeWithTag("nav_more").performClick()
+        composeTestRule.onNodeWithTag("device_back_button").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Диагностика").performClick()
+
+        // Open Event Log from More & switch filter chips -> back
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToNode(hasTestTag("more_event_log_row"))
+        composeTestRule.onNodeWithTag("more_event_log_row").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Журнал событий").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("event_log_filter_errors").performClick()
+        composeTestRule.onNodeWithTag("event_log_filter_info").performClick()
+        composeTestRule.onNodeWithTag("event_log_filter_all").performClick()
+        composeTestRule.onNodeWithTag("event_log_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Open Diagnostics from More -> open Settings -> back to Diagnostics -> check run button
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToNode(hasTestTag("more_diagnostics_row"))
+        composeTestRule.onNodeWithTag("more_diagnostics_row").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Проверки").assertIsDisplayed()
-
-        // Open Settings screen from Diagnostics header while header is visible
         composeTestRule.onNodeWithTag("diagnostics_open_settings_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Настройки").assertIsDisplayed()
@@ -99,7 +138,7 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("nav_more").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Информация об устройстве").performClick()
+        composeTestRule.onNodeWithTag("more_device_row").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("IMSI").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("ICCID").performScrollTo().assertIsDisplayed()
@@ -171,7 +210,7 @@ class RouterInspectorUiRobolectricTest {
     }
 
     @Test
-    fun `dashboard quick wifi tile opens dedicated WifiScreen and back button returns`() {
+    fun `dashboard quick wifi tile switches to top-level WifiScreen and overview tab returns`() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dashboard_screen_list")
             .performScrollToNode(hasTestTag("quick_tile_wifi"))
@@ -179,11 +218,13 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("wifi_back_button").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wifi_screen_list")
+            .performScrollToNode(hasText("Параметры Wi-Fi"))
+        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("nav_overview").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_overview").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Модель не определена").assertIsDisplayed()
     }
 
     @Test
@@ -194,28 +235,199 @@ class RouterInspectorUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("traffic_period_daily").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("traffic_screen_list")
+            .performScrollToNode(hasText("Суточная статистика"))
         composeTestRule.onNodeWithText("Суточная статистика").assertIsDisplayed()
 
+        composeTestRule.onNodeWithTag("traffic_screen_list")
+            .performScrollToNode(hasTestTag("traffic_period_monthly"))
         composeTestRule.onNodeWithTag("traffic_period_monthly").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("traffic_screen_list")
+            .performScrollToNode(hasText("Месячная статистика"))
         composeTestRule.onNodeWithText("Месячная статистика").assertIsDisplayed()
     }
 
     @Test
-    fun `research screen opens from the dashboard and reuses the app session`() {
+    fun `diagnostics screen opens WebUI research scanner and back button returns`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("nav_more").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("more_diagnostics_row").performClick()
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("diagnostics_list")
+            .performScrollToNode(hasTestTag("diagnostics_open_research_button"))
+        composeTestRule.onNodeWithTag("diagnostics_open_research_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("research_screen_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("run_webui_scan_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("research_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("diagnostics_list").assertIsDisplayed()
+    }
+
+    @Test
+    fun `wifi screen shows mandatory USB and RESET warning dialog when turning Wi-Fi off`() {
+        var callbackValue: Boolean? = null
+        val authSnapshot = DiagnosticSnapshot(
+            targetHost = "192.168.8.1",
+            sessionInfo = SessionInfo(state = AuthSessionState.AUTHENTICATED),
+            wifiInfo = WifiInfo(wifiEnabled = true, ssid = "Huawei_Test")
+        )
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                HuaweiRouterInspectorTheme {
+                    WifiScreen(
+                        snapshot = authSnapshot,
+                        onToggleWifi = { callbackValue = it }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wifi_main_switch").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("wifi_disable_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Отключить Wi-Fi роутера?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("USB", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("RESET", substring = true).assertIsDisplayed()
+        assertTrue(callbackValue == null)
+
+        composeTestRule.onNodeWithTag("wifi_disable_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(callbackValue ?: true)
+    }
+
+    @Test
+    fun `dashboard screen shows mandatory USB and RESET warning dialog when turning Wi-Fi off`() {
+        var wifiToggledTo: Boolean? = null
+        val authSnapshot = DiagnosticSnapshot(
+            targetHost = "192.168.8.1",
+            sessionInfo = SessionInfo(state = AuthSessionState.AUTHENTICATED),
+            wifiInfo = WifiInfo(wifiEnabled = true, ssid = "Huawei_Test")
+        )
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                HuaweiRouterInspectorTheme {
+                    DashboardScreen(
+                        snapshot = authSnapshot,
+                        onRefresh = {},
+                        onOpenLogin = {},
+                        onOpenSettings = {},
+                        onOpenNetworkMobile = {},
+                        onOpenWifi = {},
+                        onOpenTraffic = {},
+                        onOpenDevice = {},
+                        onOpenDiagnostics = {},
+                        onToggleWifi = { wifiToggledTo = it }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dashboard_screen_list")
-            .performScrollToNode(hasTestTag("open_research_button"))
-        composeTestRule.onNodeWithTag("open_research_button").performClick()
+            .performScrollToNode(hasTestTag("dashboard_wifi_switch"))
+        composeTestRule.onNodeWithTag("dashboard_wifi_switch").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Полное исследование").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Требуется вход в роутер").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("research_login_button").performScrollTo().assertIsDisplayed()
-        // The scanner never offers its own password form: it runs only on the app session.
-        composeTestRule.onNodeWithTag("research_start_button")
-            .performScrollTo()
-            .assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("wifi_disable_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("USB", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("RESET", substring = true).assertIsDisplayed()
+        assertTrue(wifiToggledTo == null)
+
+        composeTestRule.onNodeWithTag("wifi_disable_cancel_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(wifiToggledTo == null)
+    }
+
+    @Test
+    fun `more screen opens SMS and Network Tools screens cleanly`() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("nav_more").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToNode(hasTestTag("more_sms_row"))
+        composeTestRule.onNodeWithTag("more_sms_row").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sms_screen_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("sms_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToNode(hasTestTag("more_tools_row"))
+        composeTestRule.onNodeWithTag("more_tools_row").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("router_tools_screen_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("tools_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("more_screen_list").assertIsDisplayed()
+    }
+
+    @Test
+    fun `device shutdown and firewall disable actions require confirmation dialog`() {
+        var shutdownCalled = false
+        val authSnapshot = DiagnosticSnapshot(
+            targetHost = "192.168.8.1",
+            sessionInfo = SessionInfo(state = AuthSessionState.AUTHENTICATED)
+        )
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                HuaweiRouterInspectorTheme {
+                    DeviceScreen(
+                        snapshot = authSnapshot,
+                        onCopyField = { _, _ -> },
+                        onCopyAllDeviceInfo = {},
+                        onShutdownRouter = { shutdownCalled = true }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("device_screen_list")
+            .performScrollToNode(hasTestTag("device_shutdown_button"))
+        composeTestRule.onNodeWithTag("device_shutdown_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("device_shutdown_confirm_dialog").assertIsDisplayed()
+        assertFalse(shutdownCalled)
+        composeTestRule.onNodeWithTag("device_shutdown_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(shutdownCalled)
+
+        var firewallEnabled: Boolean? = null
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                HuaweiRouterInspectorTheme {
+                    RouterToolsScreen(
+                        snapshot = authSnapshot,
+                        controlState = com.huawei.routerinspector.data.repository.RouterControlState(
+                            securityAndDhcp = com.huawei.routerinspector.data.repository.SecurityAndDhcpState(firewallEnabled = true)
+                        ),
+                        onRunPing = {},
+                        onRunTraceroute = {},
+                        onRunOneKeyDiag = {},
+                        onSetDhcpEnabled = {},
+                        onSetFirewallEnabled = { firewallEnabled = it },
+                        onSetDmzSettings = { _, _ -> },
+                        onSetUpnpEnabled = {},
+                        onBack = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("router_tools_screen_list")
+            .performScrollToNode(hasTestTag("tools_firewall_switch"))
+        composeTestRule.onNodeWithTag("tools_firewall_switch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("tools_firewall_confirm_dialog").assertIsDisplayed()
+        assertTrue(firewallEnabled == null)
+        composeTestRule.onNodeWithTag("firewall_disable_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(firewallEnabled ?: true)
     }
 }

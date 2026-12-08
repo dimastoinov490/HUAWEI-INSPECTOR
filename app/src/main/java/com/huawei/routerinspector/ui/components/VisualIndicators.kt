@@ -8,6 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +21,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,6 +41,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,6 +65,7 @@ import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
+import com.huawei.routerinspector.utils.NetworkUtils
 
 @Composable
 fun HuaweiFanEmblem(
@@ -328,6 +337,36 @@ fun HuaweiRouterHeroCanvas(
     }
 }
 
+/**
+ * Displays `drawable/router_hero` when present in app resources, or falls back to
+ * the pure-Compose glowing router visual [HuaweiRouterHeroCanvas].
+ */
+@Composable
+fun RouterHeroVisual(
+    connectionState: ConnectionState,
+    isAuthenticated: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val routerHeroResId = remember(context) {
+        context.resources.getIdentifier("router_hero", "drawable", context.packageName)
+    }
+    if (routerHeroResId != 0) {
+        Image(
+            painter = painterResource(id = routerHeroResId),
+            contentDescription = "Huawei Router",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
+    } else {
+        HuaweiRouterHeroCanvas(
+            connectionState = connectionState,
+            isAuthenticated = isAuthenticated,
+            modifier = modifier
+        )
+    }
+}
+
 @Composable
 fun SignalBarsIndicator(
     activeBars: Int,
@@ -370,21 +409,22 @@ fun CircularSignalGauge(
     activeBars: Int,
     accentColor: Color,
     hasData: Boolean,
+    networkTypeBadge: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
     val animatedProgress by animateFloatAsState(
-        targetValue = if (hasData) progressFraction.coerceIn(0.06f, 1f) else 0f,
+        targetValue = if (hasData) progressFraction.coerceIn(0f, 1f) else 0f,
         animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
         label = "signalGaugeProgress"
     )
 
     Box(
-        modifier = modifier.size(214.dp),
+        modifier = modifier.size(168.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 11.dp.toPx()
+            val strokePx = 10.dp.toPx()
             val inset = strokePx / 2f + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
@@ -424,7 +464,7 @@ fun CircularSignalGauge(
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
-                    style = Stroke(width = strokePx + 6.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = strokePx + 5.dp.toPx(), cap = StrokeCap.Round)
                 )
 
                 drawArc(
@@ -448,32 +488,40 @@ fun CircularSignalGauge(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 16.dp)
         ) {
             SignalBarsIndicator(
                 activeBars = activeBars,
                 totalBars = 5,
                 activeColor = if (hasData) CyanAccent else TextTertiary,
                 inactiveColor = palette.borderSubtle,
-                barWidth = 6.dp,
-                maxHeight = 30.dp,
-                spacing = 4.dp
+                barWidth = 5.dp,
+                maxHeight = 24.dp,
+                spacing = 3.5.dp
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = primarySignalText,
                 style = MonoTextStyle.copy(
-                    fontSize = 25.sp,
-                    lineHeight = 29.sp,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (hasData) TextPrimary else TextSecondary
+                color = if (hasData) TextPrimary else TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = qualityText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (hasData) TextSecondary else TextTertiary
+                text = networkTypeBadge ?: qualityText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = if (networkTypeBadge != null) 13.sp else 11.sp,
+                    fontWeight = if (networkTypeBadge != null) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (networkTypeBadge != null && hasData) CyanAccent else if (hasData) TextSecondary else TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -671,6 +719,153 @@ fun DailyTrafficBarChart(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun TrafficDonutChart(
+    downloadBytes: Long?,
+    uploadBytes: Long?,
+    hasData: Boolean,
+    missingLabel: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalInspectorPalette.current
+    val dl = (downloadBytes ?: 0L).coerceAtLeast(0L)
+    val ul = (uploadBytes ?: 0L).coerceAtLeast(0L)
+    val total = dl + ul
+    val dlFraction = if (hasData && total > 0L) (dl.toFloat() / total.toFloat()).coerceIn(0.04f, 0.96f) else 0f
+
+    val animatedDl by animateFloatAsState(
+        targetValue = dlFraction,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "donutDl"
+    )
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(116.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 13.dp.toPx()
+                val inset = strokeWidth / 2f + 4.dp.toPx()
+                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                val topLeft = Offset(inset, inset)
+
+                drawArc(
+                    color = palette.secondarySurface,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth)
+                )
+
+                if (hasData && total > 0L) {
+                    val dlSweep = 360f * animatedDl
+                    val ulSweep = 360f - dlSweep
+
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(BlueAccent, CyanAccent)),
+                        startAngle = -90f,
+                        sweepAngle = dlSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                    )
+                    drawArc(
+                        color = PurpleAccent,
+                        startAngle = -90f + dlSweep,
+                        sweepAngle = ulSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                    )
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (hasData && (downloadBytes != null || uploadBytes != null)) {
+                        NetworkUtils.formatBytes(total)
+                    } else {
+                        "—"
+                    },
+                    style = MonoTextStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = if (hasData) TextPrimary else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Всего",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = TextSecondary
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TrafficDonutLegendItem(
+                color = BlueAccent,
+                label = "Загрузка",
+                value = if (hasData && downloadBytes != null) NetworkUtils.formatBytes(downloadBytes) else missingLabel,
+                hasValue = hasData && downloadBytes != null
+            )
+            TrafficDonutLegendItem(
+                color = PurpleAccent,
+                label = "Отдача",
+                value = if (hasData && uploadBytes != null) NetworkUtils.formatBytes(uploadBytes) else missingLabel,
+                hasValue = hasData && uploadBytes != null
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrafficDonutLegendItem(
+    color: Color,
+    label: String,
+    value: String,
+    hasValue: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = if (hasValue) TextPrimary else TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

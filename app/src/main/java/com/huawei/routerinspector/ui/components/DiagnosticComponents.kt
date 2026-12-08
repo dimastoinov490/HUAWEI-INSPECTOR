@@ -1,6 +1,5 @@
 package com.huawei.routerinspector.ui.components
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -116,18 +115,18 @@ fun InspectorCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     containerColor: Color? = null,
-    contentPadding: Dp = 16.dp,
+    contentPadding: Dp = CardPadding,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalInspectorPalette.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = PanelShape
     val glassBrush = if (containerColor != null) {
         Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
     } else if (highlighted) {
         Brush.verticalGradient(
             listOf(
-                palette.elevatedSurface.copy(alpha = 0.85f),
+                palette.elevatedSurface.copy(alpha = 0.88f),
                 palette.glassBottom
             )
         )
@@ -136,7 +135,7 @@ fun InspectorCard(
     }
 
     val borderBrush = if (highlighted) {
-        Brush.linearGradient(listOf(CyanAccent.copy(alpha = 0.55f), BlueAccent.copy(alpha = 0.28f)))
+        Brush.linearGradient(listOf(CyanAccent.copy(alpha = 0.55f), PurpleAccent.copy(alpha = 0.42f)))
     } else {
         Brush.linearGradient(listOf(palette.glassBorderStart, palette.glassBorderEnd))
     }
@@ -145,7 +144,6 @@ fun InspectorCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize()
                 .background(glassBrush)
                 .padding(contentPadding),
             content = content
@@ -158,7 +156,6 @@ fun InspectorCard(
             modifier = modifier.fillMaxWidth(),
             color = Color.Transparent,
             shape = shape,
-            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, borderBrush)
         ) {
             innerContent()
@@ -168,7 +165,6 @@ fun InspectorCard(
             modifier = modifier.fillMaxWidth(),
             color = Color.Transparent,
             shape = shape,
-            shadowElevation = 6.dp,
             border = BorderStroke(1.dp, borderBrush)
         ) {
             innerContent()
@@ -665,12 +661,12 @@ fun CompactMetricBox(
     val palette = LocalInspectorPalette.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(TileShape)
             .background(palette.secondarySurface.copy(alpha = 0.72f))
             .border(
                 1.dp,
                 Brush.linearGradient(listOf(palette.glassBorderStart.copy(alpha = 0.45f), palette.borderSubtle)),
-                RoundedCornerShape(14.dp)
+                TileShape
             )
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
@@ -708,9 +704,9 @@ fun DiagnosticStepRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(TileShape)
             .background(palette.secondarySurface.copy(alpha = 0.65f))
-            .border(1.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .border(1.dp, fg.copy(alpha = 0.25f), TileShape)
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

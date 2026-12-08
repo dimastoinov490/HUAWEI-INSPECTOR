@@ -4,10 +4,21 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.huawei.routerinspector.data.repository.HiLinkControlParsers
+import com.huawei.routerinspector.data.repository.HuaweiAuthRepository
+import com.huawei.routerinspector.data.repository.RouterActionResult
 import com.huawei.routerinspector.data.repository.RouterControlRepository
+import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.data.repository.RouterDiagnosticRepository
+import com.huawei.routerinspector.data.repository.TrafficLimitSettings
+import com.huawei.routerinspector.hilink.AndroidKeystoreCredentialVault
 import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
+import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
+import com.huawei.routerinspector.hilink.HuaweiSessionManager
+import com.huawei.routerinspector.hilink.WebUiResearchScanner
+import com.huawei.routerinspector.hilink.WebUiScanReport
+import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProtocolScheme
@@ -19,18 +30,38 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class RouterInspectorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val repository = RouterDiagnosticRepository(application.applicationContext)
-    private val controlRepository = RouterControlRepository(repository.client) { repository.tryAutoRelogin() }
+    private val sessionManager = HuaweiSessionManager(AndroidKeystoreCredentialVault(application.applicationContext))
+    private val hiLinkClient = HuaweiHiLinkClient(sessionManager)
+    private val authRepository = HuaweiAuthRepository(hiLinkClient, sessionManager)
+    private val repository = RouterDiagnosticRepository(
+        appContext = application.applicationContext,
+        sessionManager = sessionManager,
+        hiLinkClient = hiLinkClient,
+        authRepository = authRepository
+    )
+    private val controlRepository = RouterControlRepository(hiLinkClient)
+    private val webUiScanner = WebUiResearchScanner(hiLinkClient)
 
     val snapshot: StateFlow<DiagnosticSnapshot> = repository.snapshot
 
-    val researchState = repository.researchState
+    private val _controlState = MutableStateFlow(RouterControlState())
+    val controlState: StateFlow<RouterControlState> = _controlState.asStateFlow()
+
+    private val _actionFeedback = MutableStateFlow<String?>(null)
+    val actionFeedback: StateFlow<String?> = _actionFeedback.asStateFlow()
+
+    private val _webUiScanReport = MutableStateFlow<WebUiScanReport?>(null)
+    val webUiScanReport: StateFlow<WebUiScanReport?> = _webUiScanReport.asStateFlow()
+
+    private val _isScanningWebUi = MutableStateFlow(false)
+    val isScanningWebUi: StateFlow<Boolean> = _isScanningWebUi.asStateFlow()
 
     private val _hostInput = MutableStateFlow(repository.snapshot.value.targetHost)
     val hostInput: StateFlow<String> = _hostInput.asStateFlow()
@@ -64,12 +95,6 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val _lockoutRemainingSeconds = MutableStateFlow(0L)
     val lockoutRemainingSeconds: StateFlow<Long> = _lockoutRemainingSeconds.asStateFlow()
-
-    private val _actionInProgress = MutableStateFlow(false)
-    val actionInProgress: StateFlow<Boolean> = _actionInProgress.asStateFlow()
-
-    private val _actionFeedback = MutableStateFlow<String?>(null)
-    val actionFeedback: StateFlow<String?> = _actionFeedback.asStateFlow()
 
     private var autoRefreshJob: Job? = null
     private var lockoutTickerJob: Job? = null
@@ -186,53 +211,6 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    private fun controlBaseUrl(): String = snapshot.value.targetHost
-
-    private fun runControlAction(block: suspend () -> com.huawei.routerinspector.data.repository.RouterActionResult) {
-        if (_actionInProgress.value) return
-        viewModelScope.launch {
-            _actionInProgress.value = true
-            try {
-                val result = block()
-                _actionFeedback.value = result.message
-                if (result.success) {
-                    refreshGateway()
-                    runDiagnostics()
-                }
-            } finally {
-                _actionInProgress.value = false
-            }
-        }
-    }
-
-    fun setMobileDataEnabled(enabled: Boolean) {
-        runControlAction { controlRepository.setMobileDataEnabled(controlBaseUrl(), enabled) }
-    }
-
-    fun setNetworkMode(networkMode: String) {
-        runControlAction { controlRepository.setNetworkMode(controlBaseUrl(), networkMode) }
-    }
-
-    fun setWifiRadioEnabled(enabled: Boolean) {
-        runControlAction { controlRepository.setWifiRadioEnabled(controlBaseUrl(), enabled) }
-    }
-
-    fun triggerWpsPbc() {
-        runControlAction { controlRepository.triggerWpsPbc(controlBaseUrl()) }
-    }
-
-    fun clearTrafficStats() {
-        runControlAction { controlRepository.clearTrafficStats(controlBaseUrl()) }
-    }
-
-    fun rebootRouter() {
-        runControlAction { controlRepository.rebootRouter(controlBaseUrl()) }
-    }
-
-    fun clearActionFeedback() {
-        _actionFeedback.value = null
-    }
-
     fun runDiagnostics() {
         val currentState = snapshot.value.connectionState
         if (currentState == ConnectionState.PROBING) return
@@ -249,6 +227,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
         viewModelScope.launch {
             repository.runDiagnostics(sanitized, _selectedProtocol.value)
+            refreshControlStateInternal()
         }
     }
 
@@ -282,6 +261,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                     if (!remember) {
                         _passwordInput.value = ""
                     }
+                    refreshControlStateInternal()
                 }
             } finally {
                 _isLoggingIn.value = false
@@ -292,31 +272,515 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     fun logout() {
         viewModelScope.launch {
             repository.logoutAndRefresh()
+            _controlState.value = RouterControlState()
             if (!_rememberCredentials.value) {
                 _passwordInput.value = ""
             }
         }
     }
 
-    fun startResearch() {
-        viewModelScope.launch { repository.startResearch() }
+    fun consumeActionFeedback() {
+        _actionFeedback.value = null
     }
 
-    fun resumeResearch() {
-        viewModelScope.launch { repository.resumeResearch() }
+    fun toggleMobileData(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setMobileDataEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(mobileDataEnabled = enabled) }
+                    repository.refreshTelemetryOnly()
+                }
+            }
     }
 
-    fun saveResearchReport() {
-        viewModelScope.launch { repository.saveResearchReport() }
+    fun toggleWifi(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setWifiEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    repository.refreshTelemetryOnly()
+                }
+            }
     }
 
-    fun exportResearchPackage() {
-        viewModelScope.launch { repository.exportResearchPackage() }
+    fun rebootRouter() = runControlCommand { baseUrl ->
+        controlRepository.rebootRouter(baseUrl) { authRepository.tryAutoRelogin() }
     }
 
-    fun researchJsonText(): String = repository.currentResearchReport()?.toJson().orEmpty()
+    fun shutdownRouter() = runControlCommand { baseUrl ->
+        controlRepository.shutdownRouter(baseUrl) { authRepository.tryAutoRelogin() }
+    }
 
-    fun researchText(): String = repository.currentResearchReport()?.toText().orEmpty()
+    fun setTimeReboot(enabled: Boolean, time: String) = runControlCommand { baseUrl ->
+        controlRepository.setTimeReboot(baseUrl, enabled, time) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { state ->
+                        state.copy(
+                            autoReboot = (state.autoReboot ?: com.huawei.routerinspector.data.repository.AutoRebootSettings())
+                                .copy(enabled = enabled, time = time)
+                        )
+                    }
+                }
+            }
+    }
+
+    fun setNetworkMode(modeCode: String) = runControlCommand { baseUrl ->
+        controlRepository.setNetworkMode(baseUrl, modeCode) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(networkModeCode = modeCode) }
+                    repository.refreshTelemetryOnly()
+                }
+            }
+    }
+
+    fun loadApnProfiles() {
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isBusy = true) }
+            try {
+                val (profiles, msg) = controlRepository.fetchApnProfiles(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update {
+                    it.copy(apnProfiles = profiles, apnFetchMessage = msg)
+                }
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun setActiveApnProfile(profileId: String) = runControlCommand { baseUrl ->
+        controlRepository.setActiveApnProfile(baseUrl, profileId) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { state ->
+                        state.copy(
+                            apnProfiles = state.apnProfiles.map { it.copy(isActive = it.id == profileId) }
+                        )
+                    }
+                    repository.refreshTelemetryOnly()
+                }
+            }
+    }
+
+    fun searchPlmnList() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isSearchingPlmn = true, plmnMessage = null) }
+            try {
+                val (list, msg) = controlRepository.searchPlmnList(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update { it.copy(plmnList = list, plmnMessage = msg) }
+            } finally {
+                _controlState.update { it.copy(isSearchingPlmn = false) }
+            }
+        }
+    }
+
+    fun registerPlmnOperator(manual: Boolean, numeric: String? = null, rat: String? = null) = runControlCommand { baseUrl ->
+        controlRepository.registerPlmnOperator(baseUrl, manual, numeric, rat) {
+            authRepository.tryAutoRelogin()
+        }.also { res ->
+            if (res.success) {
+                repository.refreshTelemetryOnly()
+            }
+        }
+    }
+
+    fun updatePrimaryWifiSettings(ssid: String, password: String?, hiddenBroadcast: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.updatePrimaryWifiSettings(
+            baseUrl = baseUrl,
+            ssid = ssid,
+            password = password,
+            hiddenBroadcast = hiddenBroadcast
+        ) { authRepository.tryAutoRelogin() }.also { res ->
+            if (res.success) {
+                _controlState.update { it.copy(wifiPrimaryHidden = hiddenBroadcast) }
+                repository.refreshTelemetryOnly()
+            }
+        }
+    }
+
+    fun toggleGuestWifi(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setGuestWifiEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(guestWifiEnabled = enabled) }
+                }
+            }
+    }
+
+    fun setGuestWifiDuration(hours: Int) = runControlCommand { baseUrl ->
+        controlRepository.setGuestWifiDuration(baseUrl, hours) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(guestWifiDurationHours = hours) }
+                }
+            }
+    }
+
+    fun triggerWpsPbc() = runControlCommand { baseUrl ->
+        controlRepository.triggerWpsPbc(baseUrl) { authRepository.tryAutoRelogin() }
+    }
+
+    fun loadRepeaterStatus() {
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isBusy = true) }
+            try {
+                val (status, profiles, msg) = controlRepository.fetchRepeaterStatusAndProfiles(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update {
+                    it.copy(
+                        repeaterStatus = status,
+                        repeaterSavedProfiles = profiles,
+                        repeaterMessage = msg
+                    )
+                }
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun scanRepeaterNetworks() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isScanningRepeater = true, repeaterMessage = null) }
+            try {
+                val (nets, msg) = controlRepository.scanRepeaterNetworks(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update { it.copy(repeaterScanResults = nets, repeaterMessage = msg) }
+            } finally {
+                _controlState.update { it.copy(isScanningRepeater = false) }
+            }
+        }
+    }
+
+    fun connectRepeaterNetwork(ssid: String, mac: String?, securityMode: String?, password: String?) = runControlCommand { baseUrl ->
+        controlRepository.connectRepeaterNetwork(baseUrl, ssid, mac, securityMode, password) {
+            authRepository.tryAutoRelogin()
+        }.also { res ->
+            if (res.success) {
+                val (status, profiles, _) = controlRepository.fetchRepeaterStatusAndProfiles(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update { it.copy(repeaterStatus = status, repeaterSavedProfiles = profiles) }
+            }
+        }
+    }
+
+    fun loadMacFilter() {
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isBusy = true) }
+            try {
+                val (triple, msg) = controlRepository.fetchMacFilterFull(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update {
+                    it.copy(
+                        macFilterModeCode = triple.first,
+                        macFilterMode = triple.second,
+                        macFilterEntries = triple.third,
+                        macFilterFetchMessage = msg
+                    )
+                }
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun updateMacFilter(modeCode: String, macList: List<String>) = runControlCommand { baseUrl ->
+        controlRepository.updateMacFilter(baseUrl, modeCode, macList) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    val clean = macList.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
+                    _controlState.update {
+                        it.copy(
+                            macFilterModeCode = modeCode,
+                            macFilterMode = HiLinkControlParsers.parseMacFilterModeLabel(modeCode),
+                            macFilterEntries = clean,
+                            macFilterFetchMessage = null
+                        )
+                    }
+                }
+            }
+    }
+
+    fun toggleClientInternetBlock(mac: String, block: Boolean) = runControlCommand { baseUrl ->
+        val normalized = mac.trim().uppercase()
+        val (triple, _) = controlRepository.fetchMacFilterFull(baseUrl) { authRepository.tryAutoRelogin() }
+        val existingList = triple.third.map { it.trim().uppercase() }.toMutableList()
+        val targetMode = if (block) "2" else (triple.first ?: "2")
+        if (block) {
+            if (!existingList.contains(normalized)) existingList.add(normalized)
+        } else {
+            existingList.removeAll { it.equals(normalized, ignoreCase = true) }
+        }
+        controlRepository.updateMacFilter(baseUrl, targetMode, existingList) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update {
+                        it.copy(
+                            macFilterModeCode = targetMode,
+                            macFilterMode = HiLinkControlParsers.parseMacFilterModeLabel(targetMode),
+                            macFilterEntries = existingList.distinct(),
+                            macFilterFetchMessage = null
+                        )
+                    }
+                    repository.refreshTelemetryOnly()
+                }
+            }
+    }
+
+    fun clearTrafficStats() = runControlCommand { baseUrl ->
+        controlRepository.clearTrafficStats(baseUrl) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    repository.refreshTelemetryOnly()
+                }
+            }
+    }
+
+    fun updateTrafficSettings(
+        startDay: Int,
+        dataLimit: String,
+        monthThresholdPercent: Int,
+        turnOffDataOnLimit: Boolean
+    ) = runControlCommand { baseUrl ->
+        controlRepository.updateTrafficSettings(
+            baseUrl = baseUrl,
+            startDay = startDay,
+            dataLimit = dataLimit,
+            monthThresholdPercent = monthThresholdPercent,
+            turnOffDataOnLimit = turnOffDataOnLimit
+        ) { authRepository.tryAutoRelogin() }.also { res ->
+            if (res.success) {
+                _controlState.update {
+                    it.copy(
+                        trafficSettings = TrafficLimitSettings(
+                            startDay = startDay,
+                            dataLimit = dataLimit,
+                            monthThresholdPercent = monthThresholdPercent,
+                            turnOffDataOnLimit = turnOffDataOnLimit
+                        )
+                    )
+                }
+                repository.refreshTelemetryOnly()
+            }
+        }
+    }
+
+    fun loadSmsList(boxType: Int = 1) {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isLoadingSms = true, smsFetchMessage = null) }
+            try {
+                val (items, msg) = controlRepository.fetchSmsList(baseUrl, boxType) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update { it.copy(smsMessages = items, smsFetchMessage = msg) }
+            } finally {
+                _controlState.update { it.copy(isLoadingSms = false) }
+            }
+        }
+    }
+
+    fun markSmsRead(index: String) = runControlCommand { baseUrl ->
+        controlRepository.markSmsRead(baseUrl, index) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { state ->
+                        state.copy(smsMessages = state.smsMessages.map {
+                            if (it.index == index) it.copy(unread = false) else it
+                        })
+                    }
+                }
+            }
+    }
+
+    fun sendSms(phone: String, content: String, activeBoxType: Int = 2) = runControlCommand { baseUrl ->
+        controlRepository.sendSms(baseUrl, phone, content) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    val (items, msg) = controlRepository.fetchSmsList(baseUrl, activeBoxType) {
+                        authRepository.tryAutoRelogin()
+                    }
+                    _controlState.update { it.copy(smsMessages = items, smsFetchMessage = msg) }
+                }
+            }
+    }
+
+    fun deleteSms(index: String) = runControlCommand { baseUrl ->
+        controlRepository.deleteSms(baseUrl, index) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { state ->
+                        state.copy(smsMessages = state.smsMessages.filterNot { it.index == index })
+                    }
+                }
+            }
+    }
+
+    fun runPing(host: String) = runNetworkTool { baseUrl ->
+        val res = controlRepository.runPing(baseUrl, host) { authRepository.tryAutoRelogin() }
+        _controlState.update { it.copy(pingResult = res) }
+        res.summary
+    }
+
+    fun runTraceroute(host: String) = runNetworkTool { baseUrl ->
+        val res = controlRepository.runTraceroute(baseUrl, host) { authRepository.tryAutoRelogin() }
+        _controlState.update { it.copy(tracerouteResult = res) }
+        res.summary
+    }
+
+    fun runOneKeyDiag() = runNetworkTool { baseUrl ->
+        val res = controlRepository.runOneKeyDiag(baseUrl) { authRepository.tryAutoRelogin() }
+        _controlState.update { it.copy(oneKeyDiagResult = res) }
+        res.summary
+    }
+
+    fun setDhcpEnabled(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setDhcpEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(securityAndDhcp = it.securityAndDhcp.copy(dhcpEnabled = enabled)) }
+                }
+            }
+    }
+
+    fun setFirewallEnabled(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setFirewallEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(securityAndDhcp = it.securityAndDhcp.copy(firewallEnabled = enabled)) }
+                }
+            }
+    }
+
+    fun setDmzSettings(enabled: Boolean, ipAddress: String) = runControlCommand { baseUrl ->
+        controlRepository.setDmzSettings(baseUrl, enabled, ipAddress) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update {
+                        it.copy(securityAndDhcp = it.securityAndDhcp.copy(dmzEnabled = enabled, dmzIpAddress = ipAddress))
+                    }
+                }
+            }
+    }
+
+    fun setUpnpEnabled(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setUpnpEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(securityAndDhcp = it.securityAndDhcp.copy(upnpEnabled = enabled)) }
+                }
+            }
+    }
+
+    fun runWebUiScan() {
+        if (_isScanningWebUi.value) return
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _isScanningWebUi.value = true
+            try {
+                val report = webUiScanner.scan(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _webUiScanReport.value = report
+            } finally {
+                _isScanningWebUi.value = false
+            }
+        }
+    }
+
+    private fun runNetworkTool(block: suspend (String) -> String) {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isRunningTool = true) }
+            try {
+                _actionFeedback.value = block(baseUrl)
+            } finally {
+                _controlState.update { it.copy(isRunningTool = false) }
+            }
+        }
+    }
+
+    private fun runControlCommand(block: suspend (String) -> RouterActionResult) {
+        val snap = snapshot.value
+        if (snap.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isBusy = true) }
+            try {
+                val res = block(baseUrl)
+                _actionFeedback.value = res.message
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    private suspend fun refreshControlStateInternal() {
+        val snap = snapshot.value
+        val isAuth = snap.sessionInfo.state == AuthSessionState.AUTHENTICATED
+        if (!isAuth || snap.connectionState == ConnectionState.UNREACHABLE) {
+            _controlState.value = RouterControlState()
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        val refreshed = controlRepository.refreshControlState(baseUrl, true) {
+            authRepository.tryAutoRelogin()
+        }
+        _controlState.update { current ->
+            current.copy(
+                mobileDataEnabled = refreshed.mobileDataEnabled,
+                networkModeCode = refreshed.networkModeCode,
+                guestWifiEnabled = refreshed.guestWifiEnabled,
+                guestWifiDurationHours = refreshed.guestWifiDurationHours,
+                wifiPrimaryHidden = refreshed.wifiPrimaryHidden,
+                trafficSettings = refreshed.trafficSettings,
+                autoReboot = refreshed.autoReboot,
+                securityAndDhcp = refreshed.securityAndDhcp
+            )
+        }
+    }
+
+    private fun resolveActiveBaseUrl(): String {
+        val snap = snapshot.value
+        return snap.sessionInfo.activeBaseUrl
+            ?: authRepository.resolveBaseUrl(
+                snap.targetHost,
+                snap.activeProtocolUsed?.lowercase(),
+                _selectedProtocol.value
+            )
+    }
 
     private fun startLockoutTicker(untilMillis: Long) {
         if (lockoutTickerJob?.isActive == true) return

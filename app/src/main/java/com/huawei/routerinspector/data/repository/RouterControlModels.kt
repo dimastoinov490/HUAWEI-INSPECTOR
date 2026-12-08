@@ -1,0 +1,316 @@
+package com.huawei.routerinspector.data.repository
+
+import com.huawei.routerinspector.hilink.HuaweiXmlCodec
+
+data class ApnProfileEntry(
+    val id: String?,
+    val name: String,
+    val apn: String,
+    val username: String?,
+    val isActive: Boolean
+)
+
+data class PlmnOperatorEntry(
+    val index: String?,
+    val stateCode: String,
+    val stateLabel: String,
+    val fullName: String,
+    val shortName: String,
+    val numeric: String,
+    val ratCode: String,
+    val ratLabel: String
+)
+
+data class WifiRepeaterStatus(
+    val connected: Boolean,
+    val ssid: String?,
+    val bssid: String?,
+    val signalQuality: String?,
+    val rawSummary: String?
+)
+
+data class WifiRepeaterNetwork(
+    val ssid: String,
+    val mac: String?,
+    val securityMode: String?,
+    val signalStrength: String?,
+    val channel: String?,
+    val isConnected: Boolean = false
+)
+
+data class TrafficLimitSettings(
+    val startDay: Int = 1,
+    val dataLimit: String = "0",
+    val monthThresholdPercent: Int = 90,
+    val turnOffDataOnLimit: Boolean = false
+)
+
+data class AutoRebootSettings(
+    val enabled: Boolean = false,
+    val time: String = "03:00",
+    val supported: Boolean = true
+)
+
+data class SmsMessageItem(
+    val index: String,
+    val phone: String,
+    val content: String,
+    val date: String,
+    val unread: Boolean,
+    val boxType: Int
+)
+
+data class SecurityAndDhcpState(
+    val dhcpEnabled: Boolean? = null,
+    val dhcpStartIp: String? = null,
+    val dhcpEndIp: String? = null,
+    val firewallEnabled: Boolean? = null,
+    val dmzEnabled: Boolean? = null,
+    val dmzIpAddress: String? = null,
+    val upnpEnabled: Boolean? = null
+)
+
+data class NetworkToolResult(
+    val toolName: String,
+    val success: Boolean,
+    val summary: String,
+    val details: List<Pair<String, String>> = emptyList()
+)
+
+data class RouterActionResult(
+    val success: Boolean,
+    val message: String
+)
+
+data class RouterControlState(
+    val mobileDataEnabled: Boolean? = null,
+    val networkModeCode: String? = null,
+    val guestWifiEnabled: Boolean? = null,
+    val guestWifiDurationHours: Int? = null,
+    val wifiPrimaryHidden: Boolean? = null,
+    val apnProfiles: List<ApnProfileEntry> = emptyList(),
+    val apnFetchMessage: String? = null,
+    val plmnList: List<PlmnOperatorEntry> = emptyList(),
+    val plmnMessage: String? = null,
+    val isSearchingPlmn: Boolean = false,
+    val macFilterModeCode: String? = null,
+    val macFilterMode: String? = null,
+    val macFilterEntries: List<String> = emptyList(),
+    val macFilterFetchMessage: String? = null,
+    val repeaterStatus: WifiRepeaterStatus? = null,
+    val repeaterSavedProfiles: List<WifiRepeaterNetwork> = emptyList(),
+    val repeaterScanResults: List<WifiRepeaterNetwork> = emptyList(),
+    val repeaterMessage: String? = null,
+    val isScanningRepeater: Boolean = false,
+    val trafficSettings: TrafficLimitSettings? = null,
+    val autoReboot: AutoRebootSettings? = null,
+    val smsMessages: List<SmsMessageItem> = emptyList(),
+    val smsFetchMessage: String? = null,
+    val isLoadingSms: Boolean = false,
+    val securityAndDhcp: SecurityAndDhcpState = SecurityAndDhcpState(),
+    val pingResult: NetworkToolResult? = null,
+    val tracerouteResult: NetworkToolResult? = null,
+    val oneKeyDiagResult: NetworkToolResult? = null,
+    val isRunningTool: Boolean = false,
+    val isBusy: Boolean = false
+)
+
+object HiLinkControlXmlBuilders {
+
+    fun buildSetActiveApnXml(profileId: String): String = HuaweiXmlCodec.buildRequestXml(
+        linkedMapOf(
+            "SetDefault" to profileId,
+            "Delete" to "0",
+            "Modify" to "0",
+            "CurrentProfile" to profileId
+        )
+    )
+
+    fun buildRegisterPlmnXml(modeManual: Boolean, numeric: String?, rat: String?): String =
+        HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "Mode" to if (modeManual) "1" else "0",
+                "Plmn" to if (modeManual) numeric.orEmpty().trim() else "",
+                "Rat" to if (modeManual) rat.orEmpty().trim().ifEmpty { "7" } else ""
+            )
+        )
+
+    fun buildMultiBasicSettingsXml(ssids: List<Map<String, String>>): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><request><Ssids>")
+        ssids.forEach { block ->
+            append("<Ssid>")
+            block.forEach { (k, v) ->
+                if (k.isNotBlank()) {
+                    append("<$k>${HuaweiXmlCodec.escapeXml(v)}</$k>")
+                }
+            }
+            append("</Ssid>")
+        }
+        append("</Ssids><WifiRestart>1</WifiRestart></request>")
+    }
+
+    fun buildGuestTimeSettingXml(durationHours: Int, existingFields: Map<String, String> = emptyMap()): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            when {
+                containsKey("WifiGuestTime") -> put("WifiGuestTime", durationHours.toString())
+                containsKey("guesttime") -> put("guesttime", durationHours.toString())
+                else -> put("Duration", durationHours.toString())
+            }
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildRepeaterConnectXml(
+        ssid: String,
+        mac: String?,
+        securityMode: String?,
+        password: String?
+    ): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><request><AP>")
+        append("<WifiSsid>${HuaweiXmlCodec.escapeXml(ssid)}</WifiSsid>")
+        if (!mac.isNullOrBlank()) {
+            append("<WifiMac>${HuaweiXmlCodec.escapeXml(mac)}</WifiMac>")
+        }
+        val auth = securityMode?.takeIf { it.isNotBlank() }
+            ?: if (password.isNullOrBlank()) "NONE" else "WPA2PSK"
+        append("<WifiAuthmode>${HuaweiXmlCodec.escapeXml(auth)}</WifiAuthmode>")
+        if (!password.isNullOrBlank()) {
+            append("<WifiWpapsk>${HuaweiXmlCodec.escapeXml(password)}</WifiWpapsk>")
+        }
+        append("<WifiStatus>1</WifiStatus>")
+        append("</AP></request>")
+    }
+
+    fun buildMacFilterExXml(modeCode: String, macList: List<String>): String = buildString {
+        val cleanMacs = macList.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct().take(16)
+        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><request><Ssids><Ssid>")
+        append("<Index>0</Index>")
+        append("<WifiMacFilterStatus>${HuaweiXmlCodec.escapeXml(modeCode)}</WifiMacFilterStatus>")
+        cleanMacs.forEachIndexed { idx, mac ->
+            append("<WifiMacFilterMac$idx>${HuaweiXmlCodec.escapeXml(mac)}</WifiMacFilterMac$idx>")
+        }
+        append("</Ssid></Ssids></request>")
+    }
+
+    fun buildTrafficStartDateXml(
+        startDay: Int,
+        dataLimit: String,
+        monthThresholdPercent: Int,
+        turnOffDataOnLimit: Boolean
+    ): String = HuaweiXmlCodec.buildRequestXml(
+        linkedMapOf(
+            "StartDay" to startDay.coerceIn(1, 31).toString(),
+            "DataLimit" to dataLimit.trim().ifEmpty { "0" },
+            "MonthThreshold" to monthThresholdPercent.coerceIn(1, 100).toString(),
+            "turnoffdataswitch" to if (turnOffDataOnLimit) "1" else "0"
+        )
+    )
+
+    fun buildDeviceControlXml(controlCode: Int): String = HuaweiXmlCodec.buildRequestXml(
+        linkedMapOf("Control" to controlCode.toString())
+    )
+
+    fun buildTimeRebootXml(
+        enabled: Boolean,
+        time: String,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            val flag = if (enabled) "1" else "0"
+            if (containsKey("Enable")) put("Enable", flag) else put("TimeRebootSwitch", flag)
+            if (containsKey("Time")) put("Time", time) else put("RestartTime", time)
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildSmsListXml(boxType: Int, pageIndex: Int = 1, readCount: Int = 20): String =
+        HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "PageIndex" to pageIndex.toString(),
+                "ReadCount" to readCount.toString(),
+                "BoxType" to boxType.toString(),
+                "SortType" to "0",
+                "Ascending" to "0",
+                "UnreadPreferred" to "0"
+            )
+        )
+
+    fun buildMarkSmsReadXml(index: String): String = HuaweiXmlCodec.buildRequestXml(
+        linkedMapOf("Index" to index.trim())
+    )
+
+    fun buildDeleteSmsXml(index: String): String = HuaweiXmlCodec.buildRequestXml(
+        linkedMapOf("Index" to index.trim())
+    )
+
+    fun buildSendSmsXml(phone: String, content: String, dateFormatted: String): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><request>")
+        append("<Index>-1</Index>")
+        append("<Phones><Phone>${HuaweiXmlCodec.escapeXml(phone.trim())}</Phone></Phones>")
+        append("<Sca></Sca>")
+        append("<Content>${HuaweiXmlCodec.escapeXml(content)}</Content>")
+        append("<Length>${content.length}</Length>")
+        append("<Reserved>1</Reserved>")
+        append("<Date>${HuaweiXmlCodec.escapeXml(dateFormatted)}</Date>")
+        append("</request>")
+    }
+
+    fun buildPingXml(host: String, count: Int = 4, timeoutMs: Int = 4000, packetSize: Int = 56): String =
+        HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "Host" to host.trim(),
+                "Timeout" to timeoutMs.toString(),
+                "PacketSize" to packetSize.toString(),
+                "Count" to count.toString()
+            )
+        )
+
+    fun buildTracerouteXml(host: String, maxHops: Int = 30, timeoutMs: Int = 4000): String =
+        HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "Host" to host.trim(),
+                "MaxHopCount" to maxHops.toString(),
+                "Timeout" to timeoutMs.toString()
+            )
+        )
+
+    fun buildDhcpSettingsXml(enabled: Boolean, existingFields: Map<String, String> = emptyMap()): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("DhcpStatus", if (enabled) "1" else "0")
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildFirewallSwitchXml(enabled: Boolean, existingFields: Map<String, String> = emptyMap()): String {
+        val flag = if (enabled) "1" else "0"
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            when {
+                containsKey("FirewallMainSwitch") -> put("FirewallMainSwitch", flag)
+                containsKey("firewall_enable") -> put("firewall_enable", flag)
+                else -> put("FirewallMainSwitch", flag)
+            }
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildDmzXml(enabled: Boolean, ipAddress: String, existingFields: Map<String, String> = emptyMap()): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("DmzStatus", if (enabled) "1" else "0")
+            put("DmzIPAddress", ipAddress.trim())
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildUpnpXml(enabled: Boolean, existingFields: Map<String, String> = emptyMap()): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("UpnpStatus", if (enabled) "1" else "0")
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+}

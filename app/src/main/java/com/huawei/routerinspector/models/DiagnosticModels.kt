@@ -212,7 +212,8 @@ data class SessionInfo(
     val waitTimeSeconds: Int? = null,
     val lockoutUntilMillis: Long? = null,
     val rsaKeyVerified: Boolean = false,
-    val rememberCredentialsEnabled: Boolean = false
+    val rememberCredentialsEnabled: Boolean = false,
+    val authTraceLogs: List<String> = emptyList()
 )
 
 data class CapabilityEntry(
