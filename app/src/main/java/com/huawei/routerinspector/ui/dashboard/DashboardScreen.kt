@@ -13,9 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,6 +37,7 @@ import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.ui.components.SignalBarsIndicator
 import com.huawei.routerinspector.ui.design.Chip
+import com.huawei.routerinspector.ui.design.DottedDivider
 import com.huawei.routerinspector.ui.design.HeroReadout
 import com.huawei.routerinspector.ui.design.MetricTile
 import com.huawei.routerinspector.ui.design.Notice
@@ -55,6 +63,7 @@ import com.huawei.routerinspector.utils.NetworkUtils
 @Composable
 fun DashboardScreen(
     snapshot: DiagnosticSnapshot,
+    actionInProgress: Boolean = false,
     onRefresh: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -64,6 +73,9 @@ fun DashboardScreen(
     onOpenDevice: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onOpenResearch: () -> Unit,
+    onSetMobileDataEnabled: (Boolean) -> Unit = {},
+    onSetWifiRadioEnabled: (Boolean) -> Unit = {},
+    onRebootRouter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -237,6 +249,64 @@ fun DashboardScreen(
             }
         }
 
+        if (isAuthenticated) {
+            item {
+                var showRebootDialog by remember { mutableStateOf(false) }
+                SectionTitle(text = "Быстрое управление", index = "01")
+                Panel(tone = Tone.INFO) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Мобильные данные", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = mobile.mobileDataSwitch == true,
+                            onCheckedChange = onSetMobileDataEnabled,
+                            enabled = !actionInProgress,
+                            colors = SwitchDefaults.colors(checkedTrackColor = CyanAccent)
+                        )
+                    }
+                    DottedDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Wi-Fi", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = wifi.wifiEnabled == true,
+                            onCheckedChange = onSetWifiRadioEnabled,
+                            enabled = !actionInProgress,
+                            colors = SwitchDefaults.colors(checkedTrackColor = CyanAccent)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryAction(
+                        label = if (actionInProgress) "Выполняется…" else "Перезагрузить роутер",
+                        onClick = { showRebootDialog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (showRebootDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showRebootDialog = false },
+                        title = { Text("Перезагрузить роутер?") },
+                        text = { Text("Роутер будет перезагружен. Соединение временно прервётся.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                showRebootDialog = false
+                                onRebootRouter()
+                            }) { Text("Перезагрузить") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showRebootDialog = false }) { Text("Отмена") }
+                        }
+                    )
+                }
+            }
+        }
+
         item {
             SectionTitle(text = "Быстрый доступ", index = "01")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -271,6 +341,23 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                     tone = Tone.NEUTRAL
                 )
+            }
+        }
+
+        val smsText = snapshot.deviceInfo.extraAttributes["SMS"]
+        val wifiConnStatus = mobile.wifiConnectionStatus ?: snapshot.monitoringStatus.wifiConnectionStatus
+        if (smsText != null || (wifiConnStatus != null && wifiConnStatus.isNotBlank())) {
+            item {
+                Panel(tone = Tone.NEUTRAL) {
+                    SectionTitle(text = "Дополнительно")
+                    if (smsText != null) {
+                        Text(text = "SMS: $smsText", color = TextSecondary, fontSize = 12.5.sp)
+                    }
+                    if (wifiConnStatus != null && wifiConnStatus.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(text = "Wi-Fi репитер: $wifiConnStatus", color = TextSecondary, fontSize = 12.5.sp)
+                    }
+                }
             }
         }
 

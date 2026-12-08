@@ -106,7 +106,7 @@ class WifiInformationRepository {
             guestWifiDurationMinutes = (guestTimeMap["Time"] ?: guestTimeMap["Duration"] ?: guestTimeMap["ValidTime"])?.toIntOrNull(),
             wpsEnabled = (wpsMap["WpsEnable"] ?: wpsMap["wpsSwitch"] ?: wpsMap["WpsSwitch"])?.let { it == "1" || it.equals("true", ignoreCase = true) },
             macFilterMode = macFilterMap["Mode"] ?: macFilterMap["FilterMode"] ?: macFilterMap["macFilterMode"],
-            macFilterList = emptyList()
+            macFilterList = parseMacFilterList(macFilterResp?.body, macFilterMap)
         )
     }
 
@@ -157,6 +157,26 @@ class WifiInformationRepository {
                 associatedTimeSeconds = map["AssociatedTime"]?.toLongOrNull()
             )
         }
+    }
+
+    private fun parseMacFilterList(body: String?, flat: Map<String, String>): List<String> {
+        val collected = linkedSetOf<String>()
+        for (tag in listOf("Mac", "Host", "Item", "Address", "MacAddress")) {
+            HuaweiPayloadParser.parseXmlRepeatedBlocks(body, tag).forEach { block ->
+                val mac = block.entries.firstOrNull { it.key.contains("mac", ignoreCase = true) || it.key.contains("address", ignoreCase = true) }?.value
+                if (!mac.isNullOrBlank()) collected.add(mac.trim())
+            }
+        }
+        // Fallback: flat comma/space separated fields
+        flat.entries.forEach { (k, v) ->
+            if (k.contains("mac", ignoreCase = true) || k.contains("list", ignoreCase = true)) {
+                v.split(Regex("[,; ]+"))
+                    .map { it.trim() }
+                    .filter { it.matches(Regex("[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}")) }
+                    .forEach { collected.add(it) }
+            }
+        }
+        return collected.toList()
     }
 
     private fun deriveFrequencyBand(map: Map<String, String>, channelRaw: String?): String? {

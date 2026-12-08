@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -15,10 +16,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -47,6 +55,9 @@ import com.huawei.routerinspector.ui.theme.TextTertiary
 fun WifiScreen(
     snapshot: DiagnosticSnapshot,
     onBack: (() -> Unit)? = null,
+    actionInProgress: Boolean = false,
+    onSetWifiRadioEnabled: (Boolean) -> Unit = {},
+    onTriggerWpsPbc: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val wifi = snapshot.wifiInfo
@@ -124,6 +135,67 @@ fun WifiScreen(
                 false -> "Выключен"
                 null -> null
             })
+        }
+
+        SectionTitle(text = "Управление Wi-Fi", index = "02")
+        Panel(tone = Tone.INFO) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Wi-Fi радио", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Switch(
+                    checked = wifi.wifiEnabled == true,
+                    onCheckedChange = onSetWifiRadioEnabled,
+                    enabled = !actionInProgress && isAuthenticated,
+                    colors = SwitchDefaults.colors(checkedTrackColor = CyanAccent)
+                )
+            }
+        }
+
+        SectionTitle(text = "Гостевой Wi-Fi", index = "03")
+        Panel(tone = Tone.NEUTRAL) {
+            DataRow("SSID", wifi.guestWifiSsid)
+            DottedDivider()
+            DataRow("Состояние", when (wifi.guestWifiEnabled) {
+                true -> "Включён"
+                false -> "Выключен"
+                null -> null
+            })
+            DottedDivider()
+            DataRow("Время действия", wifi.guestWifiDurationMinutes?.let { "$it мин" })
+        }
+
+        SectionTitle(text = "WPS", index = "04")
+        Panel(tone = Tone.NEUTRAL) {
+            DataRow("Статус WPS", when (wifi.wpsEnabled) {
+                true -> "Включён"
+                false -> "Выключен"
+                null -> null
+            })
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.Button(
+                onClick = onTriggerWpsPbc,
+                enabled = !actionInProgress && isAuthenticated,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (actionInProgress) "Выполняется…" else "Запустить WPS PBC")
+            }
+        }
+
+        SectionTitle(text = "MAC-фильтр", index = "05")
+        Panel(tone = Tone.NEUTRAL) {
+            DataRow("Режим", wifi.macFilterMode)
+            if (wifi.macFilterList.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                wifi.macFilterList.forEach { mac ->
+                    Text(mac, color = TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+            } else {
+                Spacer(Modifier.height(6.dp))
+                Text("Список пуст", color = TextTertiary, fontSize = 12.sp)
+            }
         }
 
         if (wifi.clients.isEmpty()) {

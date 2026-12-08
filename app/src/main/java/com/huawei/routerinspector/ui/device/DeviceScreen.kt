@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -44,8 +49,10 @@ import com.huawei.routerinspector.utils.NetworkUtils
 @Composable
 fun DeviceScreen(
     snapshot: DiagnosticSnapshot,
+    actionInProgress: Boolean = false,
     onCopyField: (label: String, value: String) -> Unit,
     onCopyAllDeviceInfo: () -> Unit,
+    onRebootRouter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val info = snapshot.deviceInfo
@@ -149,6 +156,65 @@ fun DeviceScreen(
             if (mon.simStatus != null || mon.simlockStatus != null) {
                 DottedDivider()
                 DataRow("SIM / SIM-lock", listOfNotNull(mon.simStatus, mon.simlockStatus).joinToString(" · "))
+            }
+        }
+
+        SectionTitle(text = "Подключённые устройства", index = "05")
+        if (snapshot.wifiInfo.clients.isEmpty()) {
+            Panel(tone = Tone.MUTED) {
+                Text("Список устройств не получен", color = TextTertiary, fontSize = 12.sp)
+            }
+        } else {
+            snapshot.wifiInfo.clients.forEachIndexed { index, client ->
+                Panel(tone = Tone.NEUTRAL, contentPadding = 14) {
+                    Text(
+                        text = client.hostName ?: client.ipAddress ?: "Устройство ${index + 1}",
+                        color = com.huawei.routerinspector.ui.theme.TextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            client.ipAddress,
+                            client.macAddress,
+                            client.connectionType,
+                            client.status
+                        ).joinToString(" · "),
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        SectionTitle(text = "Питание", index = "06")
+        Panel(tone = Tone.NEUTRAL) {
+            var showRebootDialog by remember { mutableStateOf(false) }
+            DataRow("Автоперезагрузка", info.extraAttributes["Автоперезагрузка"])
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.Button(
+                onClick = { showRebootDialog = true },
+                enabled = !actionInProgress && isAuthenticated,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (actionInProgress) "Выполняется…" else "Перезагрузить роутер")
+            }
+            if (showRebootDialog) {
+                AlertDialog(
+                    onDismissRequest = { showRebootDialog = false },
+                    title = { Text("Перезагрузить роутер?") },
+                    text = { Text("Роутер будет перезагружен. Соединение временно прервётся.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showRebootDialog = false
+                            onRebootRouter()
+                        }) { Text("Перезагрузить") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showRebootDialog = false }) { Text("Отмена") }
+                    }
+                )
             }
         }
 

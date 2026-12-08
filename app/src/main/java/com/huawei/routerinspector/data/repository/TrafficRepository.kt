@@ -36,6 +36,12 @@ class TrafficRepository {
 
         val dailyHistory = parseDailyEntries(byDayResp?.body, threeDaysResp?.body)
 
+        val turnOffDataSwitch = when (sMap["turnoffdataswitch"] ?: sMap["TurnOffDataSwitch"] ?: tMap["turnoffdataswitch"] ?: tMap["TurnOffDataSwitch"] ?: mMap["turnoffdataswitch"] ?: mMap["TurnOffDataSwitch"]) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> null
+        }
+
         return TrafficStatsInfo(
             available = true,
             currentDownloadRateBytesPerSec = tMap["CurrentDownloadRate"]?.toLongOrNull(),
@@ -54,6 +60,7 @@ class TrafficRepository {
                 ?: sMap["start_date"]?.takeIf { it.isNotBlank() },
             dataLimitBytes = sMap["DataLimit"]?.toLongOrNull(),
             monthThresholdBytes = sMap["MonthThreshold"]?.toLongOrNull(),
+            turnOffDataSwitch = turnOffDataSwitch,
             dailyHistory = dailyHistory,
             mobileConnectionState = mobileConnectionStatus
         )

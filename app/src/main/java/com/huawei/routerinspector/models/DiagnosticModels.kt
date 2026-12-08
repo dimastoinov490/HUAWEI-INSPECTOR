@@ -322,7 +322,8 @@ data class MobileNetworkInfo(
     val unavailableReason: String? = null,
     val wifiConnectionStatus: String? = null,
     val mobileDataSwitch: Boolean? = null,
-    val apnProfiles: List<String> = emptyList()
+    val apnProfiles: List<String> = emptyList(),
+    val accessList: List<String> = emptyList()
 )
 
 data class RadioSignalInfo(
@@ -380,6 +381,7 @@ data class TrafficStatsInfo(
     val monthStartDate: String? = null,
     val dataLimitBytes: Long? = null,
     val monthThresholdBytes: Long? = null,
+    val turnOffDataSwitch: Boolean? = null,
     val dailyHistory: List<DailyTrafficEntry> = emptyList(),
     val mobileConnectionState: String? = null,
     val unavailableReason: String? = null

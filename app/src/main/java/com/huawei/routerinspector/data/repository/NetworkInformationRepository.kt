@@ -159,6 +159,11 @@ class NetworkInformationRepository {
             else -> null
         }
         val apnProfiles = profilesMapList.mapNotNull { it["Name"] ?: it["ProfileName"] ?: it["Apn"] }.filter { it.isNotBlank() }
+        val accessList = (modeMap["AccessList"] ?: modeMap["accessList"] ?: netMap["AccessList"] ?: netMap["accessList"])
+            ?.split(Regex("[,\\s]+"))
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
 
         val networkModeText = (modeMap["NetworkMode"] ?: netMap["NetworkMode"])?.let(::mapNetworkMode)
         val signalBars = mon.signalIcon
@@ -230,7 +235,8 @@ class NetworkInformationRepository {
             sourceNotes = sources,
             wifiConnectionStatus = mon.wifiConnectionStatus,
             mobileDataSwitch = mobileDataSwitch,
-            apnProfiles = apnProfiles
+            apnProfiles = apnProfiles,
+            accessList = accessList
         )
     }
 

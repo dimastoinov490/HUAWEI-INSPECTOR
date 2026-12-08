@@ -170,9 +170,18 @@ fun RouterInspectorApp(
     val refreshInterval by viewModel.refreshInterval.collectAsStateWithLifecycle()
     val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
     val researchState by viewModel.researchState.collectAsStateWithLifecycle()
+    val actionInProgress by viewModel.actionInProgress.collectAsStateWithLifecycle()
+    val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+
+    androidx.compose.runtime.LaunchedEffect(actionFeedback) {
+        actionFeedback?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearActionFeedback()
+        }
+    }
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.msg_copied)
 
@@ -371,6 +380,7 @@ fun RouterInspectorApp(
                             composable(ROUTE_OVERVIEW) {
                                 DashboardScreen(
                                     snapshot = snapshot,
+                                    actionInProgress = actionInProgress,
                                     onRefresh = viewModel::runDiagnostics,
                                     onOpenLogin = viewModel::openLoginDialog,
                                     onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
@@ -382,32 +392,47 @@ fun RouterInspectorApp(
                                     onOpenTraffic = { navigateToTopLevel(ROUTE_TRAFFIC) },
                                     onOpenDevice = { navigateToTopLevel(ROUTE_DEVICE) },
                                     onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) },
-                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
+                                    onSetMobileDataEnabled = viewModel::setMobileDataEnabled,
+                                    onSetWifiRadioEnabled = viewModel::setWifiRadioEnabled,
+                                    onRebootRouter = viewModel::rebootRouter
                                 )
                             }
                             composable(ROUTE_NETWORK) {
                                 NetworkScreen(
                                     snapshot = snapshot,
                                     selectedSubTab = networkSubTab,
-                                    onSelectSubTab = { networkSubTab = it }
+                                    onSelectSubTab = { networkSubTab = it },
+                                    actionInProgress = actionInProgress,
+                                    onSetMobileDataEnabled = viewModel::setMobileDataEnabled,
+                                    onSetNetworkMode = viewModel::setNetworkMode
                                 )
                             }
                             composable(ROUTE_WIFI) {
                                 WifiScreen(
                                     snapshot = snapshot,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    actionInProgress = actionInProgress,
+                                    onSetWifiRadioEnabled = viewModel::setWifiRadioEnabled,
+                                    onTriggerWpsPbc = viewModel::triggerWpsPbc
                                 )
                             }
                             composable(ROUTE_TRAFFIC) {
-                                TrafficScreen(snapshot = snapshot)
+                                TrafficScreen(
+                                    snapshot = snapshot,
+                                    actionInProgress = actionInProgress,
+                                    onClearTrafficStats = viewModel::clearTrafficStats
+                                )
                             }
                             composable(ROUTE_DEVICE) {
                                 DeviceScreen(
                                     snapshot = snapshot,
+                                    actionInProgress = actionInProgress,
                                     onCopyField = { label, value -> copyToClipboard(label, value) },
                                     onCopyAllDeviceInfo = {
                                         copyToClipboard("Device Info", viewModel.buildDeviceInfoText())
-                                    }
+                                    },
+                                    onRebootRouter = viewModel::rebootRouter
                                 )
                             }
                             composable(ROUTE_DIAGNOSTICS) {

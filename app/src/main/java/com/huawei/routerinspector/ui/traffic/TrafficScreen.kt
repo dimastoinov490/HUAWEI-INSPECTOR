@@ -31,13 +31,18 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,6 +88,8 @@ enum class TrafficPeriodFilter(val labelRu: String) {
 @Composable
 fun TrafficScreen(
     snapshot: DiagnosticSnapshot,
+    actionInProgress: Boolean = false,
+    onClearTrafficStats: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -492,6 +499,54 @@ fun TrafficScreen(
                 )
             }
         }
+        item {
+            var showResetDialog by remember { mutableStateOf(false) }
+            InspectorCard {
+                SectionHeader(
+                    title = "Лимит и расчётный период",
+                    subtitle = "StartDay, DataLimit, MonthThreshold, turnoffdataswitch",
+                    icon = Icons.Filled.CalendarMonth,
+                    accentColor = BlueAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = palette.borderSubtle)
+                Spacer(modifier = Modifier.height(6.dp))
+                KeyValueRow(label = "StartDay", value = traffic.monthStartDate ?: missingLabel, monospaceValue = traffic.monthStartDate != null)
+                KeyValueRow(label = "DataLimit", value = traffic.dataLimitBytes?.let { NetworkUtils.formatBytes(it) } ?: missingLabel, monospaceValue = traffic.dataLimitBytes != null)
+                KeyValueRow(label = "MonthThreshold", value = traffic.monthThresholdBytes?.let { NetworkUtils.formatBytes(it) } ?: missingLabel, monospaceValue = traffic.monthThresholdBytes != null)
+                KeyValueRow(label = "turnoffdataswitch", value = when (traffic.turnOffDataSwitch) {
+                    true -> "Вкл"
+                    false -> "Выкл"
+                    null -> missingLabel
+                }, monospaceValue = traffic.turnOffDataSwitch != null)
+                Spacer(modifier = Modifier.height(10.dp))
+                androidx.compose.material3.Button(
+                    onClick = { showResetDialog = true },
+                    enabled = !actionInProgress && isAuthenticated,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (actionInProgress) "Выполняется…" else "Сбросить статистику трафика")
+                }
+            }
+            if (showResetDialog) {
+                AlertDialog(
+                    onDismissRequest = { showResetDialog = false },
+                    title = { Text("Сбросить статистику трафика?") },
+                    text = { Text("Счётчики трафика будут сброшены на роутере.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showResetDialog = false
+                            onClearTrafficStats()
+                        }) { Text("Сбросить") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showResetDialog = false }) { Text("Отмена") }
+                    }
+                )
+            }
+        }
+
     }
 }
 

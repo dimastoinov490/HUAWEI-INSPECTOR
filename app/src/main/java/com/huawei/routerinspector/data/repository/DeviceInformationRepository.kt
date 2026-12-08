@@ -268,6 +268,17 @@ class DeviceInformationRepository {
             }
         }
 
+        val timeRebootMap = HuaweiPayloadParser.parseFlatFields(responses["/api/diagnosis/time_reboot"]?.takeIf { it.isSuccessfulPayload }?.body)
+        if (timeRebootMap.isNotEmpty()) {
+            extras["Автоперезагрузка"] = timeRebootMap.entries.joinToString(", ") { "${it.key}=${it.value}" }
+        }
+        val smsMap = HuaweiPayloadParser.parseFlatFields(responses["/api/sms/sms-count"]?.takeIf { it.isSuccessfulPayload }?.body)
+        val smsUnread = smsMap.entries.firstOrNull { it.key.equals("LocalUnread", ignoreCase = true) }?.value
+        val smsInbox = smsMap.entries.firstOrNull { it.key.equals("LocalInbox", ignoreCase = true) }?.value
+        if (smsUnread != null || smsInbox != null) {
+            extras["SMS"] = "Непрочитанных: ${smsUnread ?: "—"} / Входящих: ${smsInbox ?: "—"}"
+        }
+
         val overallStatus = when {
             modelField.confidence == ConfidenceStatus.CONFIRMED &&
                 firmwareField.confidence == ConfidenceStatus.CONFIRMED ->

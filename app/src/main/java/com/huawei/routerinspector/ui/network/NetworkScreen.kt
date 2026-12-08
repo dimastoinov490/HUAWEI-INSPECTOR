@@ -10,12 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.models.AuthSessionState
@@ -33,6 +38,7 @@ import com.huawei.routerinspector.ui.design.SectionTitle
 import com.huawei.routerinspector.ui.design.SegmentedTabs
 import com.huawei.routerinspector.ui.design.Tone
 import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
@@ -42,6 +48,9 @@ fun NetworkScreen(
     snapshot: DiagnosticSnapshot,
     selectedSubTab: Int,
     onSelectSubTab: (Int) -> Unit,
+    actionInProgress: Boolean = false,
+    onSetMobileDataEnabled: (Boolean) -> Unit = {},
+    onSetNetworkMode: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val mobile = snapshot.mobileNetwork
@@ -183,7 +192,60 @@ fun NetworkScreen(
             }
 
             item {
-                SectionTitle(text = "WAN и DNS", index = "03")
+                SectionTitle(text = "Управление мобильной сетью", index = "03")
+                Panel(tone = Tone.INFO) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Мобильные данные", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = mobile.mobileDataSwitch == true,
+                            onCheckedChange = onSetMobileDataEnabled,
+                            enabled = !actionInProgress && isAuthenticated,
+                            colors = SwitchDefaults.colors(checkedTrackColor = CyanAccent)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Режим сети", color = TextSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    val allowedModes = mobile.accessList
+                    val modeOptions = listOf(
+                        "00" to "Авто (00)",
+                        "03" to "Только 4G (03)",
+                        "02" to "Только 3G (02)",
+                        "01" to "Только 2G (01)"
+                    ).filter { allowedModes.isEmpty() || allowedModes.contains(it.first) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        modeOptions.forEach { (code, label) ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onSetNetworkMode(code) },
+                                label = { Text(label, fontSize = 11.sp) },
+                                enabled = !actionInProgress && isAuthenticated
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionTitle(text = "Профили APN", index = "04")
+                Panel(tone = Tone.NEUTRAL) {
+                    if (mobile.apnProfiles.isEmpty()) {
+                        Text("Профили не получены", color = TextTertiary, fontSize = 12.sp)
+                    } else {
+                        mobile.apnProfiles.forEachIndexed { index, profile ->
+                            Text(profile, color = TextPrimary, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
+                            if (index != mobile.apnProfiles.lastIndex) Spacer(Modifier.height(4.dp))
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionTitle(text = "WAN и DNS", index = "05")
                 Panel(tone = Tone.INFO) {
                     DataRow("WAN IPv4", mobile.wanIpAddress, mono = true)
                     DottedDivider()
