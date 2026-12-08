@@ -8,6 +8,7 @@ import com.huawei.routerinspector.models.WebUiAuthProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -35,7 +36,17 @@ data class HiLinkHttpResponse(
      * expose instead of 404, so this is an unavailable endpoint, not an expired session.
      */
     val endpointUnsupported: Boolean = false,
-    val timedOut: Boolean = false
+    val timedOut: Boolean = false,
+    /** Bytes actually read from the response stream (may be less than [contentLength]). */
+    val bytesRead: Int = 0,
+    /** Declared `Content-Length` / OkHttp body length, when the router sent one. */
+    val contentLength: Long? = null,
+    /** True when the body was cut at the read limit or the stream ended mid-length. */
+    val truncated: Boolean = false,
+    /** Charset used to decode [body] (from Content-Type, XML declaration or UTF-8). */
+    val charsetName: String? = null,
+    /** Non-null when reading the body failed; [body] then keeps whatever was read before the error. */
+    val readError: String? = null
 ) {
     val isSuccessfulPayload: Boolean
         get() = reachable && statusCode in 200..299 && apiError == null && !body.isNullOrBlank()
@@ -334,17 +345,20 @@ class HuaweiHiLinkClient(
         baseUrl: String,
         path: String,
         reloginProvider: (suspend () -> Boolean)? = null,
-        timeoutMs: Long? = null
+        timeoutMs: Long? = null,
+        maxBytes: Int = DEFAULT_MAX_BYTES
     ): HiLinkHttpResponse = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
         val url = resolvePathUrl(cleanBase, path)
         val firstResp = sessionManager.withSessionLock {
-            executeGet(url, includeSession = true, timeoutMs = timeoutMs)
+            executeGet(url, includeSession = true, maxBytes = maxBytes, timeoutMs = timeoutMs)
         }
 
         val resp = if (firstResp.apiError?.isCsrfError == true) {
             csrfRetry(cleanBase, firstResp) { _ ->
-                sessionManager.withSessionLock { executeGet(url, includeSession = true, timeoutMs = timeoutMs) }
+                sessionManager.withSessionLock {
+                    executeGet(url, includeSession = true, maxBytes = maxBytes, timeoutMs = timeoutMs)
+                }
             }
         } else {
             firstResp
@@ -372,7 +386,7 @@ class HuaweiHiLinkClient(
             val relogged = reloginProvider.invoke()
             if (relogged) {
                 return@withContext sessionManager.withSessionLock {
-                    executeGet(url, includeSession = true, timeoutMs = timeoutMs)
+                    executeGet(url, includeSession = true, maxBytes = maxBytes, timeoutMs = timeoutMs)
                 }
             }
         }
@@ -899,8 +913,11 @@ class HuaweiHiLinkClient(
 
     /**
      * Verifies the administrator session with the same endpoint the WebUI polls.
-     * Returns `true` when the router still reports an authenticated session (`State=0`).
-     * Network failures return `true` so a flaky link never triggers a password re-login loop.
+     * Returns `true` only when the router answered and still reported `State=0`.
+     *
+     * A network failure is **not** an active session: it is reported as `false`, so callers
+     * distinguish "router unreachable" from "session expired" instead of pretending the
+     * session survived. Re-login is still driven only by a real auth error, never by this probe.
      */
     fun isSessionActive(baseUrl: String): Boolean {
         val resp = executeGet(
@@ -909,7 +926,8 @@ class HuaweiHiLinkClient(
             updateSession = false,
             timeoutMs = 4_000L
         )
-        if (!resp.reachable) return true
+        if (!resp.reachable) return false
+        if (resp.statusCode !in 200..299) return false
         val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
         val state = (fields["State"] ?: fields["state"])?.trim()?.toIntOrNull()
         return state == 0
@@ -918,7 +936,7 @@ class HuaweiHiLinkClient(
     private fun executeGet(
         url: String,
         includeSession: Boolean,
-        maxBytes: Int = 131_072,
+        maxBytes: Int = DEFAULT_MAX_BYTES,
         updateSession: Boolean = true,
         timeoutMs: Long? = null
     ): HiLinkHttpResponse {
@@ -1069,7 +1087,8 @@ class HuaweiHiLinkClient(
                     )
                 } else null
 
-                val body = readLimitedBody(response.body?.byteStream(), maxBytes)
+                val limited = readLimitedBody(response, maxBytes)
+                val body = limited.text
                 val apiErr = HuaweiPayloadParser.extractApiError(body)
 
                 HiLinkHttpResponse(
@@ -1088,7 +1107,12 @@ class HuaweiHiLinkClient(
                         hadCsrfBefore || !tokenHeader.isNullOrBlank()
                     } else null,
                     latencyMs = latencyMs,
-                    apiError = apiErr
+                    apiError = apiErr,
+                    bytesRead = limited.bytesRead,
+                    contentLength = limited.declaredLength,
+                    truncated = limited.truncated,
+                    charsetName = limited.charsetName,
+                    readError = limited.readError
                 )
             }
         } catch (e: Exception) {
@@ -1223,29 +1247,90 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun readLimitedBody(stream: java.io.InputStream?, maxBytes: Int): String? {
-        if (stream == null) return null
-        return try {
-            stream.use { input ->
-                val buffer = ByteArray(4096)
-                val out = java.io.ByteArrayOutputStream()
-                var total = 0
-                while (total < maxBytes) {
-                    val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - total))
-                    if (read == -1) break
-                    out.write(buffer, 0, read)
-                    total += read
-                }
-                out.toString(Charsets.UTF_8.name())
-            }
-        } catch (_: IOException) {
-            null
+    private data class LimitedBody(
+        val text: String?,
+        val bytesRead: Int,
+        val truncated: Boolean,
+        val declaredLength: Long?,
+        val charsetName: String,
+        val readError: String? = null
+    )
+
+    /**
+     * Reads at most [maxBytes] bytes, keeping partial data when a read fails, and reports the
+     * declared length, the real byte count and whether the body was truncated. Text is decoded
+     * with the charset from `Content-Type` (or the XML declaration) instead of assuming UTF-8.
+     */
+    private fun readLimitedBody(response: okhttp3.Response, maxBytes: Int): LimitedBody {
+        val declared = response.header("Content-Length")?.trim()?.toLongOrNull()
+            ?: response.body?.contentLength()?.takeIf { it >= 0 }
+        val responseCharset = responseCharset(response.header("Content-Type"))
+        val input = response.body?.byteStream()
+        if (input == null) {
+            return LimitedBody(null, 0, false, declared, responseCharset, "Пустой поток ответа")
         }
+        val out = java.io.ByteArrayOutputStream()
+        var truncated = false
+        var readError: String? = null
+        try {
+            val buffer = ByteArray(8192)
+            while (true) {
+                val want = minOf(buffer.size, maxBytes - out.size())
+                if (want <= 0) {
+                    // Cap reached: probe one extra byte so truncation is never silently assumed.
+                    truncated = input.read() != -1
+                    break
+                }
+                val read = input.read(buffer, 0, want)
+                if (read == -1) break
+                out.write(buffer, 0, read)
+            }
+        } catch (e: IOException) {
+            readError = "Ошибка чтения ответа: ${e.message ?: e::class.java.simpleName}"
+        } finally {
+            runCatching { input.close() }
+        }
+        val bytes = out.toByteArray()
+        if (declared != null && declared > bytes.size && readError == null && !truncated) {
+            // The stream ended before the declared length: keep the partial body and say so.
+            readError = "Прочитано ${bytes.size} Б из заявленных $declared Б: ответ оборван"
+            truncated = true
+        }
+        val charset = responseCharset.takeIf { it != "UTF-8" } ?: sniffXmlCharset(bytes)
+        return LimitedBody(
+            text = if (bytes.isEmpty() && readError != null && !truncated) null else decode(bytes, charset),
+            bytesRead = bytes.size,
+            truncated = truncated,
+            declaredLength = declared,
+            charsetName = charset,
+            readError = readError
+        )
+    }
+
+    private fun decode(bytes: ByteArray, charsetName: String): String =
+        runCatching { String(bytes, java.nio.charset.Charset.forName(charsetName)) }
+            .getOrElse { String(bytes, Charsets.UTF_8) }
+
+    private fun responseCharset(contentType: String?): String {
+        val parsed = contentType?.let { runCatching { it.toMediaTypeOrNull() }.getOrNull() }
+        return (parsed?.charset() ?: Charsets.UTF_8).name()
+    }
+
+    /** Detects `encoding="…"` in an XML declaration when the header carries no charset. */
+    private fun sniffXmlCharset(bytes: ByteArray): String {
+        if (bytes.isEmpty()) return "UTF-8"
+        val head = String(bytes, 0, minOf(bytes.size, 200), Charsets.ISO_8859_1)
+        val match = Regex("encoding\\s*=\\s*[\"']([A-Za-z0-9._-]+)\"'").find(head) ?: return "UTF-8"
+        val candidate = match.groupValues[1]
+        return runCatching { java.nio.charset.Charset.forName(candidate).name() }.getOrDefault("UTF-8")
     }
 
     companion object {
         // Confirmed in DEX (lib.d.a)
         private const val USER_AGENT = "MobileControl"
+
+        /** Default read cap for ordinary screens; the research scanner passes up to 2 MB. */
+        const val DEFAULT_MAX_BYTES = 131_072
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)

@@ -1,5 +1,7 @@
 package com.huawei.routerinspector.ui.research
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +20,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +47,8 @@ import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
+import androidx.core.content.FileProvider
+import java.io.File
 
 @Composable
 fun ResearchScreen(
@@ -59,6 +64,7 @@ fun ResearchScreen(
     onBack: () -> Unit
 ) {
     val session = snapshot.sessionInfo
+    val context = LocalContext.current
     val isAuthenticated = session.state == AuthSessionState.AUTHENTICATED
     val report = state.report
     val paused = report?.status == ResearchStatus.PAUSED_SESSION
@@ -295,6 +301,15 @@ fun ResearchScreen(
                             color = TextPrimary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SecondaryAction(
+                            label = "Поделиться ZIP",
+                            enabled = File(zip).exists(),
+                            onClick = { shareResearchPackage(context, zip) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("research_share_button")
                         )
                     }
                 }
@@ -540,6 +555,24 @@ fun ResearchScreen(
                 tone = Tone.INFO
             )
         }
+    }
+}
+
+/** Opens the Android share sheet for a finished ZIP through a safe FileProvider content URI. */
+private fun shareResearchPackage(context: Context, zipPath: String) {
+    val file = File(zipPath)
+    if (!file.exists()) return
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, "Отправить ZIP-отчёт").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(chooser)
     }
 }
 

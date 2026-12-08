@@ -11,6 +11,9 @@ import com.huawei.routerinspector.models.WebUiAuthProfile
 import com.huawei.routerinspector.utils.NetworkUtils
 import kotlinx.coroutines.flow.StateFlow
 
+/** Outcome of a session check that keeps connectivity and authentication failures apart. */
+enum class SessionVerification { ACTIVE, EXPIRED, UNREACHABLE }
+
 class HuaweiAuthRepository(
     private val client: HuaweiHiLinkClient,
     private val sessionManager: HuaweiSessionManager
@@ -128,33 +131,49 @@ class HuaweiAuthRepository(
         }
     }
 
-    suspend fun verifyActiveSession(baseUrl: String): Boolean {
+    suspend fun verifyActiveSession(baseUrl: String): Boolean =
+        verifySession(baseUrl) == SessionVerification.ACTIVE
+
+    /**
+     * Verifies the session while keeping "router unreachable" separate from "session expired".
+     * Availability failures never call [tryAutoRelogin] or mark the session expired, so a flaky
+     * link cannot masquerade as a logout.
+     */
+    suspend fun verifySession(baseUrl: String): SessionVerification {
         val state = client.getLoginState(baseUrl)
         return when {
-            !state.reachable -> false
+            !state.reachable -> SessionVerification.UNREACHABLE
             state.apiError?.isSessionExpired == true -> {
                 val relogged = tryAutoRelogin()
                 if (!relogged) {
                     sessionManager.markSessionExpired("Сессия истекла, требуется повторный вход")
+                    SessionVerification.EXPIRED
+                } else {
+                    SessionVerification.ACTIVE
                 }
-                relogged
             }
             state.isLoggedIn -> {
                 sessionManager.markSessionVerified()
-                true
+                SessionVerification.ACTIVE
             }
             state.stateCode != null && !state.isLoggedIn -> {
                 if (sessionInfo.value.state == AuthSessionState.AUTHENTICATED) {
                     val relogged = tryAutoRelogin()
                     if (!relogged) {
                         sessionManager.markSessionExpired("Сессия завершена роутером")
+                        SessionVerification.EXPIRED
+                    } else {
+                        SessionVerification.ACTIVE
                     }
-                    relogged
                 } else {
-                    false
+                    SessionVerification.EXPIRED
                 }
             }
-            else -> sessionInfo.value.state == AuthSessionState.AUTHENTICATED
+            else -> if (sessionInfo.value.state == AuthSessionState.AUTHENTICATED) {
+                SessionVerification.ACTIVE
+            } else {
+                SessionVerification.EXPIRED
+            }
         }
     }
 

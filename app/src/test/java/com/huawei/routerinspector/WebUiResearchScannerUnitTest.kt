@@ -260,6 +260,192 @@ class WebUiResearchScannerUnitTest {
     }
 
     @Test
+    fun `stores the root document and large pages instead of dropping them`() = runTest {
+        val largeBody = "<html><body>" + "A".repeat(200_000) + "</body></html>"
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                when (path) {
+                    "/" -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1/",
+                        reachable = true,
+                        statusCode = 200,
+                        body = largeBody,
+                        bytesRead = largeBody.toByteArray().size,
+                        contentLength = largeBody.toByteArray().size.toLong(),
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                    else -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1$path",
+                        reachable = true,
+                        statusCode = 404,
+                        body = ""
+                    )
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+        val resources = scanner.collectedResources()
+
+        assertTrue(resources.containsKey("index-root.html"))
+        assertEquals(largeBody.toByteArray().size, resources.getValue("index-root.html").bytes.size)
+        assertFalse(resources.getValue("index-root.html").truncated)
+        assertEquals(1, report.storedResources)
+        val root = report.documents.first { it.path == "/" }
+        assertTrue(root.sizeBytes > 128 * 1024)
+        assertFalse(root.truncated)
+    }
+
+    @Test
+    fun `truncated response is stored and flagged instead of being skipped`() = runTest {
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                if (path == "/") {
+                    HiLinkHttpResponse(
+                        url = "http://192.168.8.1/",
+                        reachable = true,
+                        statusCode = 200,
+                        body = "<html>" + "B".repeat(1200) + "</html>",
+                        truncated = true,
+                        contentLength = 2_500_000,
+                        bytesRead = 1200,
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                } else {
+                    HiLinkHttpResponse(url = "http://192.168.8.1$path", reachable = true, statusCode = 404, body = "")
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+        val stored = scanner.collectedResources().getValue("index-root.html")
+
+        assertTrue(stored.truncated)
+        assertTrue(stored.originalBytes >= 2_500_000)
+        assertTrue(report.documents.first { it.path == "/" }.truncated)
+        assertEquals(2_500_000L, report.documents.first { it.path == "/" }.declaredBytes)
+        assertTrue(report.errors.any { it.contains("усечён") })
+    }
+
+    @Test
+    fun `empty response is recorded with a reason and scanning continues`() = runTest {
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                if (path == "/") {
+                    HiLinkHttpResponse(
+                        url = "http://192.168.8.1/",
+                        reachable = true,
+                        statusCode = 200,
+                        body = "<html><a href=\"/html/empty.html\">x</a></html>",
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                } else {
+                    HiLinkHttpResponse(url = "http://192.168.8.1$path", reachable = true, statusCode = 200, body = "")
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertEquals(ResearchStatus.COMPLETED, report.status)
+        assertTrue(report.skippedResources.any { it.path == "/html/empty.html" && it.reason.contains("Пустой") })
+    }
+
+    @Test
+    fun `timeout is classified as a network error and does not pause the session`() = runTest {
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                when (path) {
+                    "/" -> html("/api/device/information")
+                    "/api/device/information" -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1/api/device/information",
+                        reachable = false,
+                        errorType = "TIMEOUT",
+                        errorMessage = "Read timed out",
+                        timedOut = true,
+                        latencyMs = 6000
+                    )
+                    else -> HiLinkHttpResponse(url = "http://192.168.8.1$path", reachable = true, statusCode = 404, body = "")
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertEquals(ResearchStatus.COMPLETED, report.status)
+        val endpoint = report.endpoints.first { it.path == "/api/device/information" }
+        assertEquals(ApiAvailabilityStatus.ERROR, endpoint.status)
+        assertTrue(endpoint.note.contains("Таймаут"))
+        assertTrue(scanner.networkLog().any { it.error != null && it.latencyMs == 6000L })
+    }
+
+    @Test
+    fun `keeps percent-encoded paths instead of rewriting them`() = runTest {
+        val requested = mutableListOf<String>()
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                requested.add(path)
+                if (path == "/") {
+                    html("/html/na%20me.html")
+                } else {
+                    HiLinkHttpResponse(
+                        url = "http://192.168.8.1$path",
+                        reachable = true,
+                        statusCode = 200,
+                        body = "<html>ok</html>",
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertTrue(requested.contains("/html/na%20me.html"))
+        assertTrue(scanner.collectedResources().containsKey("html/na%20me.html"))
+        assertTrue(report.documents.any { it.path == "/html/na%20me.html" })
+    }
+
+    @Test
+    fun `static pages whose names mention upgrade or backup are still read`() = runTest {
+        val requested = mutableListOf<String>()
+        val scanner = WebUiResearchScanner(
+            fetch = { path ->
+                requested.add(path)
+                when (path) {
+                    "/" -> html("/html/upgrade.html", "/html/backup.html", "/js/firmware.js", "/api/device/reboot")
+                    "/api/device/reboot" -> notFound()
+                    else -> HiLinkHttpResponse(
+                        url = "http://192.168.8.1$path",
+                        reachable = true,
+                        statusCode = 200,
+                        body = "<html>ok</html>",
+                        headers = listOf(
+                            com.huawei.routerinspector.models.HttpHeaderEntry("Content-Type", "text/html")
+                        )
+                    )
+                }
+            }
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertTrue(requested.contains("/html/upgrade.html"))
+        assertTrue(requested.contains("/html/backup.html"))
+        assertTrue(requested.contains("/js/firmware.js"))
+        assertFalse(requested.contains("/api/device/reboot"))
+        assertTrue(report.skippedPaths.contains("/api/device/reboot"))
+    }
+
+    @Test
     fun `catalog marks blocked operations as identified but never requested`() = runTest {
         val page = """
             <html><body>

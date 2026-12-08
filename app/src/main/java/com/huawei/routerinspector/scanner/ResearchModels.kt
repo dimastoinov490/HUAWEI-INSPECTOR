@@ -40,7 +40,35 @@ data class ResearchDocument(
     val sizeBytes: Int,
     val title: String?,
     val linksFound: Int,
-    val apiPathsFound: Int
+    val apiPathsFound: Int,
+    /** Response was cut at the read limit or ended before its declared length. */
+    val truncated: Boolean = false,
+    /** Declared `Content-Length`, when the router sent one. */
+    val declaredBytes: Long? = null
+)
+
+/**
+ * One response body captured during the run and written into the research ZIP.
+ *
+ * [bytes] are the raw bytes read from the router (UTF-8 encoded body text for now);
+ * [originalBytes] is how many bytes the router actually sent before any archive trimming.
+ */
+data class CollectedResource(
+    val path: String,
+    val requestPath: String,
+    val bytes: ByteArray,
+    val originalBytes: Int,
+    val truncated: Boolean,
+    val httpStatus: Int?,
+    val contentType: String?,
+    val source: String
+)
+
+/** A resource that was seen but deliberately not stored, with the reason for the archive. */
+data class SkippedResource(
+    val path: String,
+    val reason: String,
+    val sizeBytes: Long? = null
 )
 
 /** A menu/submenu entry found in the WebUI markup, with the page it belongs to. */
@@ -99,7 +127,9 @@ data class ResearchEndpoint(
     /** Top-level XML tags / JSON keys seen in the response; values are never stored. */
     val responseFields: List<String> = emptyList(),
     /** Methods declared by the WebUI scripts for this path; never executed by the scanner. */
-    val declaredMethods: List<String> = emptyList()
+    val declaredMethods: List<String> = emptyList(),
+    /** The response body was cut at the read limit; the stored copy is a fragment. */
+    val truncated: Boolean = false
 )
 
 /** One row of the function registry the audit is compared against. */
@@ -147,6 +177,10 @@ data class ResearchReport(
     val skippedPaths: List<String> = emptyList(),
     /** Paths that were never probed because the per-run probe budget was exhausted. */
     val probeLimitPaths: List<String> = emptyList(),
+    /** Resources that were seen but not stored, each with its reason. */
+    val skippedResources: List<SkippedResource> = emptyList(),
+    /** Number of bodies captured in memory for the ZIP archive. */
+    val storedResources: Int = 0,
     val errors: List<String> = emptyList(),
     val note: String = "",
     val context: Map<String, String> = emptyMap(),
@@ -196,6 +230,8 @@ data class ResearchReport(
         sb.append("    \"confirmedOnRouter\": ").append(confirmedCount).append(",\n")
         sb.append("    \"skippedPaths\": ").append(skippedPaths.size).append(",\n")
         sb.append("    \"probeLimitPaths\": ").append(probeLimitPaths.size).append(",\n")
+        sb.append("    \"storedResources\": ").append(storedResources).append(",\n")
+        sb.append("    \"skippedResources\": ").append(skippedResources.size).append(",\n")
         sb.append("    \"errors\": ").append(errors.size).append("\n")
         sb.append("  },\n")
 
@@ -213,6 +249,8 @@ data class ResearchReport(
             sb.append("\"httpCode\": ").append(doc.statusCode ?: "null").append(", ")
             sb.append("\"contentType\": ").append(jsonString(doc.contentType)).append(", ")
             sb.append("\"sizeBytes\": ").append(doc.sizeBytes).append(", ")
+            sb.append("\"declaredBytes\": ").append(doc.declaredBytes ?: "null").append(", ")
+            sb.append("\"truncated\": ").append(doc.truncated).append(", ")
             sb.append("\"title\": ").append(jsonString(doc.title)).append(", ")
             sb.append("\"linksFound\": ").append(doc.linksFound).append(", ")
             sb.append("\"apiPathsFound\": ").append(doc.apiPathsFound)
@@ -291,6 +329,15 @@ data class ResearchReport(
             sb.append("}")
         }
 
+        appendArray(sb, "skippedResources", skippedResources.size) { index, _ ->
+            val skipped = skippedResources[index]
+            sb.append("    {")
+            sb.append("\"path\": ").append(jsonString(skipped.path)).append(", ")
+            sb.append("\"reason\": ").append(jsonString(skipped.reason)).append(", ")
+            sb.append("\"sizeBytes\": ").append(skipped.sizeBytes ?: "null")
+            sb.append("}")
+        }
+
         sb.append("  \"skippedPaths\": ").append(jsonStringArray(skippedPaths)).append(",\n")
         sb.append("  \"probeLimitPaths\": ").append(jsonStringArray(probeLimitPaths)).append(",\n")
         sb.append("  \"errors\": ").append(jsonStringArray(errors)).append(",\n")
@@ -298,7 +345,8 @@ data class ResearchReport(
         sb.append("    \"readOnly\": true,\n")
         sb.append("    \"methodsIssued\": [\"GET\"],\n")
         sb.append("    \"blockedOperations\": [\"reboot\", \"reset\", \"factory\", \"firmware upgrade\", \"restore\", \"backup\", \"logout\", \"plmn-list\"],\n")
-        sb.append("    \"bodiesStored\": false,\n")
+        sb.append("    \"bodiesInReport\": false,\n")
+        sb.append("    \"bodiesInZipArchive\": true,\n")
         sb.append("    \"cookiesStored\": false\n")
         sb.append("  }\n")
         sb.append("}\n")
@@ -344,6 +392,8 @@ data class ResearchReport(
         appendLine("Записей в каталоге функций: ${catalog.size}")
         appendLine("Пропущено намеренно: ${skippedPaths.size}")
         appendLine("Не опрошено из-за лимита: ${probeLimitPaths.size}")
+        appendLine("Сохранено тел в ZIP-архив: $storedResources")
+        appendLine("Пропущено тел (с причинами): ${skippedResources.size}")
         appendLine("Ошибок: ${errors.size}")
         appendLine()
         appendLine("[Каталог функций по статусам]")
@@ -451,6 +501,14 @@ data class ResearchReport(
             appendLine()
             appendLine("[Не опрошено из-за лимита]")
             probeLimitPaths.forEach { appendLine("$it — исчерпан лимит опроса, GET не выполнялся") }
+        }
+        if (skippedResources.isNotEmpty()) {
+            appendLine()
+            appendLine("[Пропущенные ресурсы и причины]")
+            skippedResources.forEach { skipped ->
+                appendLine(skipped.path + " — " + skipped.reason +
+                    (skipped.sizeBytes?.let { " ($it Б)" } ?: ""))
+            }
         }
         if (errors.isNotEmpty()) {
             appendLine()
