@@ -59,7 +59,8 @@ class NetworkInformationRepository {
             primaryDns = pick("PrimaryDns", "primaryDns"),
             secondaryDns = pick("SecondaryDns", "secondaryDns"),
             msisdn = pick("Msisdn", "msisdn"),
-            wanAccessType = pick("WanAccessType", "wanAccessType")
+            wanAccessType = pick("WanAccessType", "wanAccessType"),
+            wifiConnectionStatus = pick("WifiConnectionStatus", "wifiConnectionStatus")
         )
     }
 
@@ -75,6 +76,8 @@ class NetworkInformationRepository {
         val pinResp = responses["/api/pin/status"]?.takeIf { it.isSuccessfulPayload }
         val simlockResp = responses["/api/pin/simlock"]?.takeIf { it.isSuccessfulPayload }
         val dialupResp = responses["/api/dialup/connection"]?.takeIf { it.isSuccessfulPayload }
+        val dataswitchResp = responses["/api/dialup/mobile-dataswitch"]?.takeIf { it.isSuccessfulPayload }
+        val profilesResp = responses["/api/dialup/profiles"]?.takeIf { it.isSuccessfulPayload }
 
         if (statusResp == null && plmnResp == null && modeResp == null && netResp == null && convergedResp == null) {
             return MobileNetworkInfo(
@@ -96,6 +99,8 @@ class NetworkInformationRepository {
         val pinMap = HuaweiPayloadParser.parseFlatFields(pinResp?.body)
         val simlockMap = HuaweiPayloadParser.parseFlatFields(simlockResp?.body)
         val dialupMap = HuaweiPayloadParser.parseFlatFields(dialupResp?.body)
+        val dataswitchMap = HuaweiPayloadParser.parseFlatFields(dataswitchResp?.body)
+        val profilesMapList = if (profilesResp != null) HuaweiPayloadParser.parseXmlRepeatedBlocks(profilesResp.body, "Profile") else emptyList()
 
         val connCode = mon.connectionStatusCode ?: convMap["ConnectionStatus"]
         val connectionStatusText = mapConnectionStatus(connCode)
@@ -138,13 +143,22 @@ class NetworkInformationRepository {
 
         val plmnStateCode = plmnMap["State"]
         val registrationText = when {
-            plmnStateCode == "0" -> "Зарегистрирован в сети"
+            simCode == "4" || statusMap["ServiceStatus"] == "1" -> "Нет SIM-карты / только экстренные"
+            plmnStateCode == "0" && (statusMap["ServiceStatus"] == "2" || connCode == "901" || !operatorName.isNullOrBlank() || mcc != null) ->
+                "Зарегистрирован в сети"
             plmnStateCode == "1" -> "Доступна / поиск сети"
             connCode == "901" -> "Подключён к сети оператора"
             statusMap["ServiceStatus"] == "2" -> "В сети (сервис активен)"
             statusMap["ServiceStatus"] == "0" -> "Нет сервиса"
             else -> null
         }
+
+        val mobileDataSwitch = when (dataswitchMap["dataswitch"] ?: dataswitchMap["DataSwitch"]) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> null
+        }
+        val apnProfiles = profilesMapList.mapNotNull { it["Name"] ?: it["ProfileName"] ?: it["Apn"] }.filter { it.isNotBlank() }
 
         val networkModeText = (modeMap["NetworkMode"] ?: netMap["NetworkMode"])?.let(::mapNetworkMode)
         val signalBars = mon.signalIcon
@@ -213,7 +227,10 @@ class NetworkInformationRepository {
             batteryPercent = mon.batteryPercent,
             batteryLevel = mon.batteryLevel,
             batteryStatusText = mon.batteryStatusText,
-            sourceNotes = sources
+            sourceNotes = sources,
+            wifiConnectionStatus = mon.wifiConnectionStatus,
+            mobileDataSwitch = mobileDataSwitch,
+            apnProfiles = apnProfiles
         )
     }
 

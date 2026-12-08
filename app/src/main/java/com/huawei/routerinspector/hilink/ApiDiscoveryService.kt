@@ -57,13 +57,15 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/pin/status", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус PIN-кода SIM"),
         ApiDiscoverySpec("/api/pin/simlock", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус SIM-lock"),
         ApiDiscoverySpec("/api/dialup/connection", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Параметры dialup-соединения"),
+        ApiDiscoverySpec("/api/dialup/mobile-dataswitch", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Переключатель мобильных данных"),
+        ApiDiscoverySpec("/api/dialup/profiles", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Профили APN"),
+        ApiDiscoverySpec("/api/net/net-mode-list", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Список режимов сети"),
         ApiDiscoverySpec("/api/global/module-switch", GROUP_DEVICE, false, ProvenanceTag.CONFIRMED_IN_DEX, "Переключатели модулей прошивки"),
 
         // Radio Signal (NOT ESTABLISHED in DEX; probed gently to verify router firmware support)
         ApiDiscoverySpec(
-            "/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED,
-            "RSRP/RSRQ/SINR/Cell ID (не подтверждено для E5576-322)",
-            optionalProbe = true, probeTimeoutMs = 3_000L
+            "/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.CONFIRMED_ON_ROUTER,
+            "RSRP/RSRQ/SINR/PCI/CellID/Band (подтверждено на E5576-322, HTTP 200)"
         ),
         ApiDiscoverySpec(
             "/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED,
@@ -79,12 +81,17 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/monitoring/get-statistic-by-day", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статистика трафика по дням"),
 
         // Wi-Fi & Clients (Section 9)
+        ApiDiscoverySpec("/api/wlan/guesttime-setting", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки гостевого Wi-Fi (время действия)"),
+        ApiDiscoverySpec("/api/wlan/wps-switch", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Статус WPS"),
+        ApiDiscoverySpec("/api/wlan/multi-macfilter-settings-ex", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки MAC-фильтра"),
         ApiDiscoverySpec("/api/wlan/basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Основные настройки Wi-Fi (SSID, канал)"),
         ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Расширенные настройки SSID/диапазона"),
         ApiDiscoverySpec("/api/wlan/security-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки безопасности Wi-Fi"),
         ApiDiscoverySpec("/api/wlan/status-switch-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Состояние беспроводного интерфейса"),
         ApiDiscoverySpec("/api/wlan/host-list", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список подключённых клиентов Wi-Fi"),
         ApiDiscoverySpec("/api/wlan/station-information", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Сведения о Wi-Fi станциях"),
+        ApiDiscoverySpec("/api/sms/sms-count", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Счётчик SMS"),
+        ApiDiscoverySpec("/api/diagnosis/time_reboot", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Расписание автоперезагрузки"),
         ApiDiscoverySpec("/api/lan/HostInfo", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (HostInfo)"),
         ApiDiscoverySpec("/api/ntwk/lan_host", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (lan_host)")
     )

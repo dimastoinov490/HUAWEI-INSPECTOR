@@ -393,6 +393,50 @@ class HuaweiHiLinkClient(
         resp
     }
 
+    suspend fun authorizedPostXml(
+        baseUrl: String,
+        path: String,
+        xmlBody: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): HiLinkHttpResponse = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeBaseUrl(baseUrl)
+        val url = resolvePathUrl(cleanBase, path)
+        val profile = sessionManager.sessionInfo.value.authProfile
+
+        val firstResp = sessionManager.withSessionLock {
+            ensureMbbTokenBeforePost(cleanBase, profile)
+            val token = sessionManager.popOrPeekCsrfToken()
+            executePostXml(url, xmlBody, token)
+        }
+
+        if (firstResp.apiError?.isAuthRequired == true && !firstResp.apiError.isSessionExpired &&
+            firstResp.apiError.code == "100003" && isSessionActive(cleanBase)
+        ) {
+            return@withContext firstResp.copy(endpointUnsupported = true)
+        }
+
+        val needsRelogin = firstResp.statusCode in listOf(401, 403) ||
+            firstResp.apiError?.isSessionExpired == true ||
+            firstResp.apiError?.isAuthRequired == true
+
+        if (needsRelogin && reloginProvider != null) {
+            if (firstResp.apiError?.isSessionExpired == true) {
+                sessionManager.withSessionLock {
+                    sessionManager.tokenManager.clear()
+                }
+            }
+            val relogged = reloginProvider.invoke()
+            if (relogged) {
+                return@withContext sessionManager.withSessionLock {
+                    ensureMbbTokenBeforePost(cleanBase, profile)
+                    val token = sessionManager.popOrPeekCsrfToken()
+                    executePostXml(url, xmlBody, token)
+                }
+            }
+        }
+        firstResp
+    }
+
     private fun ensureMbbTokenBeforePost(baseUrl: String, profile: WebUiAuthProfile) {
         if (!sessionManager.tokenManager.hasToken() || !sessionManager.hasActiveSessionMaterial()) {
             refreshTokensInternal(baseUrl, profile)

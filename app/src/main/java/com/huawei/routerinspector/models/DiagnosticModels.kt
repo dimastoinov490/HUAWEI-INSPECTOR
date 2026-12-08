@@ -283,7 +283,8 @@ data class MonitoringStatusInfo(
     val primaryDns: String? = null,
     val secondaryDns: String? = null,
     val msisdn: String? = null,
-    val wanAccessType: String? = null
+    val wanAccessType: String? = null,
+    val wifiConnectionStatus: String? = null
 )
 
 data class MobileNetworkInfo(
@@ -318,7 +319,10 @@ data class MobileNetworkInfo(
     val batteryLevel: Int? = null,
     val batteryStatusText: String? = null,
     val sourceNotes: List<String> = emptyList(),
-    val unavailableReason: String? = null
+    val unavailableReason: String? = null,
+    val wifiConnectionStatus: String? = null,
+    val mobileDataSwitch: Boolean? = null,
+    val apnProfiles: List<String> = emptyList()
 )
 
 data class RadioSignalInfo(
@@ -375,6 +379,7 @@ data class TrafficStatsInfo(
     val dayUsedBytes: Long? = null,
     val monthStartDate: String? = null,
     val dataLimitBytes: Long? = null,
+    val monthThresholdBytes: Long? = null,
     val dailyHistory: List<DailyTrafficEntry> = emptyList(),
     val mobileConnectionState: String? = null,
     val unavailableReason: String? = null
@@ -401,7 +406,13 @@ data class WifiInfo(
     val totalWifiUserCapacity: Int? = null,
     val clients: List<ConnectedClientInfo> = emptyList(),
     val clientsApiStatus: ApiAvailabilityStatus = ApiAvailabilityStatus.NOT_CHECKED,
-    val unavailableReason: String? = null
+    val unavailableReason: String? = null,
+    val guestWifiEnabled: Boolean? = null,
+    val guestWifiSsid: String? = null,
+    val guestWifiDurationMinutes: Int? = null,
+    val wpsEnabled: Boolean? = null,
+    val macFilterMode: String? = null,
+    val macFilterList: List<String> = emptyList()
 )
 
 data class DiagnosticErrorEntry(

@@ -329,6 +329,21 @@ class DomainRepositoriesUnitTest {
         assertEquals(DiagnosticFailureCategory.HTTP_307_REDIRECT, steps[8].category)
     }
 
+    @Test
+    fun `no sim or service status 1 is not registered in network`() {
+        val responses = mapOf(
+            "/api/monitoring/status" to okResp(
+                "<response><ConnectionStatus>902</ConnectionStatus><SimStatus>4</SimStatus><ServiceStatus>1</ServiceStatus></response>"
+            ),
+            "/api/net/current-plmn" to okResp(
+                "<response><State>0</State><FullName></FullName><Numeric></Numeric></response>"
+            )
+        )
+        val mobile = NetworkInformationRepository().parseMobileNetworkInfo(responses, isAuthenticated = true)
+        org.junit.Assert.assertNotEquals("Зарегистрирован в сети", mobile.registrationState)
+        org.junit.Assert.assertEquals("Нет SIM-карты / только экстренные", mobile.registrationState)
+    }
+
     private fun okResp(body: String) = HiLinkHttpResponse(
         url = "http://192.168.8.1/test",
         reachable = true,

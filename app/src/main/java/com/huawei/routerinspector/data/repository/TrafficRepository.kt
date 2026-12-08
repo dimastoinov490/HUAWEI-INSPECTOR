@@ -53,6 +53,7 @@ class TrafficRepository {
             monthStartDate = sMap["StartDay"]?.takeIf { it.isNotBlank() }
                 ?: sMap["start_date"]?.takeIf { it.isNotBlank() },
             dataLimitBytes = sMap["DataLimit"]?.toLongOrNull(),
+            monthThresholdBytes = sMap["MonthThreshold"]?.toLongOrNull(),
             dailyHistory = dailyHistory,
             mobileConnectionState = mobileConnectionStatus
         )

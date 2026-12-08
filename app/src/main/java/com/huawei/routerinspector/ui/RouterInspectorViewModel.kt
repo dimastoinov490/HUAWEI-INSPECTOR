@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.huawei.routerinspector.data.repository.RouterControlRepository
 import com.huawei.routerinspector.data.repository.RouterDiagnosticRepository
 import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
@@ -25,6 +26,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val repository = RouterDiagnosticRepository(application.applicationContext)
+    private val controlRepository = RouterControlRepository(repository.client) { repository.tryAutoRelogin() }
 
     val snapshot: StateFlow<DiagnosticSnapshot> = repository.snapshot
 
@@ -62,6 +64,12 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val _lockoutRemainingSeconds = MutableStateFlow(0L)
     val lockoutRemainingSeconds: StateFlow<Long> = _lockoutRemainingSeconds.asStateFlow()
+
+    private val _actionInProgress = MutableStateFlow(false)
+    val actionInProgress: StateFlow<Boolean> = _actionInProgress.asStateFlow()
+
+    private val _actionFeedback = MutableStateFlow<String?>(null)
+    val actionFeedback: StateFlow<String?> = _actionFeedback.asStateFlow()
 
     private var autoRefreshJob: Job? = null
     private var lockoutTickerJob: Job? = null
@@ -176,6 +184,53 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             _hostError.value = null
             repository.updateTargetHost(detected)
         }
+    }
+
+    private fun controlBaseUrl(): String = snapshot.value.targetHost
+
+    private fun runControlAction(block: suspend () -> com.huawei.routerinspector.data.repository.RouterActionResult) {
+        if (_actionInProgress.value) return
+        viewModelScope.launch {
+            _actionInProgress.value = true
+            try {
+                val result = block()
+                _actionFeedback.value = result.message
+                if (result.success) {
+                    refreshGateway()
+                    runDiagnostics()
+                }
+            } finally {
+                _actionInProgress.value = false
+            }
+        }
+    }
+
+    fun setMobileDataEnabled(enabled: Boolean) {
+        runControlAction { controlRepository.setMobileDataEnabled(controlBaseUrl(), enabled) }
+    }
+
+    fun setNetworkMode(networkMode: String) {
+        runControlAction { controlRepository.setNetworkMode(controlBaseUrl(), networkMode) }
+    }
+
+    fun setWifiRadioEnabled(enabled: Boolean) {
+        runControlAction { controlRepository.setWifiRadioEnabled(controlBaseUrl(), enabled) }
+    }
+
+    fun triggerWpsPbc() {
+        runControlAction { controlRepository.triggerWpsPbc(controlBaseUrl()) }
+    }
+
+    fun clearTrafficStats() {
+        runControlAction { controlRepository.clearTrafficStats(controlBaseUrl()) }
+    }
+
+    fun rebootRouter() {
+        runControlAction { controlRepository.rebootRouter(controlBaseUrl()) }
+    }
+
+    fun clearActionFeedback() {
+        _actionFeedback.value = null
     }
 
     fun runDiagnostics() {

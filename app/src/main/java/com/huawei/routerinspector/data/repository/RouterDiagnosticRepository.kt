@@ -64,6 +64,9 @@ class RouterDiagnosticRepository(
     private val trafficRepository: TrafficRepository = TrafficRepository()
 ) {
     private val initialWifiConnected = NetworkUtils.isWifiOrEthernetConnected(appContext)
+
+    val client: HuaweiHiLinkClient get() = hiLinkClient
+    suspend fun tryAutoRelogin(): Boolean = authRepository.tryAutoRelogin()
     private val initialGateway = NetworkUtils.detectWifiGatewayIp(appContext)
     private var lastAuthOutcome: HiLinkAuthOutcome? = null
 

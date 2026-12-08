@@ -22,6 +22,9 @@ class WifiInformationRepository {
         val lanHostResp = responses["/api/lan/HostInfo"]?.takeIf { it.isSuccessfulPayload }
         val ntwkLanResp = responses["/api/ntwk/lan_host"]?.takeIf { it.isSuccessfulPayload }
         val statusResp = responses["/api/monitoring/status"]?.takeIf { it.isSuccessfulPayload }
+        val guestTimeResp = responses["/api/wlan/guesttime-setting"]?.takeIf { it.isSuccessfulPayload }
+        val wpsResp = responses["/api/wlan/wps-switch"]?.takeIf { it.isSuccessfulPayload }
+        val macFilterResp = responses["/api/wlan/multi-macfilter-settings-ex"]?.takeIf { it.isSuccessfulPayload }
 
         val statusMap = HuaweiPayloadParser.parseFlatFields(statusResp?.body)
         val statusWifiCount = (statusMap["CurrentWifiUser"] ?: statusMap["currentWifiUser"])?.toIntOrNull()
@@ -47,6 +50,9 @@ class WifiInformationRepository {
         val primaryMulti = multiSsidList.firstOrNull { it["WifiEnable"] == "1" } ?: multiSsidList.firstOrNull().orEmpty()
         val secMap = HuaweiPayloadParser.parseFlatFields(secResp?.body)
         val switchMap = HuaweiPayloadParser.parseFlatFields(switchResp?.body)
+        val guestTimeMap = HuaweiPayloadParser.parseFlatFields(guestTimeResp?.body)
+        val wpsMap = HuaweiPayloadParser.parseFlatFields(wpsResp?.body)
+        val macFilterMap = HuaweiPayloadParser.parseFlatFields(macFilterResp?.body)
 
         val merged = basicMap + primaryMulti + secMap + switchMap
 
@@ -94,7 +100,13 @@ class WifiInformationRepository {
             connectedClientsCount = count,
             totalWifiUserCapacity = totalWifiCap,
             clients = clients,
-            clientsApiStatus = clientsApiStatus
+            clientsApiStatus = clientsApiStatus,
+            guestWifiEnabled = (multiSsidList.getOrNull(1)?.get("WifiEnable") ?: guestTimeMap["Enable"])?.let { it == "1" || it.equals("true", ignoreCase = true) },
+            guestWifiSsid = multiSsidList.getOrNull(1)?.get("WifiSsid")?.takeIf { it.isNotBlank() },
+            guestWifiDurationMinutes = (guestTimeMap["Time"] ?: guestTimeMap["Duration"] ?: guestTimeMap["ValidTime"])?.toIntOrNull(),
+            wpsEnabled = (wpsMap["WpsEnable"] ?: wpsMap["wpsSwitch"] ?: wpsMap["WpsSwitch"])?.let { it == "1" || it.equals("true", ignoreCase = true) },
+            macFilterMode = macFilterMap["Mode"] ?: macFilterMap["FilterMode"] ?: macFilterMap["macFilterMode"],
+            macFilterList = emptyList()
         )
     }
 

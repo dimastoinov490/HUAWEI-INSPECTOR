@@ -75,7 +75,7 @@ fun NetworkScreen(
 
         if (selectedSubTab == 0) {
             item {
-                Panel(tone = if (signal.available) Tone.SUCCESS else Tone.MUTED) {
+                Panel(tone = if (signal.available && (mobile.signalBars ?: 0) > 0) Tone.SUCCESS else if (signal.available) Tone.WARNING else Tone.MUTED) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             HeroReadout(
