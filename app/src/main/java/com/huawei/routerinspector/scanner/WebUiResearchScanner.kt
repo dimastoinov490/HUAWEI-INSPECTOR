@@ -79,6 +79,7 @@ class WebUiResearchScanner(
     private var note = ""
     private var endpointProbes = 0
     private var documentLimitReached = false
+    private val moduleFlags = linkedMapOf<String, Boolean>()
 
     val isRunning: Boolean get() = status == ResearchStatus.RUNNING
 
@@ -103,6 +104,7 @@ class WebUiResearchScanner(
         status = ResearchStatus.RUNNING
         note = "Сканирование выполняется в авторизованной сессии приложения, только GET-запросы"
         SEEDS.forEach { enqueue(it, ItemKind.DOCUMENT, depth = 0, discoveredIn = "seed") }
+        enqueue("/api/global/module-switch", ItemKind.ENDPOINT, depth = 0, discoveredIn = "seed")
         return drain(onProgress)
     }
 
@@ -162,6 +164,7 @@ class WebUiResearchScanner(
         note = ""
         endpointProbes = 0
         documentLimitReached = false
+        moduleFlags.clear()
     }
 
     private suspend fun drain(onProgress: (ResearchProgress) -> Unit): ResearchReport {
@@ -333,6 +336,16 @@ class WebUiResearchScanner(
     private fun handleDocument(item: QueueItem, resp: HiLinkHttpResponse) {
         visitedDocuments.add(item.path)
         val body = resp.body.orEmpty()
+        if (isSoft404ErrorStub(resp, body)) {
+            skippedResources.add(
+                SkippedResource(
+                    path = item.path,
+                    reason = "Отсутствует в прошивке (код 100003)",
+                    sizeBytes = body.toByteArray(Charsets.UTF_8).size.toLong()
+                )
+            )
+            return
+        }
         val kind = detectKind(item.path, resp, body)
         val refs = extractReferences(item.path, body, kind)
 
@@ -457,6 +470,9 @@ class WebUiResearchScanner(
             )
         )
         val endpointStatus = classify(resp)
+        if (item.path == "/api/global/module-switch" && endpointStatus == ApiAvailabilityStatus.AVAILABLE) {
+            captureModuleFlags(body)
+        }
         val apiError = resp.apiError
 
         endpointResults[item.path] = ResearchEndpoint(
@@ -526,7 +542,6 @@ class WebUiResearchScanner(
                 val pageName = value.ifBlank { tag }
                 val jsTarget = "/js/$pageName.js"
                 discoveredScripts.add(jsTarget)
-                discoveredScripts.add("/html/$pageName.html")
                 if (menuItems.size < MAX_MENU_ITEMS && menuKeys.add("$page|$tag|$jsTarget")) {
                     menuItems.add(ResearchMenuItem(page = page, label = tag, target = jsTarget))
                 }
@@ -746,15 +761,27 @@ class WebUiResearchScanner(
         }
 
         endpointResults.values.sortedBy { it.path }.forEach { endpoint ->
-            val catalogStatus = when (endpoint.status) {
-                ApiAvailabilityStatus.AVAILABLE -> CatalogStatus.CONFIRMED_ON_ROUTER
-                ApiAvailabilityStatus.NOT_FOUND -> CatalogStatus.UNSUPPORTED
-                ApiAvailabilityStatus.AUTH_REQUIRED,
-                ApiAvailabilityStatus.FORBIDDEN -> CatalogStatus.ACCESS_DENIED
+            val disabledFlag = disabledModuleFlagFor(endpoint.path)
+            val isPostOnlyOrParams = endpoint.status != ApiAvailabilityStatus.AVAILABLE && (
+                endpoint.apiErrorCode == "100005" ||
+                    endpoint.declaredMethods.any { it == "POST" || it == "DELETE" || it == "PUT" } ||
+                    isKnownPostOnlyEndpoint(endpoint.path)
+                )
+            val catalogStatus = when {
+                disabledFlag != null -> CatalogStatus.UNSUPPORTED
+                endpoint.status == ApiAvailabilityStatus.AVAILABLE -> CatalogStatus.CONFIRMED_ON_ROUTER
+                isPostOnlyOrParams -> CatalogStatus.API_IDENTIFIED
+                endpoint.status == ApiAvailabilityStatus.NOT_FOUND -> CatalogStatus.UNSUPPORTED
+                endpoint.status == ApiAvailabilityStatus.AUTH_REQUIRED ||
+                    endpoint.status == ApiAvailabilityStatus.FORBIDDEN -> CatalogStatus.ACCESS_DENIED
                 else -> CatalogStatus.UNKNOWN
             }
             val note = buildString {
-                append(endpoint.note)
+                when {
+                    disabledFlag != null -> append("Отключено в прошивке ($disabledFlag=0)")
+                    isPostOnlyOrParams -> append("Требует POST/DELETE или XML-параметры (GET не применим; код ${endpoint.apiErrorCode ?: endpoint.httpCode ?: "—"})")
+                    else -> append(endpoint.note)
+                }
                 if (endpoint.declaredMethods.isNotEmpty()) {
                     append(". Объявлено в WebUI: ")
                     append(endpoint.declaredMethods.joinToString(", "))
@@ -909,6 +936,35 @@ class WebUiResearchScanner(
             resp.errorMessage != null -> "${resp.errorType ?: "Сетевая ошибка"}: ${resp.errorMessage}"
             else -> resp.errorType ?: "Нет ответа от роутера"
         }
+    }
+
+    private fun isSoft404ErrorStub(resp: HiLinkHttpResponse, body: String): Boolean {
+        if (resp.apiError?.code == "100003") return true
+        val trimmed = body.trim()
+        return trimmed.length <= 256 &&
+            trimmed.contains("<error>", ignoreCase = true) &&
+            trimmed.contains("<code>100003</code>", ignoreCase = true)
+    }
+
+    private fun captureModuleFlags(body: String) {
+        XML_LEAF_TAG_REGEX.findAll(body).forEach { match ->
+            val key = match.groupValues[1].trim()
+            val value = match.groupValues[2].trim()
+            if (value == "0" || value == "1") {
+                moduleFlags[key] = (value == "1")
+            }
+        }
+    }
+
+    private fun disabledModuleFlagFor(path: String): String? {
+        val lower = path.lowercase()
+        val flag = MODULE_FLAG_BY_PREFIX.firstOrNull { (prefix, _) -> lower.startsWith(prefix) }?.second ?: return null
+        return if (moduleFlags[flag] == false) flag else null
+    }
+
+    private fun isKnownPostOnlyEndpoint(path: String): Boolean {
+        val lower = path.lowercase()
+        return POST_ONLY_PATHS.any { lower == it || lower.startsWith("$it/") }
     }
 
     private fun isSessionExpired(resp: HiLinkHttpResponse): Boolean {
@@ -1170,8 +1226,7 @@ class WebUiResearchScanner(
             "/config/pc/config.xml",
             "/config/wifi/configure.xml",
             "/config/dialup/config.xml",
-            "/config/lan/config.xml",
-            "/api/global/module-switch"
+            "/config/lan/config.xml"
         )
 
         private val DOCUMENT_EXTENSIONS = setOf(
@@ -1198,6 +1253,47 @@ class WebUiResearchScanner(
         private val STATIC_SAFE_EXTENSIONS = setOf("html", "htm", "js", "css")
 
         /** Huawei HiLink API families, used only to group catalog entries by WebUI section. */
+        private val MODULE_FLAG_BY_PREFIX = listOf(
+            "/api/ussd/" to "ussd_enabled",
+            "/api/sdcard/" to "sdcard_enabled",
+            "/api/stk/" to "stk_enabled",
+            "/api/pb/" to "pb_enabled",
+            "/api/cradle/" to "cradle_enabled",
+            "/api/vpn/" to "vpn_enabled",
+            "/api/sntp/" to "sntp_enabled",
+            "/api/voice/" to "volte_enabled",
+            "/api/staticroute/" to "static_route_enabled",
+            "/api/dns/static-dns" to "staticdns_enabled",
+            "/api/security/acl" to "aclEnabled",
+            "/api/led/circle-switch" to "ledCtrlEnable"
+        )
+
+        private val POST_ONLY_PATHS = setOf(
+            "/api/device/control",
+            "/api/device/uploadconfigfile",
+            "/api/device/antenna_set_type",
+            "/api/device/usb-tethering-switch",
+            "/api/sms/sms-list",
+            "/api/sms/send-sms",
+            "/api/sms/set-read",
+            "/api/sms/delete-sms",
+            "/api/sms/sms-delete-phone",
+            "/api/sms/sms-list-phone",
+            "/api/sms/sms-list-contact",
+            "/api/online-update/check-new-version",
+            "/api/online-update/ack-newversion",
+            "/api/online-update/ack-readytoupdate",
+            "/api/monitoring/clear-traffic",
+            "/api/wlan/wifiaddprofile",
+            "/api/wlan/wifidial",
+            "/api/filemanager/upload",
+            "/api/ntwk/uploadvpncerts",
+            "/api/user/challenge_login",
+            "/api/user/authentication_login",
+            "/api/user/password_scram",
+            "/api/user/session"
+        )
+
         private val SECTIONS = listOf(
             "/api/sms/" to "SMS",
             "/api/ussd/" to "USSD",

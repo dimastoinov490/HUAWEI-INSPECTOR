@@ -394,7 +394,10 @@ class WebUiResearchScannerFixtureTest {
 
         assertEquals(CatalogStatus.CONFIRMED_ON_ROUTER, entry("/api/sms/sms-list").status)
         assertEquals("SMS", entry("/api/sms/sms-list").section)
-        assertEquals(CatalogStatus.UNSUPPORTED, entry("/api/sms/send-sms").status)
+        // GET on a POST-only endpoint answers 100003, but the WebUI declares POST for it: the
+        // catalog reports the operation as identified (needs POST), not as unsupported.
+        assertEquals(CatalogStatus.API_IDENTIFIED, entry("/api/sms/send-sms").status)
+        assertTrue(entry("/api/sms/send-sms").note.contains("POST"))
         assertEquals("Wi-Fi", entry("/api/wlan/basic-settings").section)
         assertEquals(CatalogStatus.CONFIRMED_ON_ROUTER, entry("/api/wlan/basic-settings").status)
         assertEquals("Обновление прошивки", entry("/api/online-update/status").section)
