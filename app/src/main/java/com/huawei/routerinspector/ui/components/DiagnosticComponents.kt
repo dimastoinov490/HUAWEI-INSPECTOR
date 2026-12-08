@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -92,18 +93,34 @@ fun NextGenBackdropBox(
                 )
             )
             .drawBehind {
+                // Blue neon glow behind the hero area (top centre)
+                val topCenter = Offset(size.width * 0.50f, size.height * 0.16f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.ambientGlow,
-                            PurpleAccent.copy(alpha = 0.08f),
+                            BlueAccent.copy(alpha = 0.34f),
+                            PurpleAccent.copy(alpha = 0.10f),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.28f, size.height * 0.14f),
-                        radius = size.width * 0.72f
+                        center = topCenter,
+                        radius = size.width * 0.95f
                     ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.28f, size.height * 0.14f)
+                    radius = size.width * 0.95f,
+                    center = topCenter
+                )
+                // Violet glow in the lower right corner
+                val bottomRight = Offset(size.width * 0.95f, size.height * 0.88f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            PurpleAccent.copy(alpha = 0.22f),
+                            Color.Transparent
+                        ),
+                        center = bottomRight,
+                        radius = size.width * 0.80f
+                    ),
+                    radius = size.width * 0.80f,
+                    center = bottomRight
                 )
             },
         content = content
@@ -140,11 +157,27 @@ fun InspectorCard(
         Brush.linearGradient(listOf(palette.glassBorderStart, palette.glassBorderEnd))
     }
 
+    val glowColor = if (highlighted) PurpleAccent else BlueAccent
+    val glowModifier = Modifier.shadow(
+        elevation = if (highlighted) 14.dp else 8.dp,
+        shape = shape,
+        clip = false,
+        ambientColor = glowColor.copy(alpha = 0.55f),
+        spotColor = glowColor.copy(alpha = 0.55f)
+    )
+
     val innerContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(glassBrush)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(glowColor.copy(alpha = if (highlighted) 0.20f else 0.10f), Color.Transparent),
+                        center = Offset(0f, 0f),
+                        radius = 700f
+                    )
+                )
                 .padding(contentPadding),
             content = content
         )
@@ -153,7 +186,7 @@ fun InspectorCard(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().then(glowModifier),
             color = Color.Transparent,
             shape = shape,
             border = BorderStroke(1.dp, borderBrush)
@@ -162,7 +195,7 @@ fun InspectorCard(
         }
     } else {
         Surface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().then(glowModifier),
             color = Color.Transparent,
             shape = shape,
             border = BorderStroke(1.dp, borderBrush)
@@ -180,19 +213,31 @@ fun NextGenIconBadge(
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp
 ) {
+    val badgeShape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(12.dp))
+            .shadow(
+                elevation = 6.dp,
+                shape = badgeShape,
+                clip = false,
+                ambientColor = accentColor.copy(alpha = 0.70f),
+                spotColor = accentColor.copy(alpha = 0.70f)
+            )
+            .clip(badgeShape)
             .background(
-                Brush.linearGradient(
+                Brush.radialGradient(
                     listOf(
-                        accentColor.copy(alpha = 0.22f),
-                        accentColor.copy(alpha = 0.08f)
+                        accentColor.copy(alpha = 0.34f),
+                        accentColor.copy(alpha = 0.10f)
                     )
                 )
             )
-            .border(1.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(accentColor.copy(alpha = 0.75f), accentColor.copy(alpha = 0.20f))),
+                badgeShape
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -373,6 +418,80 @@ fun StatusPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+/** Large status badge from the mockup: check circle + coloured title + muted subtitle. */
+@Composable
+fun HeroStatusPill(
+    title: String,
+    subtitle: String,
+    color: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    leadingCheck: Boolean = true
+) {
+    val pillShape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .shadow(
+                elevation = 12.dp,
+                shape = pillShape,
+                clip = false,
+                ambientColor = color.copy(alpha = 0.6f),
+                spotColor = color.copy(alpha = 0.6f)
+            )
+            .clip(pillShape)
+            .background(
+                Brush.horizontalGradient(
+                    listOf(containerColor, containerColor.copy(alpha = 0.55f))
+                )
+            )
+            .border(1.dp, color.copy(alpha = 0.55f), pillShape)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(color),
+            contentAlignment = Alignment.Center
+        ) {
+            if (leadingCheck) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = Color(0xFF06150E),
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF06150E))
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(
+                text = title,
+                color = color,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

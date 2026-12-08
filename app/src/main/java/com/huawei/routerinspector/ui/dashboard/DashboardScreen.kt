@@ -60,6 +60,7 @@ import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.ui.components.CardSpacing
 import com.huawei.routerinspector.ui.components.HuaweiFanEmblem
+import com.huawei.routerinspector.ui.components.HeroStatusPill
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.MetricTile
 import com.huawei.routerinspector.ui.components.QuickTile
@@ -86,6 +87,13 @@ import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
 import com.huawei.routerinspector.utils.NetworkUtils
+
+private data class HeroPill(
+    val title: String,
+    val subtitle: String,
+    val color: androidx.compose.ui.graphics.Color,
+    val container: androidx.compose.ui.graphics.Color
+)
 
 @Composable
 fun DashboardScreen(
@@ -291,24 +299,25 @@ fun DashboardScreen(
                         .height(148.dp)
                 )
 
-                val (pillText, pillFg, pillBg) = when {
-                    isProbing -> Triple("Опрос роутера…", CyanAccent, CyanMuted)
+                val pill = when {
+                    isProbing -> HeroPill("Опрос роутера…", "Проверяем соединение", CyanAccent, CyanMuted)
                     snapshot.connectionState == ConnectionState.UNREACHABLE ->
-                        Triple("Нет сети", StatusError, StatusErrorContainer)
+                        HeroPill("Нет сети", "Роутер недоступен", StatusError, StatusErrorContainer)
                     snapshot.timestampMillis == null ->
-                        Triple("Ожидание проверки", TextSecondary, BlueMuted)
+                        HeroPill("Ожидание проверки", "Нажмите обновить", TextSecondary, BlueMuted)
                     !isAuthenticated ->
-                        Triple("Гостевой режим", StatusWarning, StatusWarningContainer)
+                        HeroPill("Гостевой режим", "Нужен вход для полных данных", StatusWarning, StatusWarningContainer)
                     snapshot.connectionState == ConnectionState.PARTIAL ->
-                        Triple("Частичный отклик", StatusWarning, StatusWarningContainer)
+                        HeroPill("Частичный отклик", "Часть данных недоступна", StatusWarning, StatusWarningContainer)
                     else ->
-                        Triple("Подключено", StatusSuccess, StatusSuccessContainer)
+                        HeroPill("Подключено", "Работает стабильно", StatusSuccess, StatusSuccessContainer)
                 }
 
-                StatusPill(
-                    text = pillText,
-                    color = pillFg,
-                    containerColor = pillBg,
+                HeroStatusPill(
+                    title = pill.title,
+                    subtitle = pill.subtitle,
+                    color = pill.color,
+                    containerColor = pill.container,
                     leadingCheck = snapshot.connectionState == ConnectionState.CONNECTED && isAuthenticated
                 )
             }
@@ -316,7 +325,7 @@ fun DashboardScreen(
 
         // 3. Model / Firmware Card (2 clean rows)
         item {
-            InspectorCard(contentPadding = 0.dp, onClick = onOpenDevice) {
+            InspectorCard(contentPadding = 0.dp, highlighted = true, onClick = onOpenDevice) {
                 SettingsRow(
                     icon = Icons.Filled.Router,
                     title = "Модель",

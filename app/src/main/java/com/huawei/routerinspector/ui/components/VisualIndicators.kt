@@ -41,6 +41,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -352,11 +356,34 @@ fun RouterHeroVisual(
         context.resources.getIdentifier("router_hero", "drawable", context.packageName)
     }
     if (routerHeroResId != 0) {
+        // The JPG has an opaque dark background: fade its edges so it melts into the neon backdrop.
         Image(
             painter = painterResource(id = routerHeroResId),
             contentDescription = "Huawei Router",
             contentScale = ContentScale.Fit,
             modifier = modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.18f to Color.Black,
+                            0.82f to Color.Black,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.16f to Color.Black,
+                            0.84f to Color.Black,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
         )
     } else {
         HuaweiRouterHeroCanvas(

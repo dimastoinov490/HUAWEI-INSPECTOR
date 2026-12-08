@@ -30,6 +30,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -146,6 +148,13 @@ fun QuickTile(
         onClick = onClick,
         modifier = modifier
             .fillMaxHeight()
+            .shadow(
+                elevation = 8.dp,
+                shape = TileShape,
+                clip = false,
+                ambientColor = accentColor.copy(alpha = 0.45f),
+                spotColor = accentColor.copy(alpha = 0.45f)
+            )
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         color = Color.Transparent,
         shape = TileShape,
@@ -164,6 +173,13 @@ fun QuickTile(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .background(Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom)))
+                .background(
+                    Brush.radialGradient(
+                        listOf(accentColor.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(0f, 0f),
+                        radius = 420f
+                    )
+                )
                 .padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -217,6 +233,13 @@ fun MetricTile(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .background(Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom)))
+                .background(
+                    Brush.radialGradient(
+                        listOf(accentColor.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(0f, 0f),
+                        radius = 520f
+                    )
+                )
                 .padding(CardPadding),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -286,7 +309,10 @@ fun MetricTile(
     if (onClick != null) {
         Surface(
             onClick = onClick,
-            modifier = modifier.fillMaxHeight(),
+            modifier = modifier.fillMaxHeight().shadow(
+                elevation = 8.dp, shape = TileShape, clip = false,
+                ambientColor = accentColor.copy(alpha = 0.40f), spotColor = accentColor.copy(alpha = 0.40f)
+            ),
             color = Color.Transparent,
             shape = TileShape,
             border = border
@@ -295,7 +321,10 @@ fun MetricTile(
         }
     } else {
         Surface(
-            modifier = modifier.fillMaxHeight(),
+            modifier = modifier.fillMaxHeight().shadow(
+                elevation = 8.dp, shape = TileShape, clip = false,
+                ambientColor = accentColor.copy(alpha = 0.40f), spotColor = accentColor.copy(alpha = 0.40f)
+            ),
             color = Color.Transparent,
             shape = TileShape,
             border = border

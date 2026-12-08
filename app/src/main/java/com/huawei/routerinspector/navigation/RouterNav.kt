@@ -53,6 +53,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.size
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -293,24 +296,33 @@ fun RouterInspectorApp(
                                         selected = selected,
                                         onClick = { navigateToTopLevel(item.route) },
                                         icon = {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                if (selected) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .padding(bottom = 4.dp)
-                                                            .width(24.dp)
-                                                            .height(2.5.dp)
-                                                            .clip(RoundedCornerShape(50))
-                                                            .background(
-                                                                Brush.horizontalGradient(
-                                                                    listOf(BlueAccent, CyanAccent)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 46.dp, height = 32.dp)
+                                                    .then(
+                                                        if (selected) {
+                                                            Modifier
+                                                                .shadow(
+                                                                    elevation = 10.dp,
+                                                                    shape = RoundedCornerShape(14.dp),
+                                                                    clip = false,
+                                                                    ambientColor = BlueAccent,
+                                                                    spotColor = BlueAccent
                                                                 )
-                                                            )
-                                                    )
-                                                }
+                                                                .clip(RoundedCornerShape(14.dp))
+                                                                .background(
+                                                                    Brush.linearGradient(
+                                                                        listOf(BlueAccent, PurpleAccent)
+                                                                    )
+                                                                )
+                                                        } else Modifier
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                                 Icon(
                                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                    contentDescription = label
+                                                    contentDescription = label,
+                                                    tint = if (selected) TextPrimary else TextSecondary
                                                 )
                                             }
                                         },
@@ -325,9 +337,9 @@ fun RouterInspectorApp(
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = CyanAccent,
+                                            selectedIconColor = TextPrimary,
                                             selectedTextColor = CyanAccent,
-                                            indicatorColor = BlueMuted.copy(alpha = 0.72f),
+                                            indicatorColor = Color.Transparent,
                                             unselectedIconColor = TextSecondary,
                                             unselectedTextColor = TextSecondary
                                         ),
