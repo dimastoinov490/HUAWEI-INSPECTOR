@@ -38,20 +38,19 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithText("Модель не определена").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_overview").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_network").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_wifi").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_traffic").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("nav_device").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("nav_diagnostics").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_more").assertIsDisplayed()
 
         // Switch to Network
         composeTestRule.onNodeWithTag("nav_network").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("network_tab_mobile").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("network_tab_wifi").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Мобильная сеть").assertIsDisplayed()
 
-        // Switch to Wi-Fi sub-tab
-        composeTestRule.onNodeWithTag("network_tab_wifi").performClick()
+        // Switch to Wi-Fi
+        composeTestRule.onNodeWithTag("nav_wifi").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Параметры Wi-Fi").performScrollTo().assertIsDisplayed()
 
         // Switch to Traffic
         composeTestRule.onNodeWithTag("nav_traffic").performClick()
@@ -59,13 +58,17 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithText("Трафик и счётчики").assertIsDisplayed()
 
         // Switch to Device
-        composeTestRule.onNodeWithTag("nav_device").performClick()
+        composeTestRule.onNodeWithTag("nav_more").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Информация об устройстве").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Основная информация").assertIsDisplayed()
         composeTestRule.onNodeWithTag("header_copy_all_device_button").assertIsDisplayed()
 
         // Switch to Diagnostics
-        composeTestRule.onNodeWithTag("nav_diagnostics").performClick()
+        composeTestRule.onNodeWithTag("nav_more").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Диагностика").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Проверки").assertIsDisplayed()
 
@@ -94,7 +97,9 @@ class RouterInspectorUiRobolectricTest {
     @Test
     fun `device screen displays IMSI, ICCID, Temperature labels and never fabricates missing data`() {
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("nav_device").performClick()
+        composeTestRule.onNodeWithTag("nav_more").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Информация об устройстве").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("IMSI").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("ICCID").performScrollTo().assertIsDisplayed()

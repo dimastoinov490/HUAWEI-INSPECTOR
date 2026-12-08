@@ -231,19 +231,19 @@ fun DashboardScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricTile(
-                    label = "Wi-Fi клиенты",
-                    value = wifi.connectedClientsCount?.toString() ?: "—",
-                    hint = wifi.totalWifiUserCapacity?.let { "из $it" } ?: wifi.ssid,
-                    available = wifi.connectedClientsCount != null,
-                    accent = toneColor(Tone.SUCCESS),
+                    label = "Загрузка",
+                    value = NetworkUtils.formatBytes(traffic.totalDownloadBytes),
+                    hint = "Входящий трафик",
+                    available = traffic.totalDownloadBytes != null,
+                    accent = toneColor(Tone.WARNING),
                     modifier = Modifier.weight(1f)
                 )
                 MetricTile(
-                    label = "Трафик сессии",
-                    value = NetworkUtils.formatBytes(traffic.totalDownloadBytes),
-                    hint = "↑ ${NetworkUtils.formatBytes(traffic.totalUploadBytes)}",
-                    available = traffic.totalDownloadBytes != null,
-                    accent = toneColor(Tone.WARNING),
+                    label = "Отдача",
+                    value = NetworkUtils.formatBytes(traffic.totalUploadBytes),
+                    hint = "Исходящий трафик",
+                    available = traffic.totalUploadBytes != null,
+                    accent = toneColor(Tone.INFO),
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -318,28 +318,28 @@ fun DashboardScreen(
                     tone = Tone.SUCCESS
                 )
                 QuickTile(
-                    label = "LTE",
-                    caption = mobile.networkType ?: "Мобильная сеть",
-                    onClick = onOpenNetworkMobile,
-                    modifier = Modifier.weight(1f),
-                    tone = Tone.INFO
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(
-                    label = "Трафик",
+                    label = "Статистика",
                     caption = "Счётчики и дни",
                     onClick = onOpenTraffic,
                     modifier = Modifier.weight(1f),
                     tone = Tone.WARNING
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 QuickTile(
-                    label = "Устройство",
-                    caption = device.firmwareVersion.value ?: "Сведения",
-                    onClick = onOpenDevice,
+                    label = "Диагностика",
+                    caption = "Проверка компонентов",
+                    onClick = onOpenDiagnostics,
                     modifier = Modifier.weight(1f),
                     tone = Tone.NEUTRAL
+                )
+                QuickTile(
+                    label = "Настройки",
+                    caption = "Тема и обновление",
+                    onClick = onOpenSettings,
+                    modifier = Modifier.weight(1f),
+                    tone = Tone.INFO
                 )
             }
         }

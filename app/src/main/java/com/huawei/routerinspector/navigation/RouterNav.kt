@@ -26,13 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeveloperBoard
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -78,6 +82,8 @@ import com.huawei.routerinspector.ui.components.NextGenBackdropBox
 import com.huawei.routerinspector.ui.components.RouterLoginDialog
 import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
+import com.huawei.routerinspector.ui.eventlog.EventLogScreen
+import com.huawei.routerinspector.ui.more.MoreScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
 import com.huawei.routerinspector.ui.research.ResearchScreen
@@ -100,6 +106,8 @@ const val ROUTE_DIAGNOSTICS = "diagnostics"
 const val ROUTE_RESEARCH = "research"
 const val ROUTE_WIFI = "wifi"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_MORE = "more"
+const val ROUTE_EVENT_LOG = "event_log"
 
 private data class NavDestinationItem(
     val route: String,
@@ -125,6 +133,13 @@ private val navDestinations = listOf(
         testTag = "nav_network"
     ),
     NavDestinationItem(
+        route = ROUTE_WIFI,
+        labelRes = R.string.nav_wifi,
+        selectedIcon = Icons.Filled.Apps,
+        unselectedIcon = Icons.Outlined.Apps,
+        testTag = "nav_wifi"
+    ),
+    NavDestinationItem(
         route = ROUTE_TRAFFIC,
         labelRes = R.string.nav_traffic,
         selectedIcon = Icons.Filled.BarChart,
@@ -132,18 +147,11 @@ private val navDestinations = listOf(
         testTag = "nav_traffic"
     ),
     NavDestinationItem(
-        route = ROUTE_DEVICE,
-        labelRes = R.string.nav_device,
-        selectedIcon = Icons.Filled.DeveloperBoard,
-        unselectedIcon = Icons.Outlined.DeveloperBoard,
-        testTag = "nav_device"
-    ),
-    NavDestinationItem(
-        route = ROUTE_DIAGNOSTICS,
-        labelRes = R.string.nav_diagnostics,
-        selectedIcon = Icons.Filled.MonitorHeart,
-        unselectedIcon = Icons.Outlined.MonitorHeart,
-        testTag = "nav_diagnostics"
+        route = ROUTE_MORE,
+        labelRes = R.string.nav_more,
+        selectedIcon = Icons.Filled.MoreHoriz,
+        unselectedIcon = Icons.Outlined.MoreHoriz,
+        testTag = "nav_more"
     )
 )
 
@@ -228,7 +236,7 @@ fun RouterInspectorApp(
     NextGenBackdropBox {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
-            val showPrimaryNav = currentRoute != ROUTE_SETTINGS && currentRoute != ROUTE_WIFI
+            val showPrimaryNav = currentRoute != ROUTE_SETTINGS && currentRoute != ROUTE_RESEARCH && currentRoute != ROUTE_EVENT_LOG
 
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -481,6 +489,22 @@ fun RouterInspectorApp(
                                         copyToClipboard("Research TXT", viewModel.researchText())
                                     },
                                     onOpenLogin = viewModel::openLoginDialog,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_MORE) {
+                                MoreScreen(
+                                    snapshot = snapshot,
+                                    onOpenDevice = { navigateToTopLevel(ROUTE_DEVICE) },
+                                    onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) },
+                                    onOpenEventLog = { navController.navigate(ROUTE_EVENT_LOG) },
+                                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
+                                )
+                            }
+                            composable(ROUTE_EVENT_LOG) {
+                                EventLogScreen(
+                                    snapshot = snapshot,
                                     onBack = { navController.popBackStack() }
                                 )
                             }

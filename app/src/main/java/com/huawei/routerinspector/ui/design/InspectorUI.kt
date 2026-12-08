@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -49,8 +50,11 @@ import com.huawei.routerinspector.ui.theme.TextTertiary
  * telemetry is rendered — every null value is shown as an explicit "—" / "нет данных" label.
  */
 
-val PanelShape = RoundedCornerShape(topStart = 4.dp, topEnd = 24.dp, bottomEnd = 24.dp, bottomStart = 24.dp)
-val TileShape = RoundedCornerShape(18.dp)
+val PanelShape = RoundedCornerShape(16.dp)
+val TileShape = RoundedCornerShape(14.dp)
+val InspectorCardPadding = 16.dp
+val InspectorCardSpacing = 12.dp
+val SettingsRowHeight = 52.dp
 
 enum class Tone { NEUTRAL, INFO, SUCCESS, WARNING, ERROR, MUTED }
 
@@ -491,4 +495,59 @@ fun statusTone(available: Boolean?, warning: Boolean = false): Tone = when {
     available == true && warning -> Tone.WARNING
     available == null -> Tone.MUTED
     else -> Tone.ERROR
+}
+
+@Composable
+fun SettingsRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    title: String,
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalInspectorPalette.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(SettingsRowHeight)
+            .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(
+            text = title,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        if (value != null) {
+            Text(
+                text = value,
+                color = TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 8.dp)
+            )
+        }
+        trailing?.invoke()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(palette.borderSubtle.copy(alpha = 0.4f))
+    )
 }

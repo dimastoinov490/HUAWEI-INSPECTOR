@@ -74,16 +74,6 @@ fun NetworkScreen(
         }
 
         item {
-            SegmentedTabs(
-                items = listOf("Мобильная сеть", "Wi-Fi"),
-                selectedIndex = selectedSubTab,
-                onSelect = onSelectSubTab,
-                tags = listOf("network_tab_mobile", "network_tab_wifi")
-            )
-        }
-
-        if (selectedSubTab == 0) {
-            item {
                 Panel(tone = if (signal.available && (mobile.signalBars ?: 0) > 0) Tone.SUCCESS else if (signal.available) Tone.WARNING else Tone.MUTED) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -285,81 +275,5 @@ fun NetworkScreen(
                     }
                 }
             }
-        } else {
-            item {
-                SectionTitle(text = "Параметры Wi-Fi", index = "01")
-                Panel(tone = if (wifi.available) Tone.SUCCESS else Tone.MUTED) {
-                    DataRow("SSID", wifi.ssid)
-                    DottedDivider()
-                    DataRow("Состояние", when (wifi.wifiEnabled) {
-                        true -> "Включён"
-                        false -> "Выключен"
-                        null -> null
-                    })
-                    DottedDivider()
-                    DataRow("Диапазон / канал", listOfNotNull(wifi.frequencyBand, wifi.channel, wifi.channelWidth).joinToString(" · ").ifBlank { null })
-                    DottedDivider()
-                    DataRow("Безопасность", wifi.securityMode)
-                    DottedDivider()
-                    DataRow(
-                        "Клиенты",
-                        wifi.connectedClientsCount?.let { count ->
-                            wifi.totalWifiUserCapacity?.let { "из $it ($count)" } ?: count.toString()
-                        }
-                    )
-                    if (!wifi.available) {
-                        Spacer(Modifier.height(10.dp))
-                        Notice(
-                            title = "Wi-Fi данные недоступны",
-                            message = wifi.unavailableReason ?: "Роутер не вернул параметры Wi-Fi.",
-                            tone = if (isAuthenticated) Tone.WARNING else Tone.INFO
-                        )
-                    }
-                }
-            }
-
-            if (wifi.clients.isNotEmpty()) {
-                item {
-                    SectionTitle(text = "Клиенты", index = "02")
-                    Panel(tone = Tone.NEUTRAL) {
-                        wifi.clients.forEachIndexed { index, client ->
-                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                                Text(
-                                    text = client.hostName ?: client.ipAddress ?: "Клиент ${index + 1}",
-                                    color = com.huawei.routerinspector.ui.theme.TextPrimary,
-                                    fontSize = 13.sp
-                                )
-                                Text(
-                                    text = listOfNotNull(
-                                        client.ipAddress,
-                                        client.macAddress,
-                                        client.connectionType,
-                                        client.status
-                                    ).joinToString(" · "),
-                                    color = TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            if (index != wifi.clients.lastIndex) DottedDivider()
-                        }
-                    }
-                }
-            }
-
-            item {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Chip(
-                        text = when (wifi.clientsApiStatus.labelRu) {
-                            "Доступен" -> "Список клиентов доступен"
-                            "Не поддерживается" -> "Список клиентов не поддерживается"
-                            "Требуется вход" -> "Нужен вход для списка клиентов"
-                            else -> "Статус списка: ${wifi.clientsApiStatus.labelRu}"
-                        },
-                        tone = Tone.MUTED
-                    )
-                }
-            }
-        }
     }
 }
