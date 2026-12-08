@@ -4,10 +4,9 @@ package com.huawei.routerinspector.hilink
  * Manages CSRF tokens (`__RequestVerificationToken` and `TokInfo` from `/api/webserver/SesTokInfo`).
  *
  * Implements DEX-confirmed mechanics (HiLink 9.0.1.323: `lib.d.a` & `d.a`):
- * - Tokens can be queued in a list.
+ * - Tokens are queued in issue order (FIFO) when split on `#` or supplied across headers.
  * - Receiving a `Set-Cookie` header clears the existing token list (`lib.d.a.c(Headers)`).
- * - Header values containing `#` (seen in `lib.d.a.c(String)`) are split into individual tokens
- *   safely without breaking single-token headers.
+ * - Response token headers supersede every earlier token so stale values are never replayed.
  * - `TokInfo` from `/api/webserver/SesTokInfo` seeds the token queue prior to POST requests.
  */
 class HuaweiTokenManager {
@@ -21,14 +20,28 @@ class HuaweiTokenManager {
 
     @Synchronized
     fun pushTokenHeader(rawHeaderValue: String?) {
-        val raw = rawHeaderValue?.trim().orEmpty()
-        if (raw.isEmpty()) return
-        val parts = if (raw.contains('#')) {
-            raw.split('#').map { it.trim() }.filter { it.isNotEmpty() }
-        } else {
-            listOf(raw)
+        val parsed = parseTokenHeaderValue(rawHeaderValue)
+        if (parsed.isEmpty()) return
+        parsed.forEach { token ->
+            if (tokens.lastOrNull() != token) {
+                tokens.addLast(token)
+            }
         }
-        parts.forEach { token ->
+        while (tokens.size > MAX_TOKEN_QUEUE) {
+            tokens.removeFirst()
+        }
+    }
+
+    /**
+     * Response token headers supersede every token issued before them (router rotation),
+     * preserving the order of the newly issued tokens.
+     */
+    @Synchronized
+    fun acceptResponseTokens(rawHeaderValues: List<String>) {
+        val parsed = rawHeaderValues.flatMap { parseTokenHeaderValue(it) }
+        if (parsed.isEmpty()) return
+        tokens.clear()
+        parsed.forEach { token ->
             if (tokens.lastOrNull() != token) {
                 tokens.addLast(token)
             }
@@ -47,11 +60,11 @@ class HuaweiTokenManager {
     }
 
     @Synchronized
-    fun peekToken(): String? = tokens.lastOrNull()
+    fun peekToken(): String? = tokens.firstOrNull()
 
     @Synchronized
     fun consumeOrPeekToken(): String? {
-        return if (tokens.size > 1) tokens.removeLast() else tokens.lastOrNull()
+        return if (tokens.size > 1) tokens.removeFirst() else tokens.firstOrNull()
     }
 
     @Synchronized
@@ -63,6 +76,16 @@ class HuaweiTokenManager {
     @Synchronized
     fun clear() {
         tokens.clear()
+    }
+
+    private fun parseTokenHeaderValue(rawHeaderValue: String?): List<String> {
+        val raw = rawHeaderValue?.trim().orEmpty()
+        if (raw.isEmpty()) return emptyList()
+        return if (raw.contains('#')) {
+            raw.split('#').map { it.trim() }.filter { it.isNotEmpty() }
+        } else {
+            listOf(raw)
+        }
     }
 
     private companion object {

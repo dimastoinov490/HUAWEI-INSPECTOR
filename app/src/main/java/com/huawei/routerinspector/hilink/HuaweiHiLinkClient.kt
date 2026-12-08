@@ -28,7 +28,13 @@ data class HiLinkHttpResponse(
     val latencyMs: Long = 0L,
     val errorType: String? = null,
     val errorMessage: String? = null,
-    val apiError: HuaweiApiError? = null
+    val apiError: HuaweiApiError? = null,
+    val contentLength: Long? = null,
+    val truncated: Boolean = false,
+    val bytesRead: Int = 0,
+    val readError: String? = null,
+    val timedOut: Boolean = false,
+    val endpointUnsupported: Boolean = false
 ) {
     val isSuccessfulPayload: Boolean
         get() = reachable && statusCode in 200..299 && apiError == null && !body.isNullOrBlank()
@@ -319,25 +325,101 @@ class HuaweiHiLinkClient(
         baseUrl: String,
         path: String,
         reloginProvider: (suspend () -> Boolean)? = null
-    ): HiLinkHttpResponse = authorizedGetInternal(baseUrl, path, reloginProvider, null)
+    ): HiLinkHttpResponse = authorizedGetInternal(
+        baseUrl = baseUrl,
+        path = path,
+        reloginProvider = reloginProvider,
+        timeoutMs = null,
+        maxBytes = DEFAULT_MAX_BODY_BYTES
+    )
 
     suspend fun authorizedGet(
         baseUrl: String,
         path: String,
         reloginProvider: (suspend () -> Boolean)? = null,
         readTimeoutSeconds: Long
-    ): HiLinkHttpResponse = authorizedGetInternal(baseUrl, path, reloginProvider, readTimeoutSeconds)
+    ): HiLinkHttpResponse = authorizedGetInternal(
+        baseUrl = baseUrl,
+        path = path,
+        reloginProvider = reloginProvider,
+        timeoutMs = TimeUnit.SECONDS.toMillis(readTimeoutSeconds),
+        maxBytes = DEFAULT_MAX_BODY_BYTES
+    )
+
+    suspend fun authorizedGet(
+        baseUrl: String,
+        path: String,
+        reloginProvider: (suspend () -> Boolean)? = null,
+        timeoutMs: Long?,
+        maxBytes: Int = DEFAULT_MAX_BODY_BYTES
+    ): HiLinkHttpResponse = authorizedGetInternal(
+        baseUrl = baseUrl,
+        path = path,
+        reloginProvider = reloginProvider,
+        timeoutMs = timeoutMs,
+        maxBytes = maxBytes
+    )
+
+    suspend fun authorizedGet(
+        baseUrl: String,
+        path: String,
+        reloginProvider: (suspend () -> Boolean)? = null,
+        maxBytes: Int
+    ): HiLinkHttpResponse = authorizedGetInternal(
+        baseUrl = baseUrl,
+        path = path,
+        reloginProvider = reloginProvider,
+        timeoutMs = null,
+        maxBytes = maxBytes
+    )
 
     private suspend fun authorizedGetInternal(
         baseUrl: String,
         path: String,
         reloginProvider: (suspend () -> Boolean)?,
-        readTimeoutSeconds: Long?
+        timeoutMs: Long?,
+        maxBytes: Int
     ): HiLinkHttpResponse = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
         val url = resolvePathUrl(cleanBase, path)
         val firstResp = sessionManager.withSessionLock {
-            executeGet(url, includeSession = true, readTimeoutSeconds = readTimeoutSeconds)
+            executeGet(
+                url = url,
+                includeSession = true,
+                maxBytes = maxBytes,
+                timeoutMs = timeoutMs
+            )
+        }
+
+        // On Huawei E5576-322, 100003 with an active session means the endpoint is not
+        // published on this firmware (equivalent to 404), whereas 100003 with an expired
+        // session still indicates authentication is required.
+        if (firstResp.apiError?.code == "100003") {
+            val loginState = sessionManager.withSessionLock {
+                getLoginStateInternal(cleanBase)
+            }
+            if (loginState.reachable && loginState.isLoggedIn) {
+                return@withContext firstResp.copy(endpointUnsupported = true)
+            }
+            if (reloginProvider != null) {
+                val relogged = reloginProvider.invoke()
+                if (relogged) {
+                    val retryResp = sessionManager.withSessionLock {
+                        executeGet(
+                            url = url,
+                            includeSession = true,
+                            maxBytes = maxBytes,
+                            timeoutMs = timeoutMs
+                        )
+                    }
+                    return@withContext if (retryResp.apiError?.code == "100003") {
+                        retryResp.copy(endpointUnsupported = true)
+                    } else {
+                        retryResp
+                    }
+                }
+            }
+            return@withContext firstResp
         }
 
         val needsRelogin = firstResp.statusCode in listOf(401, 403) ||
@@ -353,7 +435,12 @@ class HuaweiHiLinkClient(
             val relogged = reloginProvider.invoke()
             if (relogged) {
                 return@withContext sessionManager.withSessionLock {
-                    executeGet(url, includeSession = true, readTimeoutSeconds = readTimeoutSeconds)
+                    executeGet(
+                        url = url,
+                        includeSession = true,
+                        maxBytes = maxBytes,
+                        timeoutMs = timeoutMs
+                    )
                 }
             }
         }
@@ -920,9 +1007,9 @@ class HuaweiHiLinkClient(
     private fun executeGet(
         url: String,
         includeSession: Boolean,
-        maxBytes: Int = 131_072,
+        maxBytes: Int = DEFAULT_MAX_BODY_BYTES,
         updateSession: Boolean = true,
-        readTimeoutSeconds: Long? = null
+        timeoutMs: Long? = null
     ): HiLinkHttpResponse {
         val builder = Request.Builder()
             .url(url)
@@ -935,10 +1022,10 @@ class HuaweiHiLinkClient(
             builder.header("X-Requested-With", "XMLHttpRequest")
         }
         if (includeSession) {
+            // HiLink WebUI sends SessionID Cookie on GET, never __RequestVerificationToken.
             sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
-            sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
         }
-        return executeRequest(builder.build(), maxBytes, updateSession, readTimeoutSeconds)
+        return executeRequest(builder.build(), maxBytes, updateSession, timeoutMs)
     }
 
     private fun executePostXml(
@@ -961,7 +1048,12 @@ class HuaweiHiLinkClient(
         if (!csrfToken.isNullOrBlank()) {
             builder.header("__RequestVerificationToken", csrfToken)
         }
-        return executeRequest(builder.build(), 131_072, updateSession = true, readTimeoutSeconds = readTimeoutSeconds)
+        return executeRequest(
+            request = builder.build(),
+            maxBytes = DEFAULT_MAX_BODY_BYTES,
+            updateSession = true,
+            timeoutMs = readTimeoutSeconds?.let { TimeUnit.SECONDS.toMillis(it) }
+        )
     }
 
     private fun executePostJson(
@@ -979,22 +1071,30 @@ class HuaweiHiLinkClient(
 
         sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
         sessionManager.peekCsrfToken()?.let { builder.header("__RequestVerificationToken", it) }
-        return executeRequest(builder.build(), 131_072, updateSession = true)
+        return executeRequest(builder.build(), DEFAULT_MAX_BODY_BYTES, updateSession = true)
     }
 
     private fun executeRequest(
         request: Request,
         maxBytes: Int,
         updateSession: Boolean,
-        readTimeoutSeconds: Long? = null
+        timeoutMs: Long? = null
     ): HiLinkHttpResponse {
         val startNs = System.nanoTime()
         val hadCookieBefore = !request.header("Cookie").isNullOrBlank()
-        val hadCsrfBefore = !request.header("__RequestVerificationToken").isNullOrBlank()
-        val clientToUse = if (readTimeoutSeconds != null) {
+        val hadCsrfBefore = !request.header("__RequestVerificationToken").isNullOrBlank() ||
+            (updateSession && sessionManager.peekCsrfToken() != null)
+        val clientToUse = if (timeoutMs != null) {
+            val clampedTimeoutMs = timeoutMs.coerceAtLeast(100L)
+            val callTimeoutMs = if (clampedTimeoutMs < 5_000L) {
+                clampedTimeoutMs + 1_000L
+            } else {
+                clampedTimeoutMs + 5_000L
+            }
             httpClient.newBuilder()
-                .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
-                .callTimeout(readTimeoutSeconds + 5L, TimeUnit.SECONDS)
+                .connectTimeout(clampedTimeoutMs.coerceAtMost(10_000L), TimeUnit.MILLISECONDS)
+                .readTimeout(clampedTimeoutMs, TimeUnit.MILLISECONDS)
+                .callTimeout(callTimeoutMs, TimeUnit.MILLISECONDS)
                 .build()
         } else {
             httpClient
@@ -1003,16 +1103,18 @@ class HuaweiHiLinkClient(
             clientToUse.newCall(request).execute().use { response ->
                 val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
                 val setCookies = response.headers("Set-Cookie")
-                val tokenHeader = response.header("__RequestVerificationTokenone")
-                    ?: response.header("__RequestVerificationTokenTwo")
-                    ?: response.header("__RequestVerificationToken")
+                val tokenHeaders = buildList {
+                    addAll(response.headers("__RequestVerificationTokenone"))
+                    addAll(response.headers("__RequestVerificationTokenTwo"))
+                    addAll(response.headers("__RequestVerificationToken"))
+                }.map { it.trim() }.filter { it.isNotEmpty() }
 
                 if (updateSession) {
                     if (setCookies.isNotEmpty()) {
                         sessionManager.updateFromSetCookieHeaders(setCookies)
                     }
-                    if (!tokenHeader.isNullOrBlank()) {
-                        sessionManager.pushCsrfToken(tokenHeader)
+                    if (tokenHeaders.isNotEmpty()) {
+                        sessionManager.acceptResponseCsrfTokens(tokenHeaders)
                     }
                 }
 
@@ -1034,18 +1136,24 @@ class HuaweiHiLinkClient(
                         hadCookieBefore = hadCookieBefore,
                         hadCsrfBefore = hadCsrfBefore,
                         receivedSetCookie = setCookies.isNotEmpty(),
-                        receivedTokenHeader = !tokenHeader.isNullOrBlank()
+                        receivedTokenHeader = tokenHeaders.isNotEmpty()
                     )
                 } else null
 
-                val body = readLimitedBody(response.body?.byteStream(), maxBytes)
-                val apiErr = HuaweiPayloadParser.extractApiError(body)
+                val declaredContentLength = response.body?.contentLength()?.takeIf { it >= 0L }
+                    ?: response.header("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it >= 0L }
+                val readResult = readLimitedBody(
+                    stream = response.body?.byteStream(),
+                    maxBytes = maxBytes,
+                    declaredContentLength = declaredContentLength
+                )
+                val apiErr = HuaweiPayloadParser.extractApiError(readResult.body)
 
                 HiLinkHttpResponse(
                     url = request.url.toString(),
                     reachable = true,
                     statusCode = response.code,
-                    body = body,
+                    body = readResult.body,
                     headers = headers,
                     finalUrl = resolvedFinal,
                     redirectLocation = location,
@@ -1054,21 +1162,29 @@ class HuaweiHiLinkClient(
                         hadCookieBefore || setCookies.isNotEmpty()
                     } else null,
                     csrfPreserved = if (response.code in 300..399) {
-                        hadCsrfBefore || !tokenHeader.isNullOrBlank()
+                        hadCsrfBefore || tokenHeaders.isNotEmpty()
                     } else null,
                     latencyMs = latencyMs,
-                    apiError = apiErr
+                    apiError = apiErr,
+                    contentLength = declaredContentLength,
+                    truncated = readResult.truncated,
+                    bytesRead = readResult.bytesRead,
+                    readError = readResult.readError,
+                    timedOut = false,
+                    endpointUnsupported = response.code == 404 || apiErr?.isUnsupportedApi == true
                 )
             }
         } catch (e: Exception) {
             val latencyMs = (System.nanoTime() - startNs) / 1_000_000L
+            val timedOut = isTimeoutException(e)
             val (errType, errMsg) = HuaweiErrorMapper.classifyException(e)
             HiLinkHttpResponse(
                 url = request.url.toString(),
                 reachable = false,
                 latencyMs = latencyMs,
                 errorType = errType,
-                errorMessage = errMsg
+                errorMessage = errMsg,
+                timedOut = timedOut
             )
         }
     }
@@ -1167,29 +1283,71 @@ class HuaweiHiLinkClient(
         }
     }
 
-    private fun readLimitedBody(stream: java.io.InputStream?, maxBytes: Int): String? {
-        if (stream == null) return null
-        return try {
+    private data class BodyReadResult(
+        val body: String?,
+        val bytesRead: Int,
+        val truncated: Boolean,
+        val readError: String?
+    )
+
+    private fun readLimitedBody(
+        stream: java.io.InputStream?,
+        maxBytes: Int,
+        declaredContentLength: Long?
+    ): BodyReadResult {
+        if (stream == null) {
+            return BodyReadResult(body = null, bytesRead = 0, truncated = false, readError = null)
+        }
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0
+        var truncated = false
+        var readError: String? = null
+        try {
             stream.use { input ->
                 val buffer = ByteArray(4096)
-                val out = java.io.ByteArrayOutputStream()
-                var total = 0
                 while (total < maxBytes) {
                     val read = input.read(buffer, 0, minOf(buffer.size, maxBytes - total))
                     if (read == -1) break
                     out.write(buffer, 0, read)
                     total += read
                 }
-                out.toString(Charsets.UTF_8.name())
+                if (total >= maxBytes) {
+                    val extra = input.read()
+                    if (extra != -1 || (declaredContentLength != null && declaredContentLength > maxBytes)) {
+                        truncated = true
+                    }
+                }
             }
-        } catch (_: IOException) {
-            null
+        } catch (e: IOException) {
+            readError = e.localizedMessage ?: e.javaClass.simpleName
         }
+        val text = if (total > 0 || readError == null) out.toString(Charsets.UTF_8.name()) else null
+        return BodyReadResult(
+            body = text,
+            bytesRead = total,
+            truncated = truncated,
+            readError = readError
+        )
+    }
+
+    private fun isTimeoutException(e: Throwable): Boolean {
+        var cur: Throwable? = e
+        while (cur != null) {
+            if (cur is java.net.SocketTimeoutException) return true
+            if (cur is java.io.InterruptedIOException &&
+                cur.message?.contains("timeout", ignoreCase = true) == true
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
     }
 
     companion object {
         // Confirmed in DEX (lib.d.a)
         private const val USER_AGENT = "MobileControl"
+        private const val DEFAULT_MAX_BODY_BYTES = 131_072
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)

@@ -11,7 +11,9 @@ data class ApiDiscoverySpec(
     val groupName: String,
     val requiresAuthByDefault: Boolean,
     val provenance: ProvenanceTag,
-    val description: String
+    val description: String,
+    val manualOnly: Boolean = false,
+    val optionalTimeoutMs: Long? = null
 )
 
 data class ApiDiscoveryResult(
@@ -40,7 +42,7 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/net/current-plmn", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Текущий оператор (FullName, ShortName, Numeric)"),
         ApiDiscoverySpec("/api/net/net-mode", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Режим мобильной сети"),
         ApiDiscoverySpec("/api/net/network", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Настройки сети"),
-        ApiDiscoverySpec("/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список операторов (PLMN)"),
+        ApiDiscoverySpec("/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список операторов (PLMN) — только вручную", manualOnly = true),
 
         // SIM & Dialup & Module Switch (Section 9)
         ApiDiscoverySpec("/api/pin/status", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус PIN-кода SIM"),
@@ -52,7 +54,7 @@ class ApiDiscoveryService(
 
         // Radio Signal (NOT ESTABLISHED in DEX; probed gently to verify router firmware support)
         ApiDiscoverySpec("/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "RSRP/RSRQ/SINR/Cell ID (отсутствует в DEX APK; проверяется на роутере)"),
-        ApiDiscoverySpec("/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "Расширенные радиопараметры (не подтверждено в DEX)"),
+        ApiDiscoverySpec("/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "Расширенные радиопараметры (не подтверждено в DEX)", optionalTimeoutMs = 1_500L),
 
         // Traffic (Section 9)
         ApiDiscoverySpec("/api/monitoring/traffic-statistics", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Объём трафика и время подключения"),
@@ -91,6 +93,19 @@ class ApiDiscoveryService(
         val errors = mutableListOf<DiagnosticErrorEntry>()
 
         for (spec in endpointSpecs) {
+            if (spec.manualOnly) {
+                discovered.add(
+                    DiscoveredApiEndpoint(
+                        path = spec.path,
+                        groupName = spec.groupName,
+                        format = "—",
+                        status = ApiAvailabilityStatus.NOT_CHECKED,
+                        provenance = spec.provenance,
+                        note = "Только по ручному запуску (автоматический опрос отключён)"
+                    )
+                )
+                continue
+            }
             if (!isAuthenticated && spec.requiresAuthByDefault) {
                 discovered.add(
                     DiscoveredApiEndpoint(
@@ -105,11 +120,21 @@ class ApiDiscoveryService(
                 continue
             }
 
-            val resp = client.authorizedGet(
-                baseUrl = baseUrl,
-                path = spec.path,
-                reloginProvider = if (isAuthenticated) reloginProvider else null
-            )
+            val authRelogin = if (isAuthenticated) reloginProvider else null
+            val resp = if (spec.optionalTimeoutMs != null) {
+                client.authorizedGet(
+                    baseUrl = baseUrl,
+                    path = spec.path,
+                    reloginProvider = authRelogin,
+                    timeoutMs = spec.optionalTimeoutMs
+                )
+            } else {
+                client.authorizedGet(
+                    baseUrl = baseUrl,
+                    path = spec.path,
+                    reloginProvider = authRelogin
+                )
+            }
             responses[spec.path] = resp
 
             val formatLabel = when (HuaweiPayloadParser.detectFormat(resp.body)) {
@@ -120,7 +145,7 @@ class ApiDiscoveryService(
                 PayloadFormat.OTHER -> "Текст"
             }
 
-            val status = classifyResponse(resp)
+            val status = classifyResponse(spec, resp)
             val effectiveProvenance = if (status == ApiAvailabilityStatus.AVAILABLE) {
                 ProvenanceTag.CONFIRMED_ON_ROUTER
             } else {
@@ -172,12 +197,19 @@ class ApiDiscoveryService(
         )
     }
 
-    private fun classifyResponse(resp: HiLinkHttpResponse): ApiAvailabilityStatus {
-        if (!resp.reachable) return ApiAvailabilityStatus.ERROR
+    private fun classifyResponse(spec: ApiDiscoverySpec, resp: HiLinkHttpResponse): ApiAvailabilityStatus {
+        if (!resp.reachable) {
+            return if (spec.optionalTimeoutMs != null && resp.timedOut) {
+                ApiAvailabilityStatus.NOT_FOUND
+            } else {
+                ApiAvailabilityStatus.ERROR
+            }
+        }
         if (resp.statusCode in 300..399) return ApiAvailabilityStatus.REDIRECT_307
         if (resp.statusCode == 404) return ApiAvailabilityStatus.NOT_FOUND
         if (resp.statusCode == 401) return ApiAvailabilityStatus.AUTH_REQUIRED
         if (resp.statusCode == 403) return ApiAvailabilityStatus.FORBIDDEN
+        if (resp.endpointUnsupported) return ApiAvailabilityStatus.NOT_FOUND
 
         val apiErr = resp.apiError
         if (apiErr != null) {
@@ -210,7 +242,11 @@ class ApiDiscoveryService(
             ApiAvailabilityStatus.AUTH_REQUIRED -> resp.apiError?.userMessage ?: "Требуется авторизация администратора"
             ApiAvailabilityStatus.REDIRECT_307 -> resp.redirectDiagnosis
                 ?: "HTTP ${resp.statusCode ?: 307} -> ${resp.redirectLocation ?: "Location не указан"} (возможен редирект из-за отсутствия SessionID или маршрута WebUI)"
-            ApiAvailabilityStatus.NOT_FOUND -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
+            ApiAvailabilityStatus.NOT_FOUND -> when {
+                !resp.reachable && resp.timedOut -> "Не поддерживается прошивкой (тайм-аут необязательной проверки)"
+                resp.endpointUnsupported -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
+                else -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
+            }
             ApiAvailabilityStatus.FORBIDDEN -> "Доступ к интерфейсу запрещён (HTTP 403)"
             ApiAvailabilityStatus.NOT_CHECKED -> "Не проверено"
             ApiAvailabilityStatus.ERROR -> when {
