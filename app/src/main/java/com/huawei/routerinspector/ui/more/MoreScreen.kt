@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Radar
@@ -65,6 +66,7 @@ fun MoreScreen(
     onOpenSms: (() -> Unit)? = null,
     onOpenRouterTools: (() -> Unit)? = null,
     onOpenResearch: (() -> Unit)? = null,
+    onOpenFirmware: (() -> Unit)? = null,
     onOpenWifi: () -> Unit = {},
     onOpenRepeater: () -> Unit = {},
     onOpenNetwork: () -> Unit = {},
@@ -89,6 +91,7 @@ fun MoreScreen(
         QuickLink("SMS-сообщения", "sms сообщения смс", "Открыть", Icons.Filled.Email, onOpenSms ?: {}),
         QuickLink("NAT, SIP ALG, HTTPS Remote", "nat sip alg https удалённый порты dhcp dmz upnp", "Инструменты", Icons.Filled.Build, onOpenRouterTools ?: {}),
         QuickLink("WebUI-сканер прошивки", "webui сканер исследование api маршруты", "Запустить", Icons.Filled.Radar, onOpenResearch ?: {}),
+        QuickLink("Менеджер прошивок", "прошивка firmware bin обновление upgrade файл", "Анализ файла", Icons.Filled.Memory, onOpenFirmware ?: {}),
         QuickLink("Журнал событий", "журнал события лог история входов", "Открыть", Icons.Filled.History, onOpenEventLog),
         QuickLink("Настройки приложения", "настройки тема интервал", "Открыть", Icons.Filled.Settings, onOpenSettings)
     )
@@ -256,6 +259,18 @@ fun MoreScreen(
                             valueColor = CyanAccent,
                             onClick = onOpenResearch,
                             testTag = "more_research_row"
+                        )
+                    }
+                    if (onOpenFirmware != null) {
+                        HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                        SettingsRow(
+                            icon = Icons.Filled.Memory,
+                            title = "Менеджер прошивок",
+                            value = "BIN • SHA-256 • отчёт",
+                            iconTint = PurpleAccent,
+                            valueColor = CyanAccent,
+                            onClick = onOpenFirmware,
+                            testTag = "more_firmware_row"
                         )
                     }
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))

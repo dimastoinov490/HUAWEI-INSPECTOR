@@ -1,7 +1,10 @@
 package com.huawei.routerinspector.ui
 
 import android.app.Application
+import android.content.ContentResolver
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.huawei.routerinspector.data.repository.HiLinkControlParsers
@@ -12,6 +15,11 @@ import com.huawei.routerinspector.data.repository.LteBandMask
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.data.repository.RouterDiagnosticRepository
 import com.huawei.routerinspector.data.repository.TrafficLimitSettings
+import com.huawei.routerinspector.firmware.FirmwareAnalysisResult
+import com.huawei.routerinspector.firmware.FirmwareAnalyzer
+import com.huawei.routerinspector.firmware.FirmwareDeviceContext
+import com.huawei.routerinspector.firmware.FirmwareHistoryEntry
+import com.huawei.routerinspector.firmware.InMemoryFirmwareRepository
 import com.huawei.routerinspector.hilink.AndroidKeystoreCredentialVault
 import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
@@ -26,6 +34,7 @@ import com.huawei.routerinspector.models.ProtocolScheme
 import com.huawei.routerinspector.models.RefreshIntervalOption
 import com.huawei.routerinspector.models.ThemeStyleOption
 import com.huawei.routerinspector.utils.NetworkUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +43,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 
 class RouterInspectorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -49,6 +60,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     )
     private val controlRepository = RouterControlRepository(hiLinkClient)
     private val webUiScanner = WebUiResearchScanner(hiLinkClient)
+    private val firmwareAnalyzer = FirmwareAnalyzer()
+    private val firmwareRepository = InMemoryFirmwareRepository()
 
     val snapshot: StateFlow<DiagnosticSnapshot> = repository.snapshot
 
@@ -63,6 +76,15 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val _isScanningWebUi = MutableStateFlow(false)
     val isScanningWebUi: StateFlow<Boolean> = _isScanningWebUi.asStateFlow()
+
+    private val _firmwareAnalysis = MutableStateFlow<FirmwareAnalysisResult?>(null)
+    val firmwareAnalysis: StateFlow<FirmwareAnalysisResult?> = _firmwareAnalysis.asStateFlow()
+
+    private val _firmwareHistory = MutableStateFlow<List<FirmwareHistoryEntry>>(emptyList())
+    val firmwareHistory: StateFlow<List<FirmwareHistoryEntry>> = _firmwareHistory.asStateFlow()
+
+    private val _isAnalyzingFirmware = MutableStateFlow(false)
+    val isAnalyzingFirmware: StateFlow<Boolean> = _isAnalyzingFirmware.asStateFlow()
 
     private val _hostInput = MutableStateFlow(repository.snapshot.value.targetHost)
     val hostInput: StateFlow<String> = _hostInput.asStateFlow()
@@ -512,6 +534,87 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         val message = if (status.isNullOrBlank()) res.message else "${res.message}\n$status"
         _controlState.update { it.copy(updateCheckMessage = message) }
         RouterActionResult(res.success, message)
+    }
+
+    /**
+     * Local only: reads the selected BIN, checks its structure and records the result.
+     * No router request is made and no firmware bytes leave the phone.
+     */
+    fun analyzeFirmwareDocument(uri: Uri) {
+        if (_isAnalyzingFirmware.value) return
+        viewModelScope.launch {
+            _isAnalyzingFirmware.value = true
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                val document = describeDocument(resolver, uri)
+                val bytes = withContext(Dispatchers.IO) {
+                    readDocumentBytes(resolver, uri, FirmwareAnalyzer.MAX_ANALYSIS_BYTES + 1)
+                }
+                if (bytes == null) {
+                    _actionFeedback.value = "Не удалось прочитать файл. Выберите файл заново."
+                    return@launch
+                }
+                val device = FirmwareDeviceContext(
+                    model = snapshot.value.deviceInfo.model.value,
+                    firmwareVersion = snapshot.value.deviceInfo.firmwareVersion.value,
+                    webUiVersion = snapshot.value.deviceInfo.webUiVersion.value
+                )
+                val result = withContext(Dispatchers.Default) {
+                    firmwareAnalyzer.analyze(document.first, bytes, device)
+                }
+                _firmwareAnalysis.value = result
+                firmwareRepository.record(result, System.currentTimeMillis())
+                _firmwareHistory.value = firmwareRepository.history()
+                _actionFeedback.value = result.error ?: "Файл проверен: ${result.verdict.label}"
+            } catch (error: Exception) {
+                _actionFeedback.value = "Ошибка чтения файла: ${error.message ?: "неизвестная ошибка"}"
+            } finally {
+                _isAnalyzingFirmware.value = false
+            }
+        }
+    }
+
+    fun clearFirmwareHistory() {
+        firmwareRepository.clear()
+        _firmwareHistory.value = emptyList()
+    }
+
+    private fun describeDocument(resolver: ContentResolver, uri: Uri): Pair<String, Long> {
+        var name = uri.lastPathSegment ?: "firmware.bin"
+        var size = 0L
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameIndex >= 0 && !cursor.isNull(nameIndex)) name = cursor.getString(nameIndex)
+                        if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) size = cursor.getLong(sizeIndex)
+                    }
+                }
+        }
+        return name to size
+    }
+
+    private fun readDocumentBytes(
+        resolver: ContentResolver,
+        uri: Uri,
+        limitBytes: Long
+    ): ByteArray? {
+        val input = resolver.openInputStream(uri) ?: return null
+        return input.use { stream ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (total < limitBytes) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                val allowed = minOf(read.toLong(), limitBytes - total).toInt()
+                output.write(buffer, 0, allowed)
+                total += allowed
+            }
+            output.toByteArray()
+        }
     }
 
     fun loadAdvancedNetwork() {

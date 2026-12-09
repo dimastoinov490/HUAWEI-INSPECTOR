@@ -82,6 +82,7 @@ import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.diagnostics.ResearchScreen
 import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
+import com.huawei.routerinspector.ui.firmware.FirmwareManagerScreen
 import com.huawei.routerinspector.ui.more.EventLogScreen
 import com.huawei.routerinspector.ui.more.MoreScreen
 import com.huawei.routerinspector.ui.more.SmsScreen
@@ -108,6 +109,7 @@ const val ROUTE_MORE = "more"
 const val ROUTE_DEVICE = "device"
 const val ROUTE_DIAGNOSTICS = "diagnostics"
 const val ROUTE_RESEARCH = "research"
+const val ROUTE_FIRMWARE = "firmware"
 const val ROUTE_ROUTER_TOOLS = "router_tools"
 const val ROUTE_SMS = "sms"
 const val ROUTE_EVENT_LOG = "event_log"
@@ -164,6 +166,7 @@ private val moreSectionRoutes = setOf(
     ROUTE_DEVICE,
     ROUTE_DIAGNOSTICS,
     ROUTE_RESEARCH,
+    ROUTE_FIRMWARE,
     ROUTE_ROUTER_TOOLS,
     ROUTE_SMS,
     ROUTE_EVENT_LOG,
@@ -195,6 +198,9 @@ fun RouterInspectorApp(
     val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val webUiScanReport by viewModel.webUiScanReport.collectAsStateWithLifecycle()
     val isScanningWebUi by viewModel.isScanningWebUi.collectAsStateWithLifecycle()
+    val firmwareAnalysis by viewModel.firmwareAnalysis.collectAsStateWithLifecycle()
+    val firmwareHistory by viewModel.firmwareHistory.collectAsStateWithLifecycle()
+    val isAnalyzingFirmware by viewModel.isAnalyzingFirmware.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -499,6 +505,7 @@ fun RouterInspectorApp(
                                     onOpenSms = { navController.navigate(ROUTE_SMS) },
                                     onOpenRouterTools = { navController.navigate(ROUTE_ROUTER_TOOLS) },
                                     onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
+                                    onOpenFirmware = { navController.navigate(ROUTE_FIRMWARE) },
                                     onOpenWifi = { navigateToTopLevel(ROUTE_WIFI) },
                                     onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) },
                                     onOpenNetwork = { navigateToTopLevel(ROUTE_NETWORK) }
@@ -567,6 +574,17 @@ fun RouterInspectorApp(
                                     report = webUiScanReport,
                                     isScanning = isScanningWebUi,
                                     onRunScan = viewModel::runWebUiScan,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_FIRMWARE) {
+                                FirmwareManagerScreen(
+                                    snapshot = snapshot,
+                                    analysis = firmwareAnalysis,
+                                    isAnalyzing = isAnalyzingFirmware,
+                                    history = firmwareHistory,
+                                    onAnalyzeDocument = viewModel::analyzeFirmwareDocument,
+                                    onClearHistory = viewModel::clearFirmwareHistory,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
