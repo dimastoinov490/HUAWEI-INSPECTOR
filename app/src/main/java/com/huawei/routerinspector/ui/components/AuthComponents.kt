@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.huawei.routerinspector.hilink.LocalHostPolicy
 import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.SessionInfo
@@ -70,6 +71,7 @@ import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.StatusWarningContainer
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
+import com.huawei.routerinspector.utils.NetworkUtils
 
 @Composable
 fun RouterLoginFormContent(
@@ -132,8 +134,22 @@ fun RouterLoginFormContent(
                 placeholder = { Text("192.168.8.1") },
                 singleLine = true,
                 isError = hostError != null,
-                supportingText = hostError?.let { err ->
-                    { Text(err, color = StatusError) }
+                supportingText = {
+                    val err = hostError
+                    // A public host would receive the router password. The client refuses such a
+                    // request (hilink/LocalHostPolicy.kt); the user is told before the attempt.
+                    val outsideLocalNetwork = err == null &&
+                        NetworkUtils.isValidHostOrIp(hostInput) &&
+                        !LocalHostPolicy.isPrivateOrLocalHost(hostInput)
+                    when {
+                        err != null -> Text(err, color = StatusError)
+                        outsideLocalNetwork -> Text(
+                            text = "Адрес вне локальной сети. Вход заблокирован: пароль не уйдёт наружу.",
+                            color = StatusWarning,
+                            modifier = Modifier.testTag("login_host_nonlocal_warning")
+                        )
+                        else -> Unit
+                    }
                 },
                 textStyle = MonoTextStyle.copy(color = TextPrimary),
                 keyboardOptions = KeyboardOptions(

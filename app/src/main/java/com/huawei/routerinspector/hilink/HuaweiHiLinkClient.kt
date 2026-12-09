@@ -1094,6 +1094,8 @@ class HuaweiHiLinkClient(
         readTimeoutSeconds: Long? = null,
         enp: Boolean = false
     ): HiLinkHttpResponse {
+        // The XML body can hold the router password, so the target must be a local address.
+        if (!LocalHostPolicy.mayReceiveCredentials(url)) return blockedNonLocalTarget(url)
         // Content-Type confirmed in DEX (lib.d.a): text/plain;charset=UTF-8
         // Encrypted endpoints expect `;enp` and a hex body of RSA blocks. OkHttp rejects
         // `;enp` as a media-type parameter, so the header is set explicitly.
@@ -1127,6 +1129,8 @@ class HuaweiHiLinkClient(
         url: String,
         jsonBody: String
     ): HiLinkHttpResponse {
+        // The JSON body can hold the router password, so the target must be a local address.
+        if (!LocalHostPolicy.mayReceiveCredentials(url)) return blockedNonLocalTarget(url)
         val mediaType = "application/json; charset=UTF-8".toMediaType()
         val builder = Request.Builder()
             .url(url)
@@ -1147,6 +1151,13 @@ class HuaweiHiLinkClient(
         updateSession: Boolean,
         timeoutMs: Long? = null
     ): HiLinkHttpResponse {
+        // The session cookie and the CSRF token are credentials. They never leave the local
+        // network, even when a caller passes an absolute URL from research data.
+        val carriesSession = !request.header("Cookie").isNullOrBlank() ||
+            !request.header("__RequestVerificationToken").isNullOrBlank()
+        if (carriesSession && !LocalHostPolicy.mayReceiveCredentials(request.url.toString())) {
+            return blockedNonLocalTarget(request.url.toString())
+        }
         val startNs = System.nanoTime()
         val hadCookieBefore = !request.header("Cookie").isNullOrBlank()
         val hadCsrfBefore = !request.header("__RequestVerificationToken").isNullOrBlank() ||
@@ -1397,6 +1408,18 @@ class HuaweiHiLinkClient(
         )
     }
 
+    /**
+     * Answer for a request that the local-network policy refused. No connection is opened and
+     * no credential is written to the socket.
+     */
+    private fun blockedNonLocalTarget(url: String): HiLinkHttpResponse = HiLinkHttpResponse(
+        url = url,
+        reachable = false,
+        errorType = ERROR_NONLOCAL_TARGET,
+        errorMessage = "Запрос отменён: адрес ${LocalHostPolicy.hostOf(url) ?: url} не входит в " +
+            "локальную сеть. Пароль и сессия не отправлены."
+    )
+
     private fun isTimeoutException(e: Throwable): Boolean {
         var cur: Throwable? = e
         while (cur != null) {
@@ -1416,6 +1439,9 @@ class HuaweiHiLinkClient(
         private const val USER_AGENT = "MobileControl"
         private const val DEFAULT_MAX_BODY_BYTES = 131_072
         private const val LOG_TAG = "HiLink"
+
+        /** `HiLinkHttpResponse.errorType` for a target outside the local network. */
+        const val ERROR_NONLOCAL_TARGET = "nonlocal_target"
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
