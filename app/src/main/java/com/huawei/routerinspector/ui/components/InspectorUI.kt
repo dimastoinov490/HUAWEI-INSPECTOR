@@ -215,6 +215,7 @@ fun MetricTile(
     monospaceValue: Boolean = false,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    valueTrailing: (@Composable () -> Unit)? = null,
     extraContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val palette = LocalInspectorPalette.current
@@ -275,8 +276,15 @@ fun MetricTile(
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = value,
                         style = if (monospaceValue) {
@@ -300,6 +308,11 @@ fun MetricTile(
                     if (extraContent != null) {
                         Spacer(modifier = Modifier.height(4.dp))
                         extraContent()
+                    }
+                }
+                if (valueTrailing != null) {
+                    Box(modifier = Modifier.padding(bottom = 1.dp)) {
+                        valueTrailing()
                     }
                 }
             }

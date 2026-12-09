@@ -89,38 +89,54 @@ fun NextGenBackdropBox(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(palette.backdropTop, palette.background, palette.backdropBottom)
+                    colors = listOf(
+                        Color(0xFF040817),
+                        Color(0xFF0A1336)
+                    )
                 )
             )
             .drawBehind {
-                // Blue neon glow behind the hero area (top centre)
-                val topCenter = Offset(size.width * 0.50f, size.height * 0.16f)
+                // Blue glow in the upper third
+                val topGlow = Offset(size.width * 0.42f, size.height * 0.20f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            BlueAccent.copy(alpha = 0.34f),
-                            PurpleAccent.copy(alpha = 0.10f),
+                            Color(0xFF2563EB).copy(alpha = 0.30f),
                             Color.Transparent
                         ),
-                        center = topCenter,
+                        center = topGlow,
                         radius = size.width * 0.95f
                     ),
                     radius = size.width * 0.95f,
-                    center = topCenter
+                    center = topGlow
                 )
-                // Violet glow in the lower right corner
-                val bottomRight = Offset(size.width * 0.95f, size.height * 0.88f)
+                // Cyan glow in the upper third
+                val cyanGlow = Offset(size.width * 0.72f, size.height * 0.10f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            PurpleAccent.copy(alpha = 0.22f),
+                            Color(0xFF22D3EE).copy(alpha = 0.18f),
                             Color.Transparent
                         ),
-                        center = bottomRight,
-                        radius = size.width * 0.80f
+                        center = cyanGlow,
+                        radius = size.width * 0.72f
                     ),
-                    radius = size.width * 0.80f,
-                    center = bottomRight
+                    radius = size.width * 0.72f,
+                    center = cyanGlow
+                )
+                // Violet glow on the right, around the middle
+                val violetGlow = Offset(size.width * 0.92f, size.height * 0.48f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF7C3AED).copy(alpha = 0.22f),
+                            Color.Transparent
+                        ),
+                        center = violetGlow,
+                        radius = size.width * 0.85f
+                    ),
+                    radius = size.width * 0.85f,
+                    center = violetGlow
                 )
             },
         content = content
@@ -131,6 +147,7 @@ fun NextGenBackdropBox(
 fun InspectorCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    premiumSheen: Boolean = false,
     containerColor: Color? = null,
     contentPadding: Dp = CardPadding,
     onClick: (() -> Unit)? = null,
@@ -138,23 +155,32 @@ fun InspectorCard(
 ) {
     val palette = LocalInspectorPalette.current
     val shape = PanelShape
-    val glassBrush = if (containerColor != null) {
-        Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
-    } else if (highlighted) {
-        Brush.verticalGradient(
-            listOf(
-                palette.elevatedSurface.copy(alpha = 0.88f),
-                palette.glassBottom
+    val glassBrush = when {
+        containerColor != null ->
+            Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
+        premiumSheen ->
+            Brush.linearGradient(listOf(Color(0xC7212E6B), Color(0xB8381E68)))
+        highlighted ->
+            Brush.verticalGradient(
+                listOf(
+                    palette.elevatedSurface.copy(alpha = 0.88f),
+                    palette.glassBottom
+                )
             )
-        )
-    } else {
-        Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom))
+        else ->
+            Brush.linearGradient(listOf(Color(0xB81A2654), Color(0xD10B112B)))
     }
 
-    val borderBrush = if (highlighted) {
+    val borderBrush = if (highlighted || premiumSheen) {
         Brush.linearGradient(listOf(CyanAccent.copy(alpha = 0.55f), PurpleAccent.copy(alpha = 0.42f)))
     } else {
-        Brush.linearGradient(listOf(palette.glassBorderStart, palette.glassBorderEnd))
+        Brush.linearGradient(
+            listOf(
+                Color(0x8C60A5FA),
+                Color(0x407C3AED),
+                Color(0x261E293B)
+            )
+        )
     }
 
     val glowColor = if (highlighted) PurpleAccent else BlueAccent
@@ -448,12 +474,13 @@ fun HeroStatusPill(
                 )
             )
             .border(1.dp, color.copy(alpha = 0.55f), pillShape)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 50.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(26.dp)
                 .clip(CircleShape)
                 .background(color),
             contentAlignment = Alignment.Center
@@ -463,7 +490,7 @@ fun HeroStatusPill(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
                     tint = Color(0xFF06150E),
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             } else {
                 Box(
@@ -474,12 +501,12 @@ fun HeroStatusPill(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
         Column {
             Text(
                 text = title,
                 color = color,
-                fontSize = 18.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

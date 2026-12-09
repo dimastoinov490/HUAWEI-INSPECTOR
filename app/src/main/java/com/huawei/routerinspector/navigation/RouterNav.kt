@@ -310,11 +310,7 @@ fun RouterInspectorApp(
                                                                     spotColor = BlueAccent
                                                                 )
                                                                 .clip(RoundedCornerShape(14.dp))
-                                                                .background(
-                                                                    Brush.linearGradient(
-                                                                        listOf(BlueAccent, PurpleAccent)
-                                                                    )
-                                                                )
+                                                                .background(CyanAccent.copy(alpha = 0.14f))
                                                         } else Modifier
                                                     ),
                                                 contentAlignment = Alignment.Center
@@ -322,7 +318,7 @@ fun RouterInspectorApp(
                                                 Icon(
                                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                                                     contentDescription = label,
-                                                    tint = if (selected) TextPrimary else TextSecondary
+                                                    tint = if (selected) CyanAccent else TextSecondary
                                                 )
                                             }
                                         },
@@ -337,7 +333,7 @@ fun RouterInspectorApp(
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = TextPrimary,
+                                            selectedIconColor = CyanAccent,
                                             selectedTextColor = CyanAccent,
                                             indicatorColor = Color.Transparent,
                                             unselectedIconColor = TextSecondary,

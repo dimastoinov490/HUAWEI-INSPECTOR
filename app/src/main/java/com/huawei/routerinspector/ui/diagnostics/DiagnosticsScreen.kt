@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -266,9 +267,32 @@ fun DiagnosticsScreen(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
+                            .drawBehind {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        listOf(
+                                            Color(0xFF22D3EE).copy(alpha = 0.28f),
+                                            Color(0xFF3B82F6).copy(alpha = 0.16f),
+                                            Color(0xFFA855F7).copy(alpha = 0.10f),
+                                            Color.Transparent
+                                        )
+                                    ),
+                                    radius = size.minDimension * 1.25f
+                                )
+                            }
                             .clip(CircleShape)
                             .background(badgeBg)
-                            .border(1.5.dp, badgeColor.copy(alpha = 0.5f), CircleShape),
+                            .border(
+                                1.5.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        Color(0xFF22D3EE),
+                                        Color(0xFF3B82F6),
+                                        Color(0xFFA855F7)
+                                    )
+                                ),
+                                CircleShape
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isProbing) {

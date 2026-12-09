@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
@@ -42,6 +43,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,13 +61,13 @@ import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.ui.components.CardSpacing
-import com.huawei.routerinspector.ui.components.HuaweiFanEmblem
 import com.huawei.routerinspector.ui.components.HeroStatusPill
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.MetricTile
 import com.huawei.routerinspector.ui.components.QuickTile
 import com.huawei.routerinspector.ui.components.RouterHeroVisual
 import com.huawei.routerinspector.ui.components.SettingsRow
+import com.huawei.routerinspector.ui.components.NextGenIconBadge
 import com.huawei.routerinspector.ui.components.SignalBarsIndicator
 import com.huawei.routerinspector.ui.components.StatusPill
 import com.huawei.routerinspector.ui.components.WifiDisableWarningDialog
@@ -181,103 +183,84 @@ fun DashboardScreen(
     val bars = mobile.signalBars ?: deriveBarsFromSignal(signal.rsrpDbm, signal.rssiDbm)
     val signalColor = computeSignalColor(signal.rsrpDbm, signal.rssiDbm, bars)
 
+    // Entering the Overview tab always starts from the top of the page.
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        listState.scrollToItem(0)
+    }
+
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .testTag("dashboard_screen_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(CardSpacing)
     ) {
-        // 1. Top Header with App Name, Refresh & Auth Account action
+        // 1. Top header: refresh on the left, app name in the centre, account on the right
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isProbing,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("overview_refresh_button")
                 ) {
-                    HuaweiFanEmblem(size = 32.dp)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Huawei Router Inspector",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    if (isProbing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = CyanAccent
                         )
-                        Text(
-                            text = snapshot.targetHost,
-                            style = MonoTextStyle.copy(fontSize = 11.sp),
-                            color = TextSecondary,
-                            maxLines = 1
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Обновить данные",
+                            tint = CyanAccent,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onRefresh,
-                        enabled = !isProbing,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("overview_refresh_button")
-                    ) {
-                        if (isProbing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = CyanAccent
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Обновить данные",
-                                tint = CyanAccent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Huawei Router Inspector",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = snapshot.targetHost,
+                        style = MonoTextStyle.copy(fontSize = 10.sp),
+                        color = TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                    if (isAuthenticated) {
-                        IconButton(
-                            onClick = onOpenLogin,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("overview_login_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.AccountCircle,
-                                contentDescription = "Сессия администратора",
-                                tint = StatusSuccess,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = onOpenLogin,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BlueAccent,
-                                contentColor = TextPrimary
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 38.dp)
-                                .testTag("overview_login_button")
-                        ) {
-                            Text(
-                                text = "Войти",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                        }
-                    }
+                IconButton(
+                    onClick = onOpenLogin,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("overview_login_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AccountCircle,
+                        contentDescription = if (isAuthenticated) "Сессия администратора" else "Войти",
+                        tint = if (isAuthenticated) StatusSuccess else CyanAccent,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
         }
@@ -287,16 +270,16 @@ fun DashboardScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(top = 10.dp, bottom = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 RouterHeroVisual(
                     connectionState = snapshot.connectionState,
                     isAuthenticated = isAuthenticated,
                     modifier = Modifier
-                        .fillMaxWidth(0.74f)
-                        .height(148.dp)
+                        .fillMaxWidth(0.80f)
+                        .height(135.dp)
                 )
 
                 val pill = when {
@@ -323,24 +306,24 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Model / Firmware Card (2 clean rows)
+        // 3. Model / Firmware card: icon left, stacked label + value right
         item {
-            InspectorCard(contentPadding = 0.dp, highlighted = true, onClick = onOpenDevice) {
-                SettingsRow(
+            InspectorCard(contentPadding = 0.dp, premiumSheen = true, onClick = onOpenDevice) {
+                DashboardInfoRow(
                     icon = Icons.Filled.Router,
-                    title = "Модель",
+                    label = "Модель",
                     value = modelText,
                     iconTint = CyanAccent,
                     valueColor = TextPrimary
                 )
                 HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
-                SettingsRow(
+                DashboardInfoRow(
                     icon = Icons.Filled.SystemUpdateAlt,
-                    title = "Прошивка",
+                    label = "Прошивка",
                     value = device.firmwareVersion.value ?: missingShort,
                     iconTint = PurpleAccent,
                     valueColor = if (device.firmwareVersion.value != null) TextPrimary else TextSecondary,
-                    monospaceValue = device.firmwareVersion.value != null
+                    monospace = device.firmwareVersion.value != null
                 )
             }
         }
@@ -364,14 +347,14 @@ fun DashboardScreen(
                         icon = Icons.Filled.CellTower,
                         accentColor = CyanAccent,
                         valueColor = if (mobile.networkType != null) TextPrimary else TextSecondary,
-                        trailing = {
+                        valueTrailing = {
                             SignalBarsIndicator(
                                 activeBars = bars ?: 0,
                                 totalBars = 5,
                                 activeColor = signalColor,
-                                barWidth = 3.5.dp,
-                                maxHeight = 18.dp,
-                                spacing = 2.dp
+                                barWidth = 3.dp,
+                                maxHeight = 13.dp,
+                                spacing = 1.5.dp
                             )
                         },
                         onClick = onOpenNetworkMobile,
@@ -595,5 +578,50 @@ private fun deriveBarsFromSignal(rsrpDbm: Int?, rssiDbm: Int?): Int? {
             else -> 1
         }
         else -> null
+    }
+}
+
+@Composable
+private fun DashboardInfoRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    iconTint: androidx.compose.ui.graphics.Color,
+    valueColor: androidx.compose.ui.graphics.Color = TextPrimary,
+    monospace: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NextGenIconBadge(
+            icon = icon,
+            accentColor = iconTint,
+            size = 32.dp,
+            iconSize = 17.dp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = TextSecondary,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                style = if (monospace) {
+                    MonoTextStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                } else {
+                    MaterialTheme.typography.bodyLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                },
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

@@ -225,12 +225,25 @@ fun WifiScreen(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     listOf(
-                                        glowColor.copy(alpha = 0.28f),
-                                        PurpleAccent.copy(alpha = 0.12f),
+                                        Color(0xFF22D3EE).copy(alpha = 0.30f),
+                                        Color(0xFF3B82F6).copy(alpha = 0.18f),
+                                        Color(0xFFA855F7).copy(alpha = 0.12f),
                                         Color.Transparent
                                     )
                                 ),
-                                radius = size.minDimension * 0.65f
+                                radius = size.minDimension * 0.68f
+                            )
+                            drawCircle(
+                                brush = Brush.sweepGradient(
+                                    listOf(
+                                        Color(0xFF22D3EE).copy(alpha = 0.55f),
+                                        Color(0xFF3B82F6).copy(alpha = 0.45f),
+                                        Color(0xFFA855F7).copy(alpha = 0.50f),
+                                        Color(0xFF22D3EE).copy(alpha = 0.55f)
+                                    )
+                                ),
+                                radius = size.minDimension * 0.44f,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
                             )
                         },
                     contentAlignment = Alignment.Center
