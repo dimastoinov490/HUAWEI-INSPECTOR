@@ -54,6 +54,8 @@ import com.huawei.routerinspector.models.DiagnosticFailureCategory
 import com.huawei.routerinspector.models.DiagnosticStepResult
 import com.huawei.routerinspector.models.DiagnosticStepStatus
 import com.huawei.routerinspector.models.ProvenanceTag
+import com.huawei.routerinspector.ui.theme.AuroraBlue
+import com.huawei.routerinspector.ui.theme.AuroraViolet
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
@@ -93,18 +95,25 @@ fun NextGenBackdropBox(
                 )
             )
             .drawBehind {
+                // Soft blue spot in the upper third.
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            palette.ambientGlow,
-                            PurpleAccent.copy(alpha = 0.08f),
-                            Color.Transparent
-                        ),
-                        center = Offset(size.width * 0.28f, size.height * 0.14f),
-                        radius = size.width * 0.72f
+                        colors = listOf(AuroraBlue.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.22f, size.height * 0.16f),
+                        radius = size.width * 0.70f
                     ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.28f, size.height * 0.14f)
+                    radius = size.width * 0.70f,
+                    center = Offset(size.width * 0.22f, size.height * 0.16f)
+                )
+                // Soft violet spot on the opposite side of the same band.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(AuroraViolet.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.86f, size.height * 0.30f),
+                        radius = size.width * 0.62f
+                    ),
+                    radius = size.width * 0.62f,
+                    center = Offset(size.width * 0.86f, size.height * 0.30f)
                 )
             },
         content = content

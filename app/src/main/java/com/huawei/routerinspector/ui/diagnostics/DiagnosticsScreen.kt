@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -29,27 +33,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
+import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.DiagnosticStepResult
 import com.huawei.routerinspector.models.DiagnosticStepStatus
 import com.huawei.routerinspector.models.ProtocolScheme
+import com.huawei.routerinspector.ui.components.StatusCheckCircle
 import com.huawei.routerinspector.ui.design.Chip
 import com.huawei.routerinspector.ui.design.DottedDivider
 import com.huawei.routerinspector.ui.design.MetricTile
 import com.huawei.routerinspector.ui.design.Notice
 import com.huawei.routerinspector.ui.design.Panel
+import com.huawei.routerinspector.ui.design.PrimaryCta
 import com.huawei.routerinspector.ui.design.ScreenHeader
 import com.huawei.routerinspector.ui.design.SectionTitle
 import com.huawei.routerinspector.ui.design.Tone
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
-import com.huawei.routerinspector.ui.theme.PrimaryBackground
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
+import com.huawei.routerinspector.utils.NetworkUtils
 
 @Composable
 fun DiagnosticsScreen(
@@ -80,7 +87,7 @@ fun DiagnosticsScreen(
     val palette = LocalInspectorPalette.current
     val session = snapshot.sessionInfo
     val isAuthenticated = session.state == AuthSessionState.AUTHENTICATED
-    val probing = snapshot.connectionState == com.huawei.routerinspector.models.ConnectionState.PROBING
+    val probing = snapshot.connectionState == ConnectionState.PROBING
     val steps = snapshot.diagnosticSteps
     val failed = steps.count { it.status == DiagnosticStepStatus.FAIL }
     val warnings = steps.count { it.status == DiagnosticStepStatus.WARN }
@@ -92,12 +99,13 @@ fun DiagnosticsScreen(
         unsupported > 0 || warnings > 0 -> Tone.WARNING
         else -> Tone.SUCCESS
     }
+    val passed = failed == 0 && snapshot.connectionState == ConnectionState.CONNECTED
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("diagnostics_list"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -116,29 +124,84 @@ fun DiagnosticsScreen(
             )
         }
 
+        // Big status circle + retry CTA.
         item {
             Panel(tone = overallTone) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = snapshot.connectionState.labelRu,
-                            color = TextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${snapshot.targetHost} · ${snapshot.protocolMode.labelRu}",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Chip(
-                        text = if (isAuthenticated) "Администратор" else "Гость",
-                        tone = if (isAuthenticated) Tone.SUCCESS else Tone.MUTED,
-                        solid = true
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    StatusCheckCircle(passed = passed, size = 124.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = if (passed) "Система работает в штатном режиме" else snapshot.connectionState.labelRu,
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${snapshot.targetHost} · ${snapshot.protocolMode.labelRu}",
+                        color = TextTertiary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    PrimaryCta(
+                        label = if (probing) "Выполняется диагностика…" else "Проверить снова",
+                        onClick = onRunDiagnostics,
+                        enabled = !probing,
+                        modifier = Modifier.testTag("run_diagnostics_button")
                     )
                 }
-                Spacer(Modifier.height(12.dp))
+            }
+        }
+
+        // Component checks with green icons.
+        item {
+            Panel(tone = Tone.NEUTRAL) {
+                SectionTitle(text = "Проверка компонентов")
+                ComponentRow(
+                    label = "Подключение к роутеру",
+                    ok = snapshot.connectionState == ConnectionState.CONNECTED,
+                    detail = snapshot.connectionState.labelRu
+                )
+                ComponentRow(
+                    label = "Авторизация",
+                    ok = isAuthenticated,
+                    detail = if (isAuthenticated) "Сессия: ${session.username ?: "admin"}" else "Вход не выполнен"
+                )
+                ComponentRow(
+                    label = "Доступ к API",
+                    ok = availableApis > 0,
+                    detail = "Доступно: $availableApis · не поддержано: $unsupported"
+                )
+                ComponentRow(
+                    label = "Сеть и интернет",
+                    ok = snapshot.wifiConnected == true || snapshot.connectionState == ConnectionState.CONNECTED,
+                    detail = if (snapshot.wifiConnected == true) "Wi-Fi подключён" else "Wi-Fi не подключён",
+                    showDivider = false
+                )
+            }
+        }
+
+        item {
+            Panel(tone = Tone.MUTED, contentPadding = 14) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Последняя проверка",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = NetworkUtils.formatTimestamp(snapshot.timestampMillis),
+                        color = TextPrimary,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     MetricTile(
                         label = "Шаги",
@@ -157,19 +220,25 @@ fun DiagnosticsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                RunButton(
-                    label = if (probing) "Выполняется диагностика…" else "Запустить диагностику",
-                    enabled = !probing,
-                    onClick = onRunDiagnostics,
-                    modifier = Modifier.testTag("run_diagnostics_button")
-                )
             }
         }
 
         item {
             Panel(tone = Tone.NEUTRAL) {
-                SectionTitle(text = "Подключение и вход")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Подключение и вход",
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Chip(
+                        text = if (isAuthenticated) "Администратор" else "Гость",
+                        tone = if (isAuthenticated) Tone.SUCCESS else Tone.MUTED,
+                        solid = true
+                    )
+                }
                 OutlinedTextField(
                     value = hostInput,
                     onValueChange = onHostInputChanged,
@@ -375,6 +444,34 @@ fun DiagnosticsScreen(
 }
 
 @Composable
+private fun ComponentRow(
+    label: String,
+    ok: Boolean,
+    detail: String,
+    showDivider: Boolean = true
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                contentDescription = null,
+                tint = if (ok) StatusSuccess else StatusError,
+                modifier = Modifier.width(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, color = TextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                Text(detail, color = TextTertiary, fontSize = 10.5.sp, maxLines = 2)
+            }
+        }
+        if (showDivider) DottedDivider()
+    }
+}
+
+@Composable
 private fun StepRow(step: DiagnosticStepResult) {
     val (tone, badge) = when (step.status) {
         DiagnosticStepStatus.PASS -> Tone.SUCCESS to "OK"
@@ -386,7 +483,22 @@ private fun StepRow(step: DiagnosticStepResult) {
     val color = com.huawei.routerinspector.ui.design.toneColor(tone)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BoundedBadge(index = step.stepNumber, tone = tone)
+            Box(
+                modifier = Modifier
+                    .width(24.dp)
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(color.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = step.stepNumber.toString(),
+                    color = color,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Text(
                 text = step.title,
@@ -433,27 +545,6 @@ private fun StepRow(step: DiagnosticStepResult) {
 }
 
 @Composable
-private fun BoundedBadge(index: Int, tone: Tone) {
-    val color = com.huawei.routerinspector.ui.design.toneColor(tone)
-    Box(
-        modifier = Modifier
-            .width(24.dp)
-            .height(24.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(color.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = index.toString(),
-            color = color,
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
 private fun EndpointRow(endpoint: com.huawei.routerinspector.models.DiscoveredApiEndpoint) {
     val palette = LocalInspectorPalette.current
     val tone = when (endpoint.status) {
@@ -496,38 +587,5 @@ private fun EndpointRow(endpoint: com.huawei.routerinspector.models.DiscoveredAp
             Spacer(Modifier.height(3.dp))
             Text(text = endpoint.note, color = TextSecondary, fontSize = 11.sp, lineHeight = 14.sp)
         }
-    }
-}
-
-@Composable
-private fun RunButton(
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (enabled) {
-                    Brush.horizontalGradient(listOf(StatusSuccess, CyanAccent))
-                } else {
-                    Brush.horizontalGradient(
-                        listOf(TextTertiary.copy(alpha = 0.3f), TextTertiary.copy(alpha = 0.2f))
-                    )
-                }
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 13.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = if (enabled) PrimaryBackground else TextTertiary,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Bold
-        )
     }
 }

@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -33,8 +34,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.huawei.routerinspector.ui.theme.BlueAccent
+import com.huawei.routerinspector.ui.theme.CtaEnd
+import com.huawei.routerinspector.ui.theme.CtaMid
+import com.huawei.routerinspector.ui.theme.CtaStart
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
+import com.huawei.routerinspector.ui.theme.PanelBorderEnd
+import com.huawei.routerinspector.ui.theme.PanelBorderStart
 import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.StatusWarning
@@ -45,16 +51,16 @@ import com.huawei.routerinspector.ui.theme.TextTertiary
 /**
  * "Signal Deck" design language.
  *
- * A single visual grammar for every screen: panels with a bright left rail, oversized numeric
- * readouts, mono labels in uppercase, dotted separators and one accent per status. Only real
- * telemetry is rendered — every null value is shown as an explicit "—" / "нет данных" label.
+ * One visual grammar for every screen: night gradient backdrop, glass panels with a thin
+ * luminous border, oversized numeric readouts, square icon tiles and one accent per status.
+ * Only real telemetry is rendered — every null value is shown as an explicit "—" label.
  */
 
-val PanelShape = RoundedCornerShape(16.dp)
-val TileShape = RoundedCornerShape(14.dp)
+val PanelShape = RoundedCornerShape(18.dp)
+val TileShape = RoundedCornerShape(16.dp)
 val InspectorCardPadding = 16.dp
 val InspectorCardSpacing = 12.dp
-val SettingsRowHeight = 52.dp
+val SettingsRowHeight = 50.dp
 
 enum class Tone { NEUTRAL, INFO, SUCCESS, WARNING, ERROR, MUTED }
 
@@ -67,7 +73,15 @@ fun toneColor(tone: Tone): Color = when (tone) {
     Tone.MUTED -> TextTertiary
 }
 
-/** Screen header: mono eyebrow, big title, optional subtitle and trailing actions. */
+/** Panel border brush: thin blue -> violet gradient. */
+fun panelBorderBrush() = Brush.linearGradient(
+    listOf(
+        PanelBorderStart.copy(alpha = 0.45f),
+        PanelBorderEnd.copy(alpha = 0.20f)
+    )
+)
+
+/** Screen header: small eyebrow, big title, optional subtitle and trailing actions. */
 @Composable
 fun ScreenHeader(
     eyebrow: String,
@@ -76,11 +90,11 @@ fun ScreenHeader(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalInspectorPalette.current
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .width(18.dp)
+                    .width(16.dp)
                     .height(2.dp)
                     .background(Brush.horizontalGradient(listOf(BlueAccent, CyanAccent)))
             )
@@ -90,7 +104,7 @@ fun ScreenHeader(
                 color = CyanAccent,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.6.sp,
+                letterSpacing = 1.4.sp,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -99,25 +113,25 @@ fun ScreenHeader(
             Spacer(Modifier.weight(1f))
             trailing?.invoke()
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = title,
             color = TextPrimary,
-            fontSize = 27.sp,
-            lineHeight = 31.sp,
+            fontSize = 25.sp,
+            lineHeight = 30.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = (-0.4).sp
         )
         if (!subtitle.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = subtitle,
                 color = TextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp
+                fontSize = 12.5.sp,
+                lineHeight = 17.sp
             )
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -131,45 +145,101 @@ fun ScreenHeader(
     }
 }
 
-/** Primary surface: dark glass with a luminous left rail. */
+/** Primary surface: glass panel with a thin blue -> violet gradient border. */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
     tone: Tone = Tone.INFO,
-    contentPadding: Int = 18,
+    contentPadding: Int = 16,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalInspectorPalette.current
-    val accent = toneColor(tone)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(PanelShape)
+            .background(Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom)))
+            .border(width = 1.dp, brush = panelBorderBrush(), shape = PanelShape)
+            .padding(contentPadding.dp),
+        content = content
+    )
+}
+
+/** Wide gradient call-to-action: 48 dp high, 14 dp corners, white bold label and ">" arrow. */
+@Composable
+fun PrimaryCta(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    showArrow: Boolean = true
+) {
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min)
-            .clip(PanelShape)
+            .height(48.dp)
+            .clip(shape)
             .background(
-                Brush.verticalGradient(
-                    listOf(palette.glassTop, palette.glassBottom)
-                )
+                if (enabled) {
+                    Brush.horizontalGradient(listOf(CtaStart, CtaMid, CtaEnd))
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(TextTertiary.copy(alpha = 0.28f), TextTertiary.copy(alpha = 0.16f))
+                    )
+                }
             )
-            .border(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    listOf(accent.copy(alpha = 0.34f), palette.borderSubtle.copy(alpha = 0.35f))
-                ),
-                shape = PanelShape
-            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .fillMaxHeight()
-                .background(Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.05f))))
+        Text(
+            text = label,
+            color = if (enabled) TextPrimary else TextTertiary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = contentPadding.dp, vertical = contentPadding.dp),
-            content = content
+        if (showArrow) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (enabled) TextPrimary else TextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/** Muted secondary button used next to a primary action. */
+@Composable
+fun SecondaryCta(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalInspectorPalette.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(palette.secondarySurface.copy(alpha = 0.6f))
+            .border(1.dp, palette.borderSubtle.copy(alpha = 0.8f), shape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) TextPrimary else TextTertiary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -177,7 +247,7 @@ fun Panel(
 @Composable
 fun SectionTitle(text: String, index: String? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (index != null) {
@@ -215,7 +285,34 @@ fun MonoLabel(text: String, color: Color = TextTertiary, size: Int = 10) {
     )
 }
 
-/** Oversized numeric readout used by the KPI grid. */
+/** Square translucent icon tile used by panels, tiles and settings rows. */
+@Composable
+fun IconTile(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    tone: Tone = Tone.INFO,
+    boxSize: Int = 32,
+    iconSize: Int = 20
+) {
+    val accent = toneColor(tone)
+    Box(
+        modifier = modifier
+            .size(boxSize.dp)
+            .clip(RoundedCornerShape((boxSize / 3).dp))
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape((boxSize / 3).dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(iconSize.dp)
+        )
+    }
+}
+
+/** Oversized numeric readout used by the KPI grid and quick tiles. */
 @Composable
 fun MetricTile(
     label: String,
@@ -223,32 +320,53 @@ fun MetricTile(
     modifier: Modifier = Modifier,
     hint: String? = null,
     accent: Color = CyanAccent,
-    available: Boolean = true
+    available: Boolean = true,
+    icon: ImageVector? = null
 ) {
     val palette = LocalInspectorPalette.current
     Column(
         modifier = modifier
             .clip(TileShape)
-            .background(palette.cardSurface.copy(alpha = 0.72f))
-            .border(1.dp, palette.borderSubtle.copy(alpha = 0.55f), TileShape)
-            .padding(horizontal = 14.dp, vertical = 13.dp)
+            .background(Brush.verticalGradient(listOf(palette.glassTop, palette.glassBottom)))
+            .border(width = 1.dp, brush = panelBorderBrush(), shape = TileShape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(if (available) accent else TextTertiary)
-            )
-            Spacer(Modifier.width(7.dp))
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(
+                            if (available) accent.copy(alpha = 0.16f) else TextTertiary.copy(alpha = 0.12f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (available) accent else TextTertiary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (available) accent else TextTertiary)
+                )
+                Spacer(Modifier.width(7.dp))
+            }
             MonoLabel(label)
         }
         Spacer(Modifier.height(8.dp))
         Text(
             text = value,
             color = if (available) TextPrimary else TextTertiary,
-            fontSize = 22.sp,
-            lineHeight = 26.sp,
+            fontSize = 20.sp,
+            lineHeight = 25.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -286,7 +404,7 @@ fun Chip(text: String, tone: Tone = Tone.NEUTRAL, solid: Boolean = false) {
     }
 }
 
-/** Label/value row with a dotted leader, copy support and honest "нет данных" fallback. */
+/** Label/value row with a dotted leader, copy support and honest "—" fallback. */
 @Composable
 fun DataRow(
     label: String,
@@ -300,7 +418,7 @@ fun DataRow(
         modifier = modifier
             .fillMaxWidth()
             .let { if (onCopy != null && hasValue) it.clickable { onCopy() } else it }
-            .padding(vertical = 9.dp)
+            .padding(vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -338,7 +456,7 @@ fun DottedDivider(color: Color = LocalInspectorPalette.current.borderSubtle) {
     )
 }
 
-/** Inline status/notice block with a tone-coloured rail. */
+/** Inline status/notice block with a tone-coloured dot. */
 @Composable
 fun Notice(
     title: String,
@@ -374,7 +492,7 @@ fun Notice(
     }
 }
 
-/** Two-option segmented switch used for Mobile / Wi-Fi. */
+/** Pill segmented switch used for Mobile / Wi-Fi filters. */
 @Composable
 fun SegmentedTabs(
     items: List<String>,
@@ -387,9 +505,9 @@ fun SegmentedTabs(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(palette.cardSurface.copy(alpha = 0.6f))
-            .border(1.dp, palette.borderSubtle.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(50))
+            .background(palette.navSurface.copy(alpha = 0.8f))
+            .border(1.dp, palette.borderSubtle.copy(alpha = 0.6f), RoundedCornerShape(50))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -398,23 +516,25 @@ fun SegmentedTabs(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(
                         if (selected) {
-                            Brush.horizontalGradient(listOf(BlueAccent.copy(alpha = 0.38f), CyanAccent.copy(alpha = 0.22f)))
+                            Brush.horizontalGradient(
+                                listOf(CtaStart.copy(alpha = 0.95f), CtaMid.copy(alpha = 0.95f))
+                            )
                         } else {
                             Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
                         }
                     )
                     .let { base -> tags.getOrNull(index)?.let { base.testTag(it) } ?: base }
                     .clickable { onSelect(index) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
                     color = if (selected) TextPrimary else TextSecondary,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
@@ -422,35 +542,64 @@ fun SegmentedTabs(
     }
 }
 
-/** Small labelled square action used in quick-action rows. */
+/** Square labelled shortcut used in the overview quick-access row. */
 @Composable
 fun QuickTile(
     label: String,
-    caption: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    caption: String? = null,
     tone: Tone = Tone.INFO
 ) {
-    val palette = LocalInspectorPalette.current
     val accent = toneColor(tone)
     Column(
         modifier = modifier
             .clip(TileShape)
-            .background(palette.secondarySurface.copy(alpha = 0.55f))
-            .border(1.dp, palette.borderSubtle.copy(alpha = 0.5f), TileShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.16f), accent.copy(alpha = 0.05f))
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.30f), TileShape)
             .clickable(onClick = onClick)
-            .padding(12.dp)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
-                .size(22.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(accent.copy(alpha = 0.16f))
-                .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = label,
+            color = TextPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(10.dp))
-        Text(label, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(caption, color = TextTertiary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!caption.isNullOrBlank()) {
+            Text(
+                text = caption,
+                color = TextTertiary,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -469,8 +618,8 @@ fun HeroReadout(
             Text(
                 text = value,
                 color = TextPrimary,
-                fontSize = 40.sp,
-                lineHeight = 42.sp,
+                fontSize = 38.sp,
+                lineHeight = 40.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-1).sp
             )
@@ -497,57 +646,68 @@ fun statusTone(available: Boolean?, warning: Boolean = false): Tone = when {
     else -> Tone.ERROR
 }
 
+/** One settings line: 50 dp high, 32 dp icon tile, optional value and chevron. */
 @Composable
 fun SettingsRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    icon: ImageVector? = null,
     title: String,
     value: String? = null,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tone: Tone = Tone.INFO,
+    showDivider: Boolean = true
 ) {
     val palette = LocalInspectorPalette.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(SettingsRowHeight)
-            .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(imageVector = icon, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(20.dp))
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(SettingsRowHeight)
+                .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                IconTile(icon = icon, tone = tone, boxSize = 32, iconSize = 20)
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(12.dp))
-        }
-        Text(
-            text = title,
-            color = TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(1f)
-        )
-        if (value != null) {
             Text(
-                text = value,
-                color = TextSecondary,
-                fontSize = 12.sp,
+                text = title,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 8.dp)
+                modifier = Modifier.weight(1f)
+            )
+            if (value != null) {
+                Text(
+                    text = value,
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
+            if (trailing != null) {
+                trailing()
+            } else if (onClick != null) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = TextTertiary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        if (showDivider) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.borderSubtle.copy(alpha = 0.35f))
             )
         }
-        trailing?.invoke()
     }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(palette.borderSubtle.copy(alpha = 0.4f))
-    )
 }
