@@ -1146,13 +1146,16 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
         _controlState.update { current ->
             current.copy(
-                mobileDataEnabled = refreshed.mobileDataEnabled,
-                networkModeCode = refreshed.networkModeCode,
-                guestWifiEnabled = refreshed.guestWifiEnabled,
-                guestWifiDurationHours = refreshed.guestWifiDurationHours,
-                wifiPrimaryHidden = refreshed.wifiPrimaryHidden,
-                trafficSettings = refreshed.trafficSettings,
-                autoReboot = refreshed.autoReboot,
+                mobileDataEnabled = refreshed.mobileDataEnabled ?: current.mobileDataEnabled,
+                networkModeCode = refreshed.networkModeCode ?: current.networkModeCode,
+                guestWifiEnabled = refreshed.guestWifiEnabled ?: current.guestWifiEnabled,
+                guestWifiDurationHours = refreshed.guestWifiDurationHours ?: current.guestWifiDurationHours,
+                // Wi-Fi details were previously dropped here, so the editor lost SSID/security data.
+                wifiConfig = refreshed.wifiConfig?.merge(current.wifiConfig) ?: current.wifiConfig,
+                wpsEnabled = refreshed.wpsEnabled ?: current.wpsEnabled,
+                wifiPrimaryHidden = refreshed.wifiPrimaryHidden ?: current.wifiPrimaryHidden,
+                trafficSettings = refreshed.trafficSettings ?: current.trafficSettings,
+                autoReboot = refreshed.autoReboot ?: current.autoReboot,
                 securityAndDhcp = refreshed.securityAndDhcp
             )
         }

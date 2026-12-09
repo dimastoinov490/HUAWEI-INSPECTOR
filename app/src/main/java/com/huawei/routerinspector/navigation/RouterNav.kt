@@ -496,7 +496,10 @@ fun RouterInspectorApp(
                                     unreadSmsCount = controlState.smsMessages.count { it.unread },
                                     onOpenSms = { navController.navigate(ROUTE_SMS) },
                                     onOpenRouterTools = { navController.navigate(ROUTE_ROUTER_TOOLS) },
-                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
+                                    onOpenWifi = { navigateToTopLevel(ROUTE_WIFI) },
+                                    onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) },
+                                    onOpenNetwork = { navigateToTopLevel(ROUTE_NETWORK) }
                                 )
                             }
                             composable(ROUTE_DEVICE) {

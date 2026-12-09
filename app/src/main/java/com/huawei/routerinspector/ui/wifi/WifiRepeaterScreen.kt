@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Router
@@ -31,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,12 +81,42 @@ fun WifiRepeaterScreen(
     val palette = LocalInspectorPalette.current
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     var selectedNetwork by remember { mutableStateOf<WifiRepeaterNetwork?>(null) }
+    var selectedIsSaved by remember { mutableStateOf(false) }
     var passwordInput by remember { mutableStateOf("") }
+    var deleteInfoNetwork by remember { mutableStateOf<WifiRepeaterNetwork?>(null) }
 
     BackHandler { onBack() }
 
     LaunchedEffect(isAuthenticated) {
         if (isAuthenticated) onLoadStatus()
+    }
+
+    deleteInfoNetwork?.let { net ->
+        AlertDialog(
+            onDismissRequest = { deleteInfoNetwork = null },
+            containerColor = palette.cardSurface,
+            title = {
+                Text(
+                    text = "Удаление профиля ${net.ssid}",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "Команда удаления профиля для E5576-322 не подтверждена. Приложение не отправляет " +
+                        "неподтверждённый запрос. Удалите профиль в WebUI роутера.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { deleteInfoNetwork = null }) {
+                    Text("Понятно", color = CyanAccent)
+                }
+            },
+            modifier = Modifier.testTag("repeater_delete_info_dialog")
+        )
     }
 
     selectedNetwork?.let { net ->
@@ -101,10 +133,17 @@ fun WifiRepeaterScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Безопасность: ${net.securityMode ?: "WPA2PSK"}",
+                        text = "Безопасность: ${net.securityMode ?: "не определена"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
+                    if (selectedIsSaved) {
+                        Text(
+                            text = "Сохранённый профиль. Пустое поле оставит текущий пароль.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
                     OutlinedTextField(
                         value = passwordInput,
                         onValueChange = { passwordInput = it },
@@ -122,6 +161,7 @@ fun WifiRepeaterScreen(
                     onClick = {
                         onConnectNetwork(net.ssid, net.mac, net.securityMode, passwordInput.takeIf { it.isNotBlank() })
                         selectedNetwork = null
+                        selectedIsSaved = false
                         passwordInput = ""
                     },
                     enabled = !controlState.isBusy,
@@ -132,7 +172,10 @@ fun WifiRepeaterScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selectedNetwork = null }) {
+                TextButton(onClick = {
+                    selectedNetwork = null
+                    selectedIsSaved = false
+                }) {
                     Text("Отмена", color = CyanAccent)
                 }
             },
@@ -232,10 +275,43 @@ fun WifiRepeaterScreen(
                         Text("Сканировать сети Wi-Fi")
                     }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onLoadStatus,
+                    enabled = isAuthenticated && !controlState.isBusy && !controlState.isScanningRepeater,
+                    shape = TileShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("repeater_refresh_button")
+                ) {
+                    Text("Обновить статус и профили", color = CyanAccent)
+                }
+                controlState.repeaterMessage?.let { message ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
             }
         }
 
         // Scan Results
+        if (isAuthenticated && !controlState.isScanningRepeater && controlState.repeaterScanResults.isEmpty()) {
+            item {
+                InspectorCard {
+                    Text(
+                        text = controlState.repeaterMessage
+                            ?: "Нажмите «Сканировать сети Wi-Fi». Приложение запустит wlan/wifiscan и прочитает wlan/wifiscanresult.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        modifier = Modifier.testTag("repeater_scan_empty_text")
+                    )
+                }
+            }
+        }
         if (controlState.repeaterScanResults.isNotEmpty()) {
             item {
                 InspectorCard {
@@ -252,6 +328,7 @@ fun WifiRepeaterScreen(
                             network = net,
                             onClick = {
                                 passwordInput = ""
+                                selectedIsSaved = false
                                 selectedNetwork = net
                             }
                         )
@@ -275,12 +352,21 @@ fun WifiRepeaterScreen(
                         if (idx > 0) Spacer(modifier = Modifier.height(8.dp))
                         RepeaterNetworkRow(
                             network = net,
+                            savedProfile = true,
                             onClick = {
                                 passwordInput = ""
+                                selectedIsSaved = true
                                 selectedNetwork = net
-                            }
+                            },
+                            onDelete = { deleteInfoNetwork = net }
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Нажмите профиль, чтобы переключиться на него. Удаление профиля не подтверждено прошивкой.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
             }
         }
@@ -290,7 +376,9 @@ fun WifiRepeaterScreen(
 @Composable
 private fun RepeaterNetworkRow(
     network: WifiRepeaterNetwork,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    savedProfile: Boolean = false,
+    onDelete: (() -> Unit)? = null
 ) {
     val palette = LocalInspectorPalette.current
     Column(
@@ -313,11 +401,34 @@ private fun RepeaterNetworkRow(
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = TextPrimary
             )
-            Text(
-                text = network.securityMode ?: "OPEN",
-                style = MaterialTheme.typography.labelSmall,
-                color = CyanAccent
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (savedProfile) {
+                    Text(
+                        text = if (network.isConnected) "Активен • " else "Профиль • ",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (network.isConnected) StatusSuccess else TextSecondary
+                    )
+                }
+                Text(
+                    text = network.securityMode ?: "Защита не определена",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CyanAccent
+                )
+                if (onDelete != null) {
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("repeater_delete_${network.ssid}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteOutline,
+                            contentDescription = "Удалить профиль",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+            }
         }
         val meta = listOfNotNull(
             network.mac,

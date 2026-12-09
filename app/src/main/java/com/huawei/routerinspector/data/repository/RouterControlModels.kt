@@ -91,7 +91,21 @@ data class WifiConfigDetails(
     val wifiMode: String? = null,
     val hidden: Boolean? = null,
     val wpsEnabled: Boolean? = null
-)
+) {
+    /**
+     * Keeps known values from [fallback] when this response is partial. A missing field must not
+     * erase the value that the router returned earlier.
+     */
+    fun merge(fallback: WifiConfigDetails?): WifiConfigDetails = WifiConfigDetails(
+        ssid = ssid ?: fallback?.ssid,
+        authMode = authMode ?: fallback?.authMode,
+        encryption = encryption ?: fallback?.encryption,
+        channel = channel ?: fallback?.channel,
+        wifiMode = wifiMode ?: fallback?.wifiMode,
+        hidden = hidden ?: fallback?.hidden,
+        wpsEnabled = wpsEnabled ?: fallback?.wpsEnabled
+    )
+}
 
 data class PinStatusInfo(
     val pinEnabled: Boolean? = null,

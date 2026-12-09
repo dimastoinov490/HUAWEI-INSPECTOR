@@ -62,8 +62,8 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
         composeTestRule.onNodeWithTag("wifi_screen_list")
-            .performScrollToNode(hasText("Параметры Wi-Fi"))
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
+            .performScrollToNode(hasText("Основные настройки"))
+        composeTestRule.onNodeWithText("Основные настройки").assertIsDisplayed()
 
         // Switch to Traffic
         composeTestRule.onNodeWithTag("nav_traffic").performClick()
@@ -219,8 +219,8 @@ class RouterInspectorUiRobolectricTest {
 
         composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
         composeTestRule.onNodeWithTag("wifi_screen_list")
-            .performScrollToNode(hasText("Параметры Wi-Fi"))
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
+            .performScrollToNode(hasText("Основные настройки"))
+        composeTestRule.onNodeWithText("Основные настройки").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("nav_overview").performClick()
         composeTestRule.waitForIdle()
