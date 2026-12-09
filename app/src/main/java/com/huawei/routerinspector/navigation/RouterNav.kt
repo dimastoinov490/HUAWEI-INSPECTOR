@@ -436,7 +436,12 @@ fun RouterInspectorApp(
                                     onRegisterPlmn = viewModel::registerPlmnOperator,
                                     onLoadPinStatus = viewModel::loadPinStatus,
                                     onOperatePin = viewModel::operatePin,
-                                    onLoadApnRetry = viewModel::loadApnRetry
+                                    onLoadApnRetry = viewModel::loadApnRetry,
+                                    onLoadHiddenNetwork = {
+                                        viewModel.loadCellInfo()
+                                        viewModel.loadConnectMode()
+                                        viewModel.loadSimLockStatus()
+                                    }
                                 )
                             }
                             composable(ROUTE_WIFI) {
@@ -452,7 +457,11 @@ fun RouterInspectorApp(
                                     onTriggerWpsPbc = viewModel::triggerWpsPbc,
                                     onLoadMacFilter = viewModel::loadMacFilter,
                                     onUpdateMacFilter = viewModel::updateMacFilter,
-                                    onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) }
+                                    onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) },
+                                    onLoadHiddenWifi = {
+                                        viewModel.loadHandoverSetting()
+                                        viewModel.loadWpsApPin()
+                                    }
                                 )
                             }
                             composable(ROUTE_WIFI_REPEATER) {
@@ -503,6 +512,12 @@ fun RouterInspectorApp(
                                     onSetTimeReboot = viewModel::setTimeReboot,
                                     onFactoryReset = viewModel::factoryResetRouter,
                                     onChangeAdminPassword = viewModel::changeAdminPassword,
+                                    onLoadHiddenDevice = {
+                                        viewModel.loadFactoryInfo()
+                                        viewModel.loadLedStatus()
+                                        viewModel.loadAdminLoginHistory()
+                                        viewModel.loadSystemLog()
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -562,6 +577,12 @@ fun RouterInspectorApp(
                                     onSetUpnpEnabled = viewModel::setUpnpEnabled,
                                     onCheckUpdates = viewModel::checkForUpdates,
                                     onLoadAdvancedNetwork = viewModel::loadAdvancedNetwork,
+                                    onLoadHiddenTools = {
+                                        viewModel.loadNatType()
+                                        viewModel.loadSipAlg()
+                                        viewModel.loadHttpsRemote()
+                                        viewModel.loadDeveloperMode()
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }

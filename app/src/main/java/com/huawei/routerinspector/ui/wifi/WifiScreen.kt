@@ -97,6 +97,7 @@ fun WifiScreen(
     onLoadMacFilter: () -> Unit = {},
     onUpdateMacFilter: (modeCode: String, macList: List<String>) -> Unit = { _, _ -> },
     onOpenRepeater: (() -> Unit)? = null,
+    onLoadHiddenWifi: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -528,6 +529,24 @@ fun WifiScreen(
                         valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
                         onClick = if (isAuthenticated && !controlState.isBusy) onTriggerWpsPbc else null,
                         testTag = "wifi_wps_pbc_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Sync,
+                        title = "Wi-Fi handover / offload",
+                        value = controlState.handoverEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = CyanAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenWifi else null,
+                        testTag = "wifi_handover_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Lock,
+                        title = "WPS AP-PIN",
+                        value = controlState.wpsApPin ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = PurpleAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenWifi else null,
+                        testTag = "wifi_wps_appin_row"
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                     SettingsRow(

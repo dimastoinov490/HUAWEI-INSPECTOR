@@ -5,6 +5,11 @@ import com.huawei.routerinspector.hilink.HuaweiPayloadParser
 
 internal object HiLinkControlParsers {
 
+    fun calculateLteBandMask(bands: Collection<String>): String = LteBandMask.calculate(bands)
+    fun calculateLteBandMask(vararg bands: String): String = LteBandMask.calculate(bands.toList())
+    fun lteBandMask(bands: Collection<String>): String = LteBandMask.calculate(bands)
+    fun lteBandMask(vararg bands: String): String = LteBandMask.calculate(bands.toList())
+
     fun parseFlag(value: String?): Boolean? = when (value?.trim()?.lowercase()) {
         "1", "true", "on", "yes" -> true
         "0", "false", "off", "no" -> false

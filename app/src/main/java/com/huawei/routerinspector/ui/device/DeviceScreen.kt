@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.RestartAlt
@@ -76,6 +77,7 @@ import com.huawei.routerinspector.ui.components.NextGenIconBadge
 import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.RouterHeroVisual
 import com.huawei.routerinspector.ui.components.SectionHeader
+import com.huawei.routerinspector.ui.components.SettingsRow
 import com.huawei.routerinspector.ui.components.TileShape
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
@@ -103,6 +105,7 @@ fun DeviceScreen(
     onSetTimeReboot: (enabled: Boolean, time: String) -> Unit = { _, _ -> },
     onFactoryReset: () -> Unit = {},
     onChangeAdminPassword: (currentPassword: String, newPassword: String) -> Unit = { _, _ -> },
+    onLoadHiddenDevice: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -592,6 +595,58 @@ fun DeviceScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Сброс до заводских настроек", color = StatusError)
                     }
+                }
+            }
+        }
+
+        // 3c. Hidden engineering info
+        if (isAuthenticated) {
+            item {
+                InspectorCard(contentPadding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.Info,
+                        title = "Заводской MAC",
+                        value = controlState.factoryMac ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = CyanAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenDevice else null,
+                        testTag = "device_hidden_factory_mac_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Info,
+                        title = "Лимиты устройства",
+                        value = controlState.deviceCapacity ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = BlueAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenDevice else null,
+                        testTag = "device_hidden_capacity_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Info,
+                        title = "LED-индикаторы",
+                        value = controlState.ledEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = PurpleAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenDevice else null,
+                        testTag = "device_hidden_led_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Info,
+                        title = "Журнал входов",
+                        value = if (controlState.adminLoginHistory.isNotEmpty()) "${controlState.adminLoginHistory.size} записей" else if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = CyanAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenDevice else null,
+                        testTag = "device_hidden_login_history_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Info,
+                        title = "Системный лог",
+                        value = controlState.systemLog?.take(40) ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        iconTint = BlueAccent,
+                        onClick = if (isAuthenticated) onLoadHiddenDevice else null,
+                        testTag = "device_hidden_system_log_row"
+                    )
                 }
             }
         }

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Router
@@ -81,6 +82,7 @@ fun RouterToolsScreen(
     onSetUpnpEnabled: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit = {},
     onLoadAdvancedNetwork: () -> Unit = {},
+    onLoadHiddenTools: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -320,6 +322,47 @@ fun RouterToolsScreen(
                             modifier = Modifier.testTag("tools_upnp_switch")
                         )
                     }
+                )
+            }
+        }
+
+        // Hidden firmware settings
+        item {
+            InspectorCard(contentPadding = 0.dp) {
+                SettingsRow(
+                    icon = Icons.Filled.Security,
+                    title = "Тип NAT",
+                    value = controlState.natType ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                    iconTint = CyanAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
+                    testTag = "tools_hidden_nat_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Security,
+                    title = "SIP ALG",
+                    value = controlState.sipAlgEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                    iconTint = PurpleAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
+                    testTag = "tools_hidden_sip_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.SettingsEthernet,
+                    title = "Удалённый HTTPS",
+                    value = controlState.httpsRemoteEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                    iconTint = BlueAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
+                    testTag = "tools_hidden_https_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Info,
+                    title = "Режим разработчика",
+                    value = controlState.developerModeStatus ?: if (isAuthenticated) "Проверить" else "Требуется вход",
+                    iconTint = CyanAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
+                    testTag = "tools_hidden_developer_row"
                 )
             }
         }

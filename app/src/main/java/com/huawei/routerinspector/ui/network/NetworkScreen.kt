@@ -98,6 +98,7 @@ fun NetworkScreen(
     onLoadPinStatus: () -> Unit = {},
     onOperatePin: (operateType: Int, pin: String?, newPin: String?, puk: String?) -> Unit = { _, _, _, _ -> },
     onLoadApnRetry: () -> Unit = {},
+    onLoadHiddenNetwork: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -566,6 +567,51 @@ fun NetworkScreen(
                             color = TextSecondary
                         )
                     }
+                }
+            }
+        }
+
+        // 5b. Hidden radio and modem settings
+        item {
+            InspectorCard(contentPadding = 0.dp) {
+                SettingsRow(
+                    icon = Icons.Filled.CellTower,
+                    title = "Соседние соты / CS/PS",
+                    value = if (controlState.cellInfo.isNotEmpty()) "${controlState.cellInfo.size} полей" else if (isAuthenticated) "Загрузить" else "Требуется вход",
+                    iconTint = CyanAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenNetwork else null,
+                    testTag = "network_hidden_cell_info_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Info,
+                    title = "Режим автоподключения",
+                    value = controlState.connectMode ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                    iconTint = BlueAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenNetwork else null,
+                    testTag = "network_hidden_connect_mode_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.SimCard,
+                    title = "SIM-Lock",
+                    value = when {
+                        !isAuthenticated -> "Требуется вход"
+                        controlState.simLockStatus != null -> "${controlState.simLockStatus}${controlState.simLockAttempts?.let { " • $it попыток" } ?: ""}"
+                        else -> "Загрузить"
+                    },
+                    iconTint = PurpleAccent,
+                    onClick = if (isAuthenticated) onLoadHiddenNetwork else null,
+                    testTag = "network_hidden_simlock_row"
+                )
+                controlState.cspsState?.let { csps ->
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.NetworkCheck,
+                        title = "CS/PS статус",
+                        value = csps,
+                        iconTint = CyanAccent
+                    )
                 }
             }
         }

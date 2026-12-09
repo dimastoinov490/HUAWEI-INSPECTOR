@@ -44,7 +44,7 @@ object HuaweiXmlCodec {
      * Builds an MBB `<request>...</request>` XML payload preserving LinkedHashMap key order,
      * matching `lib.m.a.a(Map, String[])` behavior in DEX.
      */
-    fun buildRequestXml(fields: LinkedHashMap<String, String>): String {
+    fun buildRequestXml(fields: Map<String, String>): String {
         val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><request>")
         fields.forEach { (key, value) ->
             val safeTag = sanitizeTagName(key)

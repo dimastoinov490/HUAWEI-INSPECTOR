@@ -48,6 +48,7 @@ data class TrafficLimitSettings(
 data class AutoRebootSettings(
     val enabled: Boolean = false,
     val time: String = "03:00",
+    val intervalDays: Int = 1,
     val supported: Boolean = true
 )
 
@@ -144,7 +145,33 @@ data class RouterControlState(
     val tracerouteResult: NetworkToolResult? = null,
     val oneKeyDiagResult: NetworkToolResult? = null,
     val isRunningTool: Boolean = false,
-    val isBusy: Boolean = false
+    val isBusy: Boolean = false,
+
+    // Hidden / engineering features
+    val lteBandMask: String? = null,
+    val lteBandOptions: List<String> = emptyList(),
+    val cellInfo: List<Pair<String, String>> = emptyList(),
+    val cspsState: String? = null,
+    val connectMode: String? = null,
+    val idleTimeout: String? = null,
+    val wanPath: String? = null,
+    val simLockStatus: String? = null,
+    val simLockAttempts: Int? = null,
+    val handoverEnabled: Boolean? = null,
+    val handoverPriority: String? = null,
+    val wpsApPin: String? = null,
+    val natType: String? = null,
+    val sipAlgEnabled: Boolean? = null,
+    val upnpPorts: String? = null,
+    val whiteLanIpFilter: String? = null,
+    val httpsRemoteEnabled: Boolean? = null,
+    val developerModeStatus: String? = null,
+    val developerModeContent: String? = null,
+    val factoryMac: String? = null,
+    val deviceCapacity: String? = null,
+    val adminLoginHistory: List<String> = emptyList(),
+    val ledEnabled: Boolean? = null,
+    val systemLog: String? = null
 )
 
 object HiLinkControlXmlBuilders {
@@ -256,6 +283,31 @@ object HiLinkControlXmlBuilders {
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
+
+    fun buildTimeRebootXml(
+        enabled: Boolean,
+        time: String,
+        intervalDays: Int,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            val flag = if (enabled) "1" else "0"
+            if (containsKey("Enable")) put("Enable", flag) else put("TimeRebootSwitch", flag)
+            if (containsKey("Time")) put("Time", time) else put("RestartTime", time)
+            if (containsKey("Interval")) put("Interval", intervalDays.toString())
+            else if (containsKey("Days")) put("Days", intervalDays.toString())
+            else put("Interval", intervalDays.toString())
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildTimeRebootXml(
+        enabled: Boolean,
+        intervalDays: Int,
+        time: String,
+        existingFields: Map<String, String> = emptyMap()
+    ): String = buildTimeRebootXml(enabled, time, intervalDays, existingFields)
 
     fun buildSmsListXml(boxType: Int, pageIndex: Int = 1, readCount: Int = 20): String =
         HuaweiXmlCodec.buildRequestXml(
@@ -393,4 +445,118 @@ object HiLinkControlXmlBuilders {
             "Puk" to puk.orEmpty().trim()
         )
     )
+
+    fun buildNetModeXml(fields: Map<String, String>): String =
+        HuaweiXmlCodec.buildRequestXml(fields)
+
+    fun buildNetModeXml(networkMode: String, networkBand: String?, lteBand: String): String =
+        HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "NetworkMode" to networkMode,
+                "NetworkBand" to (networkBand?.takeIf { it.isNotBlank() } ?: "3FFFFFFF"),
+                "LTEBand" to lteBand
+            )
+        )
+
+    fun buildConnectModeXml(
+        autoConnect: Boolean,
+        idleTimeoutMinutes: Int?,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("AutoConnect", if (autoConnect) "1" else "0")
+            if (idleTimeoutMinutes != null) {
+                put("IdleTime", idleTimeoutMinutes.toString())
+            }
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildHandoverSettingXml(
+        enabled: Boolean,
+        priority: String?,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("HandoverEnable", if (enabled) "1" else "0")
+            if (!priority.isNullOrBlank()) put("Priority", priority)
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildWpsApPinXml(
+        pin: String,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("WpsApPin", pin.trim())
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildNatXml(
+        natType: String,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("NatType", natType.trim())
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildSipXml(
+        enabled: Boolean,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("SipAlgEnable", if (enabled) "1" else "0")
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildWhiteLanIpFilterXml(
+        enabled: Boolean,
+        ipAddresses: List<String>,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("Enable", if (enabled) "1" else "0")
+            ipAddresses.forEachIndexed { idx, ip ->
+                put("Ip$idx", ip.trim())
+            }
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildHttpsRemoteXml(
+        enabled: Boolean,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("HttpsRemoteEnable", if (enabled) "1" else "0")
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildLedXml(
+        enabled: Boolean,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("LedEnable", if (enabled) "1" else "0")
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
 }
+
+// Back-compat alias for the previous builder signature used by repository code.
+fun buildTimeRebootXmlCompat(enabled: Boolean, time: String, existingFields: Map<String, String> = emptyMap()): String =
+    HiLinkControlXmlBuilders.buildTimeRebootXml(enabled, time, existingFields)

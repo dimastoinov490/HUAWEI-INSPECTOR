@@ -8,6 +8,7 @@ import com.huawei.routerinspector.data.repository.HiLinkControlParsers
 import com.huawei.routerinspector.data.repository.HuaweiAuthRepository
 import com.huawei.routerinspector.data.repository.RouterActionResult
 import com.huawei.routerinspector.data.repository.RouterControlRepository
+import com.huawei.routerinspector.data.repository.LteBandMask
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.data.repository.RouterDiagnosticRepository
 import com.huawei.routerinspector.data.repository.TrafficLimitSettings
@@ -823,6 +824,267 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             } finally {
                 _isScanningWebUi.value = false
             }
+        }
+    }
+
+    fun setLteBandLock(networkMode: String, networkBand: String?, bands: List<String>) = runControlCommand { baseUrl ->
+        val mask = LteBandMask.calculate(bands)
+        controlRepository.setLteBandLock(baseUrl, networkMode, networkBand, mask) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(lteBandMask = mask, lteBandOptions = bands) }
+                }
+            }
+    }
+
+    fun loadCellInfo() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isBusy = true) }
+            try {
+                val info = controlRepository.fetchCellInfo(baseUrl) { authRepository.tryAutoRelogin() }
+                val csps = controlRepository.fetchCspsState(baseUrl) { authRepository.tryAutoRelogin() }
+                _controlState.update { it.copy(cellInfo = info, cspsState = csps) }
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
+            }
+        }
+    }
+
+    fun loadConnectMode() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val (auto, idle) = controlRepository.fetchConnectMode(baseUrl) { authRepository.tryAutoRelogin() }
+            val wanPath = controlRepository.fetchWanPath(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(connectMode = auto, idleTimeout = idle, wanPath = wanPath) }
+        }
+    }
+
+    fun setConnectMode(autoConnect: Boolean, idleTimeoutMinutes: Int?) = runControlCommand { baseUrl ->
+        controlRepository.setConnectMode(baseUrl, autoConnect, idleTimeoutMinutes) { authRepository.tryAutoRelogin() }
+    }
+
+    fun loadSimLockStatus() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val (locked, attempts) = controlRepository.fetchSimLockStatus(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update {
+                it.copy(
+                    simLockStatus = if (locked == true) "Заблокирована" else if (locked == false) "Не заблокирована" else null,
+                    simLockAttempts = attempts
+                )
+            }
+        }
+    }
+
+    fun loadHandoverSetting() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val (enabled, priority) = controlRepository.fetchHandoverSetting(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(handoverEnabled = enabled, handoverPriority = priority) }
+        }
+    }
+
+    fun setHandoverSetting(enabled: Boolean, priority: String? = null) = runControlCommand { baseUrl ->
+        controlRepository.setHandoverSetting(baseUrl, enabled, priority) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) _controlState.update { it.copy(handoverEnabled = enabled, handoverPriority = priority) }
+            }
+    }
+
+    fun loadWpsApPin() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val pin = controlRepository.fetchWpsApPin(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(wpsApPin = pin) }
+        }
+    }
+
+    fun setWpsApPin(pin: String) = runControlCommand { baseUrl ->
+        controlRepository.setWpsApPin(baseUrl, pin) { authRepository.tryAutoRelogin() }
+            .also { res -> if (res.success) _controlState.update { it.copy(wpsApPin = pin) } }
+    }
+
+    fun loadNatType() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val nat = controlRepository.fetchNatType(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(natType = nat) }
+        }
+    }
+
+    fun setNatType(natType: String) = runControlCommand { baseUrl ->
+        controlRepository.setNatType(baseUrl, natType) { authRepository.tryAutoRelogin() }
+            .also { res -> if (res.success) _controlState.update { it.copy(natType = natType) } }
+    }
+
+    fun loadSipAlg() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val enabled = controlRepository.fetchSipAlg(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(sipAlgEnabled = enabled) }
+        }
+    }
+
+    fun setSipAlg(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setSipAlg(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res -> if (res.success) _controlState.update { it.copy(sipAlgEnabled = enabled) } }
+    }
+
+    fun loadUpnpPorts() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val ports = controlRepository.fetchUpnpPortMappings(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(upnpPorts = ports.joinToString("\n") { "${it.first}: ${it.second}" }) }
+        }
+    }
+
+    fun loadWhiteLanIpFilter() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val values = controlRepository.fetchWhiteLanIpFilter(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(whiteLanIpFilter = values.joinToString("\n") { "${it.first}: ${it.second}" }) }
+        }
+    }
+
+    fun loadHttpsRemote() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val enabled = controlRepository.fetchHttpsRemote(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(httpsRemoteEnabled = enabled) }
+        }
+    }
+
+    fun setHttpsRemote(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setHttpsRemote(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res -> if (res.success) _controlState.update { it.copy(httpsRemoteEnabled = enabled) } }
+    }
+
+    fun loadDeveloperMode() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val (supported, content) = controlRepository.fetchDeveloperMode(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update {
+                it.copy(
+                    developerModeStatus = if (supported) "Доступен" else "Не поддерживается прошивкой",
+                    developerModeContent = content
+                )
+            }
+        }
+    }
+
+    fun loadFactoryInfo() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val factoryMac = controlRepository.fetchFactoryMac(baseUrl) { authRepository.tryAutoRelogin() }
+            val capacity = controlRepository.fetchDeviceCapacity(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update {
+                it.copy(
+                    factoryMac = factoryMac,
+                    deviceCapacity = capacity.joinToString(" • ") { pair -> "${pair.first}: ${pair.second}" }
+                )
+            }
+        }
+    }
+
+    fun loadAdminLoginHistory() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val history = controlRepository.fetchAdminLoginHistory(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(adminLoginHistory = history) }
+        }
+    }
+
+    fun loadLedStatus() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val enabled = controlRepository.fetchLedStatus(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(ledEnabled = enabled) }
+        }
+    }
+
+    fun setLedEnabled(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setLedEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res -> if (res.success) _controlState.update { it.copy(ledEnabled = enabled) } }
+    }
+
+    fun setAutoRebootSchedule(enabled: Boolean, intervalDays: Int, time: String) = runControlCommand { baseUrl ->
+        controlRepository.setAutoRebootSchedule(baseUrl, enabled, intervalDays, time) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update {
+                        it.copy(autoReboot = (it.autoReboot ?: com.huawei.routerinspector.data.repository.AutoRebootSettings())
+                            .copy(enabled = enabled, intervalDays = intervalDays, time = time))
+                    }
+                }
+            }
+    }
+
+    fun loadSystemLog() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val log = controlRepository.fetchSystemLog(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(systemLog = log) }
         }
     }
 

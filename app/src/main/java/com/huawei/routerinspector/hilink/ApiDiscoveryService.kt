@@ -80,7 +80,38 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/dhcp/settings", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Настройки DHCP-сервера LAN"),
         ApiDiscoverySpec("/api/security/firewall-switch", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Состояние межсетевого экрана (Firewall)"),
         ApiDiscoverySpec("/api/security/dmz", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Настройки DMZ"),
-        ApiDiscoverySpec("/api/security/upnp", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Состояние UPnP")
+        ApiDiscoverySpec("/api/security/upnp", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Состояние UPnP"),
+
+        // Hidden radio / modem settings (E5576-322 firmware)
+        ApiDiscoverySpec("/api/net/net-mode-list", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Список поддерживаемых режимов сети и LTE-бэндов"),
+        ApiDiscoverySpec("/api/net/cell-info", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Информация о соседних сотах"),
+        ApiDiscoverySpec("/api/net/csps_state", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Статус CS/PS регистрации"),
+        ApiDiscoverySpec("/api/dialup/connectmode", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Режим автоподключения и простоя"),
+        ApiDiscoverySpec("/api/dialup/apn-retry", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Повтор APN-подключения"),
+        ApiDiscoverySpec("/api/dialup/wanpath", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Активный путь WAN"),
+        ApiDiscoverySpec("/api/pin/simlock", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус SIM-lock"),
+
+        // Hidden Wi-Fi settings
+        ApiDiscoverySpec("/api/wlan/handover-setting", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Приоритет Wi-Fi offload / handover"),
+        ApiDiscoverySpec("/api/wlan/wps-appin", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "WPS AP-PIN (просмотр/генерация/ввод)"),
+        ApiDiscoverySpec("/api/wlan/wps-pbc", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "WPS PBC"),
+
+        // Hidden security and LAN settings
+        ApiDiscoverySpec("/api/security/nat", GROUP_SECURITY, true, ProvenanceTag.HYPOTHESIS, "Тип NAT (Cone / Symmetric)"),
+        ApiDiscoverySpec("/api/security/sip", GROUP_SECURITY, true, ProvenanceTag.HYPOTHESIS, "SIP ALG"),
+        ApiDiscoverySpec("/api/security/special-applications", GROUP_SECURITY, true, ProvenanceTag.HYPOTHESIS, "Special Applications / Port Triggering"),
+        ApiDiscoverySpec("/api/ntwk/lan_upnp_portmapping", GROUP_SECURITY, true, ProvenanceTag.HYPOTHESIS, "Активные порты UPnP"),
+        ApiDiscoverySpec("/api/security/white-lan-ip-filter", GROUP_SECURITY, true, ProvenanceTag.HYPOTHESIS, "Белый IP-фильтр LAN"),
+        ApiDiscoverySpec("/api/security/https-remote", GROUP_SECURITY, true, ProvenanceTag.HYPOTHESIS, "Удалённый HTTPS-доступ"),
+
+        // Hidden device and engineering info
+        ApiDiscoverySpec("/api/device/factory_mac", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Заводской MAC-адрес"),
+        ApiDiscoverySpec("/api/system/devcapacity", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Лимиты устройства"),
+        ApiDiscoverySpec("/api/user/history-login", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Журнал последних входов администратора"),
+        ApiDiscoverySpec("/api/led/appctrlled", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Управление LED-индикаторами"),
+        ApiDiscoverySpec("/api/log/logexport", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Экспорт системного лога"),
+        ApiDiscoverySpec("/api/log/loginfo", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Информация системного лога"),
+        ApiDiscoverySpec("/html/developermode.html", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Режим разработчика WebUI")
     )
 
     suspend fun discover(
@@ -268,7 +299,8 @@ class ApiDiscoveryService(
             GROUP_SIGNAL,
             GROUP_TRAFFIC,
             GROUP_WIFI,
-            GROUP_CLIENTS
+            GROUP_CLIENTS,
+            GROUP_SECURITY
         )
         return groups.map { group ->
             val items = endpoints.filter { it.groupName == group }
@@ -310,5 +342,6 @@ class ApiDiscoveryService(
         const val GROUP_TRAFFIC = "Трафик и статистика"
         const val GROUP_WIFI = "Wi-Fi"
         const val GROUP_CLIENTS = "Клиенты Wi-Fi"
+        const val GROUP_SECURITY = "Безопасность и LAN"
     }
 }
