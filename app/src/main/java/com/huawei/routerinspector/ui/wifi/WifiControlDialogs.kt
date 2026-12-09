@@ -197,7 +197,8 @@ fun WifiEditSettingsDialog(
                 )
                 Text(
                     text = "Метод записи: ${com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.display}. " +
-                        com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.detail,
+                        com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.detail + "\n" +
+                        com.huawei.routerinspector.hilink.ApiEvidenceBook.wifiSettingsSummary(),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     modifier = Modifier.testTag("wifi_edit_evidence_text")
@@ -323,8 +324,10 @@ fun WifiChannelModeDialog(
     var selectedMode by remember(currentMode) {
         mutableStateOf(currentMode?.trim()?.takeIf { it.isNotEmpty() } ?: "802.11b/g/n")
     }
-    val channels = listOf("0" to "Авто") + (1..13).map { it.toString() to it.toString() }
-    val modes = listOf("802.11b/g/n", "802.11b/g", "802.11n")
+    // A channel or mode that the router reported but the confirmed list does not hold stays
+    // selectable, so a save never replaces it with a default.
+    val channels = WifiSecurity.channelChoices(selectedChannel)
+    val modes = WifiSecurity.wifiModeChoices(selectedMode)
 
     AlertDialog(
         onDismissRequest = onDismiss,

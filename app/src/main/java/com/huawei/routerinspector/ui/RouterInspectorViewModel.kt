@@ -698,18 +698,35 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun connectRepeaterNetwork(ssid: String, mac: String?, securityMode: String?, password: String?) = runControlCommand { baseUrl ->
-        controlRepository.connectRepeaterNetwork(baseUrl, ssid, mac, securityMode, password) {
-            authRepository.tryAutoRelogin()
-        }.also { res ->
-            if (res.success) {
+    /**
+     * The connect POST is NOT ESTABLISHED. A 2xx answer alone does not prove a link, so the app
+     * re-reads the repeater status and reports success only when the router shows the same SSID.
+     */
+    fun connectRepeaterNetwork(ssid: String, mac: String?, securityMode: String?, password: String?) =
+        runControlCommand { baseUrl ->
+            val result = controlRepository.connectRepeaterNetwork(baseUrl, ssid, mac, securityMode, password) {
+                authRepository.tryAutoRelogin()
+            }
+            if (!result.success) {
+                result
+            } else {
                 val (status, profiles, _) = controlRepository.fetchRepeaterStatusAndProfiles(baseUrl) {
                     authRepository.tryAutoRelogin()
                 }
                 _controlState.update { it.copy(repeaterStatus = status, repeaterSavedProfiles = profiles) }
+                val confirmed = status?.connected == true &&
+                    status.ssid?.equals(ssid, ignoreCase = true) == true
+                if (confirmed) {
+                    result.copy(message = "${result.message} · Роутер подтвердил сеть $ssid")
+                } else {
+                    result.copy(
+                        success = false,
+                        message = "${result.message} · Роутер не подтвердил подключение. " +
+                            "Команда отправлена, но результат не доказан. Обновите статус."
+                    )
+                }
             }
         }
-    }
 
     fun loadMacFilter() {
         val baseUrl = resolveActiveBaseUrl()

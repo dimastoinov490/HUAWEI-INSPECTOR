@@ -65,6 +65,34 @@ object ApiEvidenceBook {
         detail = "В DEX есть только суффикс ;enp. Тело RSA, обязательные поля, CSRF и ответ не подтверждены."
     )
 
+    /**
+     * Channel and 802.11 mode. The app posts the field set it read back, so an unknown field is
+     * kept. The write itself is not in the captured material.
+     */
+    val multiSecuritySettingsWrite = EndpointEvidence(
+        path = "/api/wlan/multi-security-settings-ex",
+        method = "POST",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Путь и поля WifiChannel/WifiMode есть только в каталоге приложения. " +
+            "Метод, обязательные поля и ответ на E5576-322 не сняты."
+    )
+
+    /** WPS switch. Only the path is known; the reply and the field names are not. */
+    val wpsSwitchWrite = EndpointEvidence(
+        path = "/api/wlan/wps-switch",
+        method = "POST",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Путь из каталога приложения. Тело запроса и ответ не подтверждены."
+    )
+
+    /** Guest Wi-Fi switch and timer. */
+    val guestWifiWrite = EndpointEvidence(
+        path = "/api/wlan/guestwifi, /api/wlan/guesttime-setting",
+        method = "POST",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Пути из каталога приложения. Поля Enable/WifiGuestEnable и ответ не подтверждены."
+    )
+
     /** GET of the public key that the `;enp` body needs. */
     val webserverPublicKey = EndpointEvidence(
         path = "/api/webserver/publickey",
@@ -193,6 +221,9 @@ object ApiEvidenceBook {
     val all: List<EndpointEvidence> = listOf(
         multiBasicSettingsRead,
         multiBasicSettingsWrite,
+        multiSecuritySettingsWrite,
+        wpsSwitchWrite,
+        guestWifiWrite,
         webserverPublicKey,
         stationInformation,
         wifiScan,
@@ -221,6 +252,15 @@ object ApiEvidenceBook {
         appendLine("Подтверждение версии: ${onlineUpdateAckNewVersion.level.code}.")
         appendLine("Загрузка файла конфигурации: ${deviceUploadConfigFile.level.code}.")
         append("Локальная загрузка BIN: NOT ESTABLISHED.")
+    }
+
+    /** Text for the Wi-Fi settings screen: read and write status of each group. */
+    fun wifiSettingsSummary(): String = buildString {
+        appendLine("Чтение SSID: ${multiBasicSettingsRead.level.code}.")
+        appendLine("Запись SSID и пароля: ${multiBasicSettingsWrite.level.code}.")
+        appendLine("Канал и режим: ${multiSecuritySettingsWrite.level.code}.")
+        appendLine("WPS: ${wpsSwitchWrite.level.code}.")
+        append("Гостевая сеть: ${guestWifiWrite.level.code}.")
     }
 
     /** Text for the repeater screen: what is proven and what is not. */

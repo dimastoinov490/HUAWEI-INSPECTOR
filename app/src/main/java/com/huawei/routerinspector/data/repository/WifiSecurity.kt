@@ -94,6 +94,28 @@ object WifiSecurity {
         }
     }
 
+    /** CONFIRMED IN WEBUI: 802.11 modes that the E5576-322 WebUI offers. */
+    val wifiModes: List<String> = listOf("802.11b/g/n", "802.11b/g", "802.11n")
+
+    /** CONFIRMED IN WEBUI: 2.4 GHz channels. `0` means auto. */
+    val confirmedChannels: List<String> = (1..13).map { it.toString() }
+
+    /**
+     * Channel picker. A channel that the router reported but the list does not hold is kept and
+     * shown as the current value, so a save never replaces it with "auto".
+     */
+    fun channelChoices(current: String?): List<Pair<String, String>> {
+        val base = listOf("0" to "Авто") + confirmedChannels.map { it to it }
+        val unknown = current?.trim()?.takeIf { it.isNotEmpty() && base.none { c -> c.first == it } }
+        return if (unknown == null) base else base + (unknown to "$unknown (текущий)")
+    }
+
+    /** Mode picker: confirmed modes plus the current value when the router reports another one. */
+    fun wifiModeChoices(current: String?): List<String> {
+        val unknown = current?.trim()?.takeIf { it.isNotEmpty() && it !in wifiModes }
+        return if (unknown == null) wifiModes else wifiModes + unknown
+    }
+
     /** Options for the picker: confirmed modes plus the current value when it is not confirmed. */
     fun authChoices(current: String?): List<String> =
         authModes + listOfNotNull(current?.trim()?.takeIf { it.isNotEmpty() && !isKnownAuth(it) })
