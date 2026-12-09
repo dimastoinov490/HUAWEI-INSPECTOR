@@ -43,13 +43,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.firmware.ComparisonStatus
 import com.huawei.routerinspector.firmware.CrcStatus
 import com.huawei.routerinspector.firmware.FirmwareAnalysisResult
 import com.huawei.routerinspector.firmware.FirmwareCheck
+import com.huawei.routerinspector.firmware.FirmwareComparisonResult
 import com.huawei.routerinspector.firmware.FirmwareHistoryEntry
 import com.huawei.routerinspector.firmware.FirmwarePartition
 import com.huawei.routerinspector.firmware.FirmwareResearchNotes
 import com.huawei.routerinspector.firmware.FirmwareVerdict
+import com.huawei.routerinspector.firmware.UpdateMechanismResearch
+import com.huawei.routerinspector.firmware.UpdateStepStatus
 import com.huawei.routerinspector.hilink.ApiEvidenceBook
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.ui.components.CardSpacing
@@ -82,7 +86,11 @@ fun FirmwareManagerScreen(
     analysis: FirmwareAnalysisResult?,
     isAnalyzing: Boolean,
     history: List<FirmwareHistoryEntry>,
+    comparison: FirmwareComparisonResult? = null,
     onAnalyzeDocument: (Uri) -> Unit,
+    onCompareDocument: (Uri) -> Unit = {},
+    onClearComparison: () -> Unit = {},
+    onCancelAnalysis: () -> Unit = {},
     onClearHistory: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -91,6 +99,9 @@ fun FirmwareManagerScreen(
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(onAnalyzeDocument) }
+    val comparisonPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(onCompareDocument) }
 
     BackHandler { onBack() }
 
@@ -190,10 +201,25 @@ fun FirmwareManagerScreen(
                                 strokeWidth = 2.dp,
                                 modifier = Modifier.size(20.dp)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = onCancelAnalysis,
+                                modifier = Modifier.testTag("firmware_cancel_button")
+                            ) {
+                                Text("Отмена", color = TextSecondary)
+                            }
                         }
                     }
+                    OutlinedButton(
+                        onClick = { comparisonPicker.launch(arrayOf("*/*")) },
+                        enabled = analysis != null && !isAnalyzing,
+                        modifier = Modifier.testTag("firmware_compare_button")
+                    ) {
+                        Text("Сравнить с другим файлом")
+                    }
                     Text(
-                        text = "Лимит чтения: 128 МиБ. Больший файл не анализируется.",
+                        text = "Лимит полного разбора: 128 МиБ. Для большего файла считается SHA-256 " +
+                            "потоком и читается только заголовок.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -215,6 +241,11 @@ fun FirmwareManagerScreen(
                         KeyValueRow("Файл", result.file.fileName)
                         KeyValueRow("Размер", formatBytes(result.file.sizeBytes))
                         KeyValueRow("SHA-256", result.file.sha256, monospaceValue = true)
+                        KeyValueRow("Статус", result.status.labelRu)
+                        KeyValueRow(
+                            "Прочитан полностью",
+                            if (result.file.analyzedFully) "да" else "только заголовок"
+                        )
                         KeyValueRow(
                             "Формат",
                             result.packageInfo?.format?.label ?: "не распознан"
@@ -315,6 +346,117 @@ fun FirmwareManagerScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        comparison?.let { compared ->
+            item {
+                InspectorCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionHeader(
+                            title = "Сравнение файлов",
+                            icon = Icons.Filled.Memory,
+                            subtitle = "Совместимость не доказывается сходством",
+                            accentColor = PurpleAccent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        KeyValueRow("Файл A", compared.leftFileName)
+                        KeyValueRow("Файл B", compared.rightFileName)
+                        Text(
+                            text = compared.summary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextPrimary
+                        )
+                        compared.fields.forEach { diff ->
+                            KeyValueRow(
+                                diff.field,
+                                "${diff.left ?: "—"} / ${diff.right ?: "—"} • ${diff.status.labelRu}",
+                                valueColor = when (diff.status) {
+                                    ComparisonStatus.DIFFERENT -> StatusWarning
+                                    else -> TextPrimary
+                                }
+                            )
+                        }
+                        if (compared.partitions.isNotEmpty()) {
+                            HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
+                            Text("Разделы", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                            compared.partitions.forEach { diff ->
+                                KeyValueRow(
+                                    diff.code,
+                                    "${diff.leftSize ?: "—"} / ${diff.rightSize ?: "—"} Б • ${diff.status.labelRu}",
+                                    valueColor = if (diff.status == ComparisonStatus.DIFFERENT) StatusWarning else TextPrimary
+                                )
+                            }
+                        }
+                        compared.warnings.forEach { warning ->
+                            Text("• $warning", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                        TextButton(
+                            onClick = onClearComparison,
+                            modifier = Modifier.testTag("firmware_clear_comparison_button")
+                        ) {
+                            Text("Закрыть сравнение", color = TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        analysis?.file?.headHex?.let { head ->
+            item {
+                InspectorCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionHeader(
+                            title = "Hex-заголовок файла",
+                            icon = Icons.Filled.Memory,
+                            subtitle = "Только чтение. Подписью называется только документированный блок."
+                        )
+                        Text(
+                            text = head,
+                            style = MonoTextStyle.copy(fontSize = 10.sp),
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            InspectorCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeader(
+                        title = "Штатное обновление: цепочка",
+                        icon = Icons.Filled.Security,
+                        subtitle = "Жёлтый — не установлено, красный — не поддерживается",
+                        accentColor = StatusWarning
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    UpdateMechanismResearch.steps.forEach { step ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "${step.number}. ${step.title}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "${step.status.labelRu} • ${step.status.level.code}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = updateStatusColor(step.status)
+                            )
+                            Text(
+                                text = step.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
+                    Text(
+                        text = UpdateMechanismResearch.customFirmwareConclusion,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning
+                    )
                 }
             }
         }
@@ -515,6 +657,16 @@ private fun HistoryRow(entry: FirmwareHistoryEntry) {
             color = TextSecondary
         )
     }
+}
+
+private fun updateStatusColor(status: UpdateStepStatus) = when (status) {
+    UpdateStepStatus.CONFIRMED_IN_APP,
+    UpdateStepStatus.CONFIRMED_IN_WEBUI,
+    UpdateStepStatus.CONF_MERGED -> StatusSuccess
+    UpdateStepStatus.NOT_SUPPORTED -> StatusError
+    UpdateStepStatus.HYPOTHESIS,
+    UpdateStepStatus.UNKNOWN,
+    UpdateStepStatus.NEEDS_DEVICE -> StatusWarning
 }
 
 private fun verdictColor(verdict: FirmwareVerdict) = when (verdict) {

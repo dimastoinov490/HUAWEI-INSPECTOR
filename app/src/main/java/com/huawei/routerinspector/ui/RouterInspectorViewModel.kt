@@ -15,11 +15,32 @@ import com.huawei.routerinspector.data.repository.LteBandMask
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.data.repository.RouterDiagnosticRepository
 import com.huawei.routerinspector.data.repository.TrafficLimitSettings
+import com.huawei.routerinspector.firmware.FileFirmwareHistoryStore
+import com.huawei.routerinspector.firmware.FileFirmwareRepository
 import com.huawei.routerinspector.firmware.FirmwareAnalysisResult
 import com.huawei.routerinspector.firmware.FirmwareAnalyzer
+import com.huawei.routerinspector.firmware.FirmwareComparison
+import com.huawei.routerinspector.firmware.FirmwareComparisonResult
 import com.huawei.routerinspector.firmware.FirmwareDeviceContext
+import com.huawei.routerinspector.firmware.FirmwareHashCalculator
 import com.huawei.routerinspector.firmware.FirmwareHistoryEntry
-import com.huawei.routerinspector.firmware.InMemoryFirmwareRepository
+import com.huawei.routerinspector.monitor.ClientEvent
+import com.huawei.routerinspector.monitor.ClientEventStore
+import com.huawei.routerinspector.monitor.ClientMonitor
+import com.huawei.routerinspector.monitor.ClientRowMapper
+import com.huawei.routerinspector.monitor.ClientUpdate
+import com.huawei.routerinspector.monitor.FileClientEventStore
+import com.huawei.routerinspector.monitor.FileSignalHistoryStore
+import com.huawei.routerinspector.monitor.FileTrafficHistoryStore
+import com.huawei.routerinspector.monitor.MonitorInterval
+import com.huawei.routerinspector.monitor.SignalHistoryRecorder
+import com.huawei.routerinspector.monitor.SignalHistoryTools
+import com.huawei.routerinspector.monitor.SignalSample
+import com.huawei.routerinspector.monitor.SignalSampleFactory
+import com.huawei.routerinspector.monitor.TrafficCounters
+import com.huawei.routerinspector.monitor.TrafficHistoryRecorder
+import com.huawei.routerinspector.monitor.TrafficSample
+import com.huawei.routerinspector.monitor.TrafficStep
 import com.huawei.routerinspector.hilink.AndroidKeystoreCredentialVault
 import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
@@ -43,8 +64,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 class RouterInspectorViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -61,7 +84,20 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     private val controlRepository = RouterControlRepository(hiLinkClient)
     private val webUiScanner = WebUiResearchScanner(hiLinkClient)
     private val firmwareAnalyzer = FirmwareAnalyzer()
-    private val firmwareRepository = InMemoryFirmwareRepository()
+    private val firmwareRepository = FileFirmwareRepository(
+        FileFirmwareHistoryStore(File(application.filesDir, "firmware_history.txt"))
+    )
+
+    private val filesDir: File = application.filesDir
+    private val signalRecorder = SignalHistoryRecorder(
+        FileSignalHistoryStore(File(filesDir, "signal_history.txt"))
+    )
+    private val trafficRecorder = TrafficHistoryRecorder(
+        FileTrafficHistoryStore(File(filesDir, "traffic_history.txt"))
+    )
+    private val clientMonitor = ClientMonitor()
+    private val clientEventStore: ClientEventStore =
+        FileClientEventStore(File(filesDir, "client_events.txt"))
 
     val snapshot: StateFlow<DiagnosticSnapshot> = repository.snapshot
 
@@ -85,6 +121,39 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val _isAnalyzingFirmware = MutableStateFlow(false)
     val isAnalyzingFirmware: StateFlow<Boolean> = _isAnalyzingFirmware.asStateFlow()
+
+    private val _firmwareComparison = MutableStateFlow<FirmwareComparisonResult?>(null)
+    val firmwareComparison: StateFlow<FirmwareComparisonResult?> = _firmwareComparison.asStateFlow()
+
+    private val _signalSamples = MutableStateFlow(signalRecorder.load())
+    val signalSamples: StateFlow<List<SignalSample>> = _signalSamples.asStateFlow()
+
+    private val _signalEvents = MutableStateFlow(SignalHistoryTools.events(_signalSamples.value))
+    val signalEvents: StateFlow<List<com.huawei.routerinspector.monitor.SignalEvent>> = _signalEvents.asStateFlow()
+
+    private val _signalLastSampleAt = MutableStateFlow(_signalSamples.value.lastOrNull()?.timestampMillis)
+    val signalLastSampleAt: StateFlow<Long?> = _signalLastSampleAt.asStateFlow()
+
+    private val _monitorInterval = MutableStateFlow(loadMonitorInterval())
+    val monitorInterval: StateFlow<MonitorInterval> = _monitorInterval.asStateFlow()
+
+    private val _trafficHistory = MutableStateFlow(trafficRecorder.load())
+    val trafficHistory: StateFlow<List<TrafficSample>> = _trafficHistory.asStateFlow()
+
+    private val _clientUpdate = MutableStateFlow(
+        ClientUpdate(
+            activeClients = emptyList(),
+            knownClients = emptyList(),
+            events = emptyList(),
+            invalidRows = 0,
+            sourceNote = ClientMonitor.DEFAULT_SOURCE
+        )
+    )
+    val clientUpdate: StateFlow<ClientUpdate> = _clientUpdate.asStateFlow()
+
+    private val _clientEvents = MutableStateFlow(clientEventStore.load())
+    val clientEvents: StateFlow<List<ClientEvent>> = _clientEvents.asStateFlow()
+
 
     private val _hostInput = MutableStateFlow(repository.snapshot.value.targetHost)
     val hostInput: StateFlow<String> = _hostInput.asStateFlow()
@@ -121,6 +190,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private var autoRefreshJob: Job? = null
     private var lockoutTickerJob: Job? = null
+    private var firmwareAnalysisJob: Job? = null
 
     init {
         val rememberEnabled = repository.isRememberCredentialsEnabled()
@@ -146,6 +216,11 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                     lockoutTickerJob?.cancel()
                     _lockoutRemainingSeconds.value = 0L
                 }
+            }
+        }
+        viewModelScope.launch {
+            snapshot.collect { snap ->
+                recordMonitorData(snap)
             }
         }
         viewModelScope.launch {
@@ -542,30 +617,19 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
      */
     fun analyzeFirmwareDocument(uri: Uri) {
         if (_isAnalyzingFirmware.value) return
-        viewModelScope.launch {
+        firmwareAnalysisJob?.cancel()
+        firmwareAnalysisJob = viewModelScope.launch {
             _isAnalyzingFirmware.value = true
             try {
-                val resolver = getApplication<Application>().contentResolver
-                val document = describeDocument(resolver, uri)
-                val bytes = withContext(Dispatchers.IO) {
-                    readDocumentBytes(resolver, uri, FirmwareAnalyzer.MAX_ANALYSIS_BYTES + 1)
-                }
-                if (bytes == null) {
-                    _actionFeedback.value = "Не удалось прочитать файл. Выберите файл заново."
-                    return@launch
-                }
-                val device = FirmwareDeviceContext(
-                    model = snapshot.value.deviceInfo.model.value,
-                    firmwareVersion = snapshot.value.deviceInfo.firmwareVersion.value,
-                    webUiVersion = snapshot.value.deviceInfo.webUiVersion.value
-                )
-                val result = withContext(Dispatchers.Default) {
-                    firmwareAnalyzer.analyze(document.first, bytes, device)
-                }
+                val result = readFirmwareResult(uri)
                 _firmwareAnalysis.value = result
+                _firmwareComparison.value = null
                 firmwareRepository.record(result, System.currentTimeMillis())
                 _firmwareHistory.value = firmwareRepository.history()
                 _actionFeedback.value = result.error ?: "Файл проверен: ${result.verdict.label}"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _actionFeedback.value = "Анализ отменён."
+                throw cancelled
             } catch (error: Exception) {
                 _actionFeedback.value = "Ошибка чтения файла: ${error.message ?: "неизвестная ошибка"}"
             } finally {
@@ -574,9 +638,153 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
+    /** Cancels the running file read. Nothing on the router changes. */
+    fun cancelFirmwareAnalysis() {
+        firmwareAnalysisJob?.cancel()
+        firmwareAnalysisJob = null
+        _isAnalyzingFirmware.value = false
+    }
+
+    /**
+     * Compares the current file with a second local file.
+     * The comparison never claims compatibility.
+     */
+    fun compareFirmwareDocument(uri: Uri) {
+        val base = _firmwareAnalysis.value
+        if (base == null) {
+            _actionFeedback.value = "Сначала проверьте первый файл."
+            return
+        }
+        if (_isAnalyzingFirmware.value) return
+        firmwareAnalysisJob?.cancel()
+        firmwareAnalysisJob = viewModelScope.launch {
+            _isAnalyzingFirmware.value = true
+            try {
+                val second = readFirmwareResult(uri)
+                _firmwareComparison.value = FirmwareComparison.compare(base, second)
+                _actionFeedback.value = "Сравнение готово. Совместимость не доказана."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                _actionFeedback.value = "Анализ отменён."
+                throw cancelled
+            } catch (error: Exception) {
+                _actionFeedback.value = "Ошибка чтения файла: ${error.message ?: "неизвестная ошибка"}"
+            } finally {
+                _isAnalyzingFirmware.value = false
+            }
+        }
+    }
+
+    fun clearFirmwareComparison() {
+        _firmwareComparison.value = null
+    }
+
+    private suspend fun readFirmwareResult(uri: Uri): FirmwareAnalysisResult {
+        val resolver = getApplication<Application>().contentResolver
+        val document = describeDocument(resolver, uri)
+        val device = FirmwareDeviceContext(
+            model = snapshot.value.deviceInfo.model.value,
+            firmwareVersion = snapshot.value.deviceInfo.firmwareVersion.value,
+            webUiVersion = snapshot.value.deviceInfo.webUiVersion.value
+        )
+        return withContext(Dispatchers.IO) {
+            if (document.second > FirmwareAnalyzer.MAX_ANALYSIS_BYTES) {
+                val sha = resolver.openInputStream(uri)?.use { FirmwareHashCalculator.sha256Hex(it) }
+                val head = resolver.openInputStream(uri)?.use {
+                    FirmwareHashCalculator.readHead(it, 64L * 1024L)
+                }
+                ensureActive()
+                if (sha.isNullOrBlank() || head == null) {
+                    throw IllegalStateException("Не удалось прочитать файл. Выберите файл заново.")
+                }
+                firmwareAnalyzer.analyzeHeadOnly(document.first, document.second, sha, head, device)
+            } else {
+                val bytes = readDocumentBytes(resolver, uri, FirmwareAnalyzer.MAX_ANALYSIS_BYTES + 1)
+                    ?: throw IllegalStateException("Не удалось прочитать файл. Выберите файл заново.")
+                ensureActive()
+                firmwareAnalyzer.analyze(document.first, bytes, device)
+            }
+        }
+    }
+
     fun clearFirmwareHistory() {
         firmwareRepository.clear()
         _firmwareHistory.value = emptyList()
+    }
+
+    fun setMonitorInterval(option: MonitorInterval) {
+        _monitorInterval.value = option
+        prefs.edit().putString(KEY_MONITOR_INTERVAL, option.name).apply()
+    }
+
+    fun clearSignalHistory() {
+        signalRecorder.clear()
+        _signalSamples.value = emptyList()
+        _signalEvents.value = emptyList()
+        _signalLastSampleAt.value = null
+    }
+
+    fun resetLocalTrafficHistory() {
+        trafficRecorder.clear()
+        _trafficHistory.value = emptyList()
+    }
+
+    fun clearClientEvents() {
+        _clientEvents.value = emptyList()
+        clientEventStore.clear()
+    }
+
+    /**
+     * Stores one measurement per poll. It never creates a request: the snapshot is the one that
+     * the normal diagnostic refresh already produced.
+     */
+    private fun recordMonitorData(snap: com.huawei.routerinspector.models.DiagnosticSnapshot) {
+        val timestamp = snap.timestampMillis ?: return
+        val interval = _monitorInterval.value
+        if (interval.writesAutomatically) {
+            val minInterval = interval.seconds * 1000L
+            val sample = SignalSampleFactory.from(snap.radioSignal, snap.mobileNetwork, timestamp)
+            if (signalRecorder.append(sample, minInterval)) {
+                signalRecorder.persist()
+                _signalSamples.value = signalRecorder.snapshot()
+                _signalEvents.value = SignalHistoryTools.events(_signalSamples.value)
+                _signalLastSampleAt.value = sample.timestampMillis
+            }
+        }
+
+        val traffic = snap.trafficStats
+        if (traffic.available && (traffic.totalDownloadBytes != null || traffic.totalUploadBytes != null)) {
+            val counters = TrafficCounters(
+                downloadBytes = traffic.totalDownloadBytes,
+                uploadBytes = traffic.totalUploadBytes,
+                routerDownloadRate = traffic.currentDownloadRateBytesPerSec,
+                routerUploadRate = traffic.currentUploadRateBytesPerSec,
+                connected = snap.mobileNetwork.internetConnected
+            )
+            val step = trafficRecorder.append(timestamp, counters, LOCAL_TRAFFIC_INTERVAL_MS)
+            if (step is TrafficStep.Stored) {
+                trafficRecorder.persist()
+                _trafficHistory.value = trafficRecorder.snapshot()
+            }
+        }
+
+        val clients = snap.wifiInfo.clients
+        if (clients.isNotEmpty()) {
+            val update = clientMonitor.update(
+                timestampMillis = timestamp,
+                rows = ClientRowMapper.from(clients)
+            )
+            _clientUpdate.value = update
+            if (update.events.isNotEmpty()) {
+                _clientEvents.value = (_clientEvents.value + update.events)
+                    .takeLast(ClientMonitor.MAX_EVENTS)
+                clientEventStore.save(_clientEvents.value)
+            }
+        }
+    }
+
+    private fun loadMonitorInterval(): MonitorInterval {
+        val raw = prefs.getString(KEY_MONITOR_INTERVAL, null) ?: return MonitorInterval.MIN_1
+        return MonitorInterval.entries.firstOrNull { it.name == raw } ?: MonitorInterval.MIN_1
     }
 
     private fun describeDocument(resolver: ContentResolver, uri: Uri): Pair<String, Long> {
@@ -1434,5 +1642,9 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         private const val PREFS_NAME = "router_inspector_prefs"
         private const val KEY_REFRESH_INTERVAL = "refresh_interval"
         private const val KEY_THEME_STYLE = "theme_style"
+        private const val KEY_MONITOR_INTERVAL = "monitor_interval"
+
+        /** Local traffic samples: one per minute at most, even on a faster refresh. */
+        private const val LOCAL_TRAFFIC_INTERVAL_MS = 60_000L
     }
 }

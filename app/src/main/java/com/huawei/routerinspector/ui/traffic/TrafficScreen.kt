@@ -62,6 +62,9 @@ import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.TrafficStatsInfo
+import com.huawei.routerinspector.monitor.MonitorPeriod
+import com.huawei.routerinspector.monitor.TrafficHistoryTools
+import com.huawei.routerinspector.monitor.TrafficSample
 import com.huawei.routerinspector.ui.components.CardSpacing
 import com.huawei.routerinspector.ui.components.CompactMetricPairRow
 import com.huawei.routerinspector.ui.components.DailyTrafficBarChart
@@ -73,6 +76,7 @@ import com.huawei.routerinspector.ui.components.NextGenIconBadge
 import com.huawei.routerinspector.ui.components.ProvenanceBadge
 import com.huawei.routerinspector.ui.components.SectionHeader
 import com.huawei.routerinspector.ui.components.TrafficDonutChart
+import com.huawei.routerinspector.ui.components.TrafficHistoryChart
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
@@ -100,6 +104,8 @@ fun TrafficScreen(
     trafficSettings: TrafficLimitSettings? = null,
     onUpdateTrafficSettings: (startDay: Int, dataLimit: String, monthThreshold: Int, turnOffData: Boolean) -> Unit = { _, _, _, _ -> },
     onClearTrafficStats: () -> Unit = {},
+    localHistory: List<TrafficSample> = emptyList(),
+    onResetLocalHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -107,6 +113,7 @@ fun TrafficScreen(
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     val missingLabel = if (isAuthenticated) "Не поддерживается" else "Требуется вход"
     var selectedPeriod by rememberSaveable { mutableStateOf(TrafficPeriodFilter.SESSION) }
+    var localPeriod by rememberSaveable { mutableStateOf(MonitorPeriod.HOUR_1) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showLimitDialog by remember { mutableStateOf(false) }
 
@@ -370,6 +377,61 @@ fun TrafficScreen(
                         .fillMaxWidth()
                         .height(104.dp)
                 )
+            }
+        }
+
+        // 3b. Local history: speed from counter deltas, stored on the phone.
+        item {
+            val now = System.currentTimeMillis()
+            val periodSamples = TrafficHistoryTools.within(localHistory, localPeriod, now)
+            val totals = TrafficHistoryTools.totals(periodSamples)
+            InspectorCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(
+                        title = "Локальная история скорости",
+                        subtitle = "Расчёт по разнице счётчиков, ${localHistory.size} точ. в памяти",
+                        icon = Icons.Filled.Speed,
+                        accentColor = PurpleAccent
+                    )
+                    Text(
+                        text = "Это не официальная статистика роутера. Скорость считается локально " +
+                            "по двум замерам счётчиков. При перезагрузке роутера и на разрыве связи " +
+                            "пик не создаётся.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MonitorPeriod.entries.forEach { option ->
+                            FilterChip(
+                                selected = localPeriod == option,
+                                onClick = { localPeriod = option },
+                                label = { Text(option.labelRu) },
+                                modifier = Modifier.testTag("traffic_period_${option.name}")
+                            )
+                        }
+                    }
+                    TrafficHistoryChart(samples = periodSamples)
+                    KeyValueRow(
+                        "Принято за период",
+                        if (totals.sampleCount == 0) "Нет данных" else NetworkUtils.formatBytes(totals.downloadBytes),
+                        monospaceValue = totals.sampleCount > 0
+                    )
+                    KeyValueRow(
+                        "Отправлено за период",
+                        if (totals.sampleCount == 0) "Нет данных" else NetworkUtils.formatBytes(totals.uploadBytes)
+                    )
+                    KeyValueRow("Измерений", totals.sampleCount.toString())
+                    if (localHistory.isNotEmpty()) {
+                        TextButton(
+                            onClick = onResetLocalHistory,
+                            modifier = Modifier.testTag("traffic_reset_local_button")
+                        ) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Сбросить локальную историю", color = TextSecondary)
+                        }
+                    }
+                }
             }
         }
 

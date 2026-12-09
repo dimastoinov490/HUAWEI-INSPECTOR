@@ -70,6 +70,8 @@ fun MoreScreen(
     onOpenWifi: () -> Unit = {},
     onOpenRepeater: () -> Unit = {},
     onOpenNetwork: () -> Unit = {},
+    onOpenLteMonitor: (() -> Unit)? = null,
+    onOpenDevices: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -87,6 +89,8 @@ fun MoreScreen(
         QuickLink("Гостевая сеть и MAC-фильтр", "гостевая guest mac фильтр", "Wi-Fi", Icons.Filled.Wifi, onOpenWifi),
         QuickLink("Wi-Fi репитер", "репитер repeater расширитель сканирование профили", "Подключение", Icons.Filled.Radar, onOpenRepeater),
         QuickLink("SIM, сеть и оператор", "sim сим оператор plmn lte режим сети band", "Мобильная сеть", Icons.Filled.SimCard, onOpenNetwork),
+        QuickLink("LTE-монитор и история сигнала", "lte сигнал rsrp rsrq sinr история график монитор", "Открыть", Icons.Filled.MonitorHeart, onOpenLteMonitor ?: {}),
+        QuickLink("Подключённые устройства", "клиенты устройства wifi host mac dhcp список", "Открыть", Icons.Filled.Wifi, onOpenDevices ?: {}),
         QuickLink("LED-индикатор и автоперезагрузка", "led индикатор светодиод перезагрузка reboot", "Настройки устройства", Icons.Filled.DeveloperBoard, onOpenDevice),
         QuickLink("SMS-сообщения", "sms сообщения смс", "Открыть", Icons.Filled.Email, onOpenSms ?: {}),
         QuickLink("NAT, SIP ALG, HTTPS Remote", "nat sip alg https удалённый порты dhcp dmz upnp", "Инструменты", Icons.Filled.Build, onOpenRouterTools ?: {}),
@@ -259,6 +263,30 @@ fun MoreScreen(
                             valueColor = CyanAccent,
                             onClick = onOpenResearch,
                             testTag = "more_research_row"
+                        )
+                    }
+                    if (onOpenLteMonitor != null) {
+                        HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                        SettingsRow(
+                            icon = Icons.Filled.MonitorHeart,
+                            title = "LTE-монитор и история сигнала",
+                            value = "RSRP • RSRQ • SINR • графики",
+                            iconTint = CyanAccent,
+                            valueColor = CyanAccent,
+                            onClick = onOpenLteMonitor,
+                            testTag = "more_lte_monitor_row"
+                        )
+                    }
+                    if (onOpenDevices != null) {
+                        HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                        SettingsRow(
+                            icon = Icons.Filled.Wifi,
+                            title = "Подключённые устройства",
+                            value = "Клиенты • история появлений",
+                            iconTint = PurpleAccent,
+                            valueColor = CyanAccent,
+                            onClick = onOpenDevices,
+                            testTag = "more_devices_row"
                         )
                     }
                     if (onOpenFirmware != null) {

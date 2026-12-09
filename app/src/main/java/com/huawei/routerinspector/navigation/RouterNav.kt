@@ -85,6 +85,8 @@ import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
 import com.huawei.routerinspector.ui.firmware.FirmwareManagerScreen
 import com.huawei.routerinspector.ui.more.EventLogScreen
 import com.huawei.routerinspector.ui.more.MoreScreen
+import com.huawei.routerinspector.ui.monitor.ConnectedDevicesScreen
+import com.huawei.routerinspector.ui.monitor.LteMonitorScreen
 import com.huawei.routerinspector.ui.more.SmsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
 import com.huawei.routerinspector.ui.settings.SettingsScreen
@@ -114,6 +116,8 @@ const val ROUTE_ROUTER_TOOLS = "router_tools"
 const val ROUTE_SMS = "sms"
 const val ROUTE_EVENT_LOG = "event_log"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_LTE_MONITOR = "lte_monitor"
+const val ROUTE_DEVICES = "devices"
 
 private data class NavDestinationItem(
     val route: String,
@@ -170,7 +174,9 @@ private val moreSectionRoutes = setOf(
     ROUTE_ROUTER_TOOLS,
     ROUTE_SMS,
     ROUTE_EVENT_LOG,
-    ROUTE_SETTINGS
+    ROUTE_SETTINGS,
+    ROUTE_LTE_MONITOR,
+    ROUTE_DEVICES
 )
 
 @Composable
@@ -201,6 +207,14 @@ fun RouterInspectorApp(
     val firmwareAnalysis by viewModel.firmwareAnalysis.collectAsStateWithLifecycle()
     val firmwareHistory by viewModel.firmwareHistory.collectAsStateWithLifecycle()
     val isAnalyzingFirmware by viewModel.isAnalyzingFirmware.collectAsStateWithLifecycle()
+    val firmwareComparison by viewModel.firmwareComparison.collectAsStateWithLifecycle()
+    val signalSamples by viewModel.signalSamples.collectAsStateWithLifecycle()
+    val signalEvents by viewModel.signalEvents.collectAsStateWithLifecycle()
+    val signalLastSampleAt by viewModel.signalLastSampleAt.collectAsStateWithLifecycle()
+    val monitorInterval by viewModel.monitorInterval.collectAsStateWithLifecycle()
+    val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
+    val clientUpdate by viewModel.clientUpdate.collectAsStateWithLifecycle()
+    val clientEvents by viewModel.clientEvents.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -488,7 +502,9 @@ fun RouterInspectorApp(
                                     isControlBusy = controlState.isBusy,
                                     trafficSettings = controlState.trafficSettings,
                                     onUpdateTrafficSettings = viewModel::updateTrafficSettings,
-                                    onClearTrafficStats = viewModel::clearTrafficStats
+                                    onClearTrafficStats = viewModel::clearTrafficStats,
+                                    localHistory = trafficHistory,
+                                    onResetLocalHistory = viewModel::resetLocalTrafficHistory
                                 )
                             }
                             composable(ROUTE_MORE) {
@@ -508,7 +524,9 @@ fun RouterInspectorApp(
                                     onOpenFirmware = { navController.navigate(ROUTE_FIRMWARE) },
                                     onOpenWifi = { navigateToTopLevel(ROUTE_WIFI) },
                                     onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) },
-                                    onOpenNetwork = { navigateToTopLevel(ROUTE_NETWORK) }
+                                    onOpenNetwork = { navigateToTopLevel(ROUTE_NETWORK) },
+                                    onOpenLteMonitor = { navController.navigate(ROUTE_LTE_MONITOR) },
+                                    onOpenDevices = { navController.navigate(ROUTE_DEVICES) }
                                 )
                             }
                             composable(ROUTE_DEVICE) {
@@ -583,8 +601,42 @@ fun RouterInspectorApp(
                                     analysis = firmwareAnalysis,
                                     isAnalyzing = isAnalyzingFirmware,
                                     history = firmwareHistory,
+                                    comparison = firmwareComparison,
                                     onAnalyzeDocument = viewModel::analyzeFirmwareDocument,
+                                    onCompareDocument = viewModel::compareFirmwareDocument,
+                                    onClearComparison = viewModel::clearFirmwareComparison,
+                                    onCancelAnalysis = viewModel::cancelFirmwareAnalysis,
                                     onClearHistory = viewModel::clearFirmwareHistory,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_LTE_MONITOR) {
+                                LteMonitorScreen(
+                                    snapshot = snapshot,
+                                    samples = signalSamples,
+                                    events = signalEvents,
+                                    interval = monitorInterval,
+                                    lastSampleAtMillis = signalLastSampleAt,
+                                    onIntervalSelected = viewModel::setMonitorInterval,
+                                    onClearHistory = viewModel::clearSignalHistory,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_DEVICES) {
+                                ConnectedDevicesScreen(
+                                    snapshot = snapshot,
+                                    activeClients = clientUpdate.activeClients,
+                                    knownClients = clientUpdate.knownClients,
+                                    events = clientEvents,
+                                    lastUpdateMillis = if (clientUpdate.knownClients.isEmpty()) {
+                                        null
+                                    } else {
+                                        snapshot.timestampMillis
+                                    },
+                                    invalidRows = clientUpdate.invalidRows,
+                                    sourceNote = clientUpdate.sourceNote,
+                                    onRefresh = viewModel::runDiagnostics,
+                                    onClearEvents = viewModel::clearClientEvents,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
