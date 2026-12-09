@@ -11,6 +11,7 @@ enum class EvidenceLevel(val code: String, val labelRu: String) {
     CONFIRMED_IN_SOURCE("CONFIRMED IN SOURCE", "Подтверждено исходниками"),
     CONFIRMED_IN_WEBUI("CONFIRMED IN WEBUI", "Подтверждено WebUI"),
     CONFIRMED_ON_ROUTER("CONFIRMED ON ROUTER", "Подтверждено на роутере"),
+    CONFIRMED_IN_FIRMWARE_PACKAGE("CONFIRMED IN FIRMWARE PACKAGE", "Подтверждено в пакете прошивки"),
     HYPOTHESIS("HYPOTHESIS", "Гипотеза"),
     NOT_ESTABLISHED("NOT ESTABLISHED", "Не установлено"),
     UNSUPPORTED("UNSUPPORTED", "Не поддерживается")
@@ -129,7 +130,44 @@ object ApiEvidenceBook {
         path = "/api/online-update/check-new-version",
         method = "GET",
         level = EvidenceLevel.HYPOTHESIS,
-        detail = "В APK не найден. Метод и ответ не подтверждены."
+        detail = "В APK не найден. В WebUI других сборок HiLink это POST с пустым телом. " +
+            "Ответ и обязательные поля на E5576-322 не сняты."
+    )
+
+    val onlineUpdateUrlList = EndpointEvidence(
+        path = "/api/online-update/url-list",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Путь из JS других сборок HiLink. На E5576-322 не проверен."
+    )
+
+    val onlineUpdateAckNewVersion = EndpointEvidence(
+        path = "/api/online-update/ack-newversion",
+        method = "POST",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Путь из JS других сборок HiLink. Тело и смысл значения не подтверждены."
+    )
+
+    val onlineUpdateCancelDownload = EndpointEvidence(
+        path = "/api/online-update/cancel-downloading",
+        method = "POST",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Путь из JS других сборок HiLink. Есть сообщения о перезагрузке после вызова."
+    )
+
+    val deviceUploadConfigFile = EndpointEvidence(
+        path = "/api/device/uploadconfigfile",
+        method = "POST multipart",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Известен как загрузка файла конфигурации (поле configurefilename), не прошивки. " +
+            "Для E5576-322 не подтверждён."
+    )
+
+    val updateConfigDocument = EndpointEvidence(
+        path = "/config/update/config.xml",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Документ с адресом сервера обновлений в других сборках HiLink. На E5576-322 не снят."
     )
 
     // ---- SIM ------------------------------------------------------------------------------
@@ -164,12 +202,26 @@ object ApiEvidenceBook {
         wifiProfile,
         onlineUpdateStatus,
         onlineUpdateCheck,
+        onlineUpdateUrlList,
+        onlineUpdateAckNewVersion,
+        onlineUpdateCancelDownload,
+        deviceUploadConfigFile,
+        updateConfigDocument,
         simStatus,
         pinSimState
     )
 
     fun find(path: String, method: String): EndpointEvidence? =
         all.firstOrNull { it.path == path && it.method.equals(method, ignoreCase = true) }
+
+    /** Text for the Firmware Manager: what is proven about the update path and what is not. */
+    fun firmwareSummary(): String = buildString {
+        appendLine("Проверка версии: ${onlineUpdateCheck.level.code}, ${onlineUpdateStatus.level.code}.")
+        appendLine("Список компонентов: ${onlineUpdateUrlList.level.code}.")
+        appendLine("Подтверждение версии: ${onlineUpdateAckNewVersion.level.code}.")
+        appendLine("Загрузка файла конфигурации: ${deviceUploadConfigFile.level.code}.")
+        append("Локальная загрузка BIN: NOT ESTABLISHED.")
+    }
 
     /** Text for the repeater screen: what is proven and what is not. */
     fun repeaterSummary(): String = buildString {

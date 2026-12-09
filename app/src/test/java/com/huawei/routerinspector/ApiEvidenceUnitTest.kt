@@ -49,6 +49,22 @@ class ApiEvidenceUnitTest {
     }
 
     @Test
+    fun `firmware update calls stay hypotheses and local upload stays unproven`() {
+        listOf(
+            ApiEvidenceBook.onlineUpdateCheck,
+            ApiEvidenceBook.onlineUpdateUrlList,
+            ApiEvidenceBook.onlineUpdateAckNewVersion,
+            ApiEvidenceBook.onlineUpdateCancelDownload,
+            ApiEvidenceBook.deviceUploadConfigFile
+        ).forEach { entry ->
+            assertEquals(entry.path, EvidenceLevel.HYPOTHESIS, entry.level)
+        }
+        val summary = ApiEvidenceBook.firmwareSummary()
+        assertTrue(summary.contains("NOT ESTABLISHED"))
+        assertTrue(summary.contains("Локальная загрузка BIN"))
+    }
+
+    @Test
     fun `summary names every repeater status`() {
         val summary = ApiEvidenceBook.repeaterSummary()
         assertTrue(summary.contains("NOT ESTABLISHED"))
