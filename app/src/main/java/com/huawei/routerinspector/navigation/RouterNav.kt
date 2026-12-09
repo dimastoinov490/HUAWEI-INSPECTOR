@@ -616,6 +616,7 @@ fun RouterInspectorApp(
                                     samples = signalSamples,
                                     events = signalEvents,
                                     interval = monitorInterval,
+                                    refreshIntervalLabel = refreshInterval.labelRu,
                                     lastSampleAtMillis = signalLastSampleAt,
                                     onIntervalSelected = viewModel::setMonitorInterval,
                                     onClearHistory = viewModel::clearSignalHistory,
@@ -625,16 +626,8 @@ fun RouterInspectorApp(
                             composable(ROUTE_DEVICES) {
                                 ConnectedDevicesScreen(
                                     snapshot = snapshot,
-                                    activeClients = clientUpdate.activeClients,
-                                    knownClients = clientUpdate.knownClients,
+                                    update = clientUpdate,
                                     events = clientEvents,
-                                    lastUpdateMillis = if (clientUpdate.knownClients.isEmpty()) {
-                                        null
-                                    } else {
-                                        snapshot.timestampMillis
-                                    },
-                                    invalidRows = clientUpdate.invalidRows,
-                                    sourceNote = clientUpdate.sourceNote,
                                     onRefresh = viewModel::runDiagnostics,
                                     onClearEvents = viewModel::clearClientEvents,
                                     onBack = { navController.popBackStack() }

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.monitor.ClientEntry
 import com.huawei.routerinspector.monitor.ClientEvent
+import com.huawei.routerinspector.monitor.ClientUpdate
 import com.huawei.routerinspector.ui.components.CardSpacing
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
@@ -58,12 +59,8 @@ import java.util.Locale
 @Composable
 fun ConnectedDevicesScreen(
     snapshot: DiagnosticSnapshot,
-    activeClients: List<ClientEntry>,
-    knownClients: List<ClientEntry>,
+    update: ClientUpdate,
     events: List<ClientEvent>,
-    lastUpdateMillis: Long?,
-    invalidRows: Int,
-    sourceNote: String,
     onRefresh: () -> Unit,
     onClearEvents: () -> Unit,
     onBack: () -> Unit,
@@ -71,6 +68,12 @@ fun ConnectedDevicesScreen(
 ) {
     val palette = LocalInspectorPalette.current
     val wifi = snapshot.wifiInfo
+    val activeClients = update.activeClients
+    val knownClients = update.knownClients
+    val unknownClients = update.unknownClients
+    val lastUpdateMillis = update.lastUpdateMillis
+    val invalidRows = update.invalidRows
+    val sourceNote = update.sourceNote
 
     BackHandler { onBack() }
 
@@ -120,14 +123,24 @@ fun ConnectedDevicesScreen(
                         lastUpdateMillis?.let { formatDateTime(it) } ?: "нет данных"
                     )
                     KeyValueRow("Клиентов Wi-Fi", wifi.connectedClientsCount?.toString() ?: "Не подтверждено")
-                    KeyValueRow("Активных в списке", activeClients.size.toString())
+                    KeyValueRow("Активных (подтверждено)", activeClients.size.toString())
+                    KeyValueRow("Состояние неизвестно", unknownClients.size.toString())
                     KeyValueRow("Известных устройств", knownClients.size.toString())
+                    if (update.absentFromAnswer > 0) {
+                        KeyValueRow("Нет в последнем ответе", update.absentFromAnswer.toString())
+                    }
                     if (invalidRows > 0) {
                         KeyValueRow("Строк с ошибкой MAC", invalidRows.toString())
                     }
                     Text(
+                        text = update.stateNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (update.answerUsable) TextSecondary else StatusWarning
+                    )
+                    Text(
                         text = "DHCP-аренда и активное Wi-Fi-подключение — разные вещи. " +
-                            "Приложение показывает поле статуса роутера и не считает аренду подключением.",
+                            "Активным считается только устройство, чьё подключение подтверждено полем " +
+                            "статуса или полным списком роутера.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -141,15 +154,20 @@ fun ConnectedDevicesScreen(
                     SectionHeader(
                         title = "Активные клиенты",
                         icon = Icons.Filled.Devices,
-                        subtitle = if (activeClients.isEmpty()) "Роутер не вернул активных клиентов" else null
+                        subtitle = if (activeClients.isEmpty()) "Нет подтверждённых подключений" else null
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     if (activeClients.isEmpty()) {
                         Text(
-                            text = if (wifi.clientsApiStatus.labelRu == "Подключено" || wifi.available) {
-                                "Список пуст. Возможно, клиентов нет или интерфейс не поддерживается."
-                            } else {
-                                "Нужен вход в WebUI: список клиентов закрыт до авторизации."
+                            text = when {
+                                !update.answerUsable ->
+                                    "Список клиентов не пришёл. Это не значит, что устройств нет."
+                                wifi.clientsApiStatus.labelRu == "Подключено" || wifi.available ->
+                                    "В ответе роутера нет ни одного подтверждённого подключения. " +
+                                        "Пустой список и неизвестный статус выглядят одинаково, поэтому " +
+                                        "приложение не пишет «0 устройств»."
+                                else ->
+                                    "Нужен вход в WebUI: список клиентов закрыт до авторизации."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
@@ -163,6 +181,37 @@ fun ConnectedDevicesScreen(
                                 )
                             }
                             ClientRow(client, active = true)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (unknownClients.isNotEmpty()) {
+            item {
+                InspectorCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionHeader(
+                            title = "Состояние неизвестно",
+                            icon = Icons.Filled.Devices,
+                            subtitle = "Роутер не дал читаемого статуса",
+                            accentColor = StatusWarning
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Эти устройства есть в ответе роутера, но их подключение не " +
+                                "подтверждено. Приложение не считает их активными и не создаёт события.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        unknownClients.forEachIndexed { index, client ->
+                            if (index > 0) {
+                                HorizontalDivider(
+                                    color = palette.borderSubtle.copy(alpha = 0.5f),
+                                    modifier = Modifier.padding(vertical = 6.dp)
+                                )
+                            }
+                            ClientRow(client, active = false)
                         }
                     }
                 }
@@ -294,6 +343,15 @@ private fun ClientRow(client: ClientEntry, active: Boolean) {
             text = "IP: ${client.ipAddress ?: "неизвестен"} • Статус: ${client.statusText ?: "не указан"}",
             style = MaterialTheme.typography.bodySmall,
             color = if (active) TextSecondary else StatusWarning
+        )
+        Text(
+            text = "Состояние: ${client.stateLabel}",
+            style = MaterialTheme.typography.labelSmall,
+            color = when (client.state) {
+                com.huawei.routerinspector.monitor.ClientState.ACTIVE -> StatusSuccess
+                com.huawei.routerinspector.monitor.ClientState.INACTIVE -> StatusWarning
+                else -> TextSecondary
+            }
         )
         Text(
             text = "Первое появление: ${formatDateTime(client.firstSeenMillis)} • " +

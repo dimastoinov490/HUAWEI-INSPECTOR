@@ -89,18 +89,20 @@ class Wave2ClientMonitorUnitTest {
         val monitor = ClientMonitor()
         val mac = "aa:bb:cc:dd:ee:02"
 
-        val first = monitor.update(1_000L, listOf(row(mac, name = "Tablet")))
+        val other = row("aa:bb:cc:dd:ee:0b", name = "TV", active = false)
+        val first = monitor.update(1_000L, listOf(row(mac, name = "Tablet"), other))
         assertEquals(ClientEventType.APPEARED, first.events.single().type)
 
-        val second = monitor.update(2_000L, listOf(row(mac, name = "Tablet")))
+        val second = monitor.update(2_000L, listOf(row(mac, name = "Tablet"), other))
         assertTrue(second.events.isEmpty())
 
-        val third = monitor.update(3_000L, emptyList())
+        // A non-empty answer without the device is a real disappearance.
+        val third = monitor.update(3_000L, listOf(other))
         assertEquals(ClientEventType.DISAPPEARED, third.events.single().type)
         assertTrue(third.activeClients.isEmpty())
-        assertEquals(1, third.knownClients.size)
+        assertEquals(2, third.knownClients.size)
 
-        val fourth = monitor.update(4_000L, listOf(row(mac, name = "Tablet")))
+        val fourth = monitor.update(4_000L, listOf(row(mac, name = "Tablet"), other))
         assertEquals(ClientEventType.RETURNED, fourth.events.single().type)
         assertEquals(1, fourth.activeClients.size)
 
@@ -124,6 +126,7 @@ class Wave2ClientMonitorUnitTest {
         assertTrue(update.activeClients.isEmpty())
         assertTrue(update.knownClients.isEmpty())
         assertTrue(update.events.isEmpty())
+        assertEquals(false, update.answerUsable)
     }
 
     @Test

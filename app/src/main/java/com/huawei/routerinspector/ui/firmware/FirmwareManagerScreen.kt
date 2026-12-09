@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -50,8 +51,11 @@ import com.huawei.routerinspector.firmware.FirmwareCheck
 import com.huawei.routerinspector.firmware.FirmwareComparisonResult
 import com.huawei.routerinspector.firmware.FirmwareHistoryEntry
 import com.huawei.routerinspector.firmware.FirmwarePartition
+import com.huawei.routerinspector.firmware.FirmwareDeviceContext
+import com.huawei.routerinspector.firmware.FirmwareReportExporter
 import com.huawei.routerinspector.firmware.FirmwareResearchNotes
 import com.huawei.routerinspector.firmware.FirmwareVerdict
+import com.huawei.routerinspector.firmware.RecoveryResearch
 import com.huawei.routerinspector.firmware.UpdateMechanismResearch
 import com.huawei.routerinspector.firmware.UpdateStepStatus
 import com.huawei.routerinspector.hilink.ApiEvidenceBook
@@ -96,6 +100,22 @@ fun FirmwareManagerScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
+    val context = LocalContext.current
+    fun exportReport() {
+        val current = analysis ?: return
+        val device = FirmwareDeviceContext(
+            model = snapshot.deviceInfo.model.value,
+            firmwareVersion = snapshot.deviceInfo.firmwareVersion.value,
+            webUiVersion = snapshot.deviceInfo.webUiVersion.value
+        )
+        val report = FirmwareReportExporter.text(current, device, comparison)
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "Отчёт о прошивке ${current.file.fileName}")
+            putExtra(android.content.Intent.EXTRA_TEXT, report)
+        }
+        context.startActivity(android.content.Intent.createChooser(intent, "Экспорт отчёта"))
+    }
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(onAnalyzeDocument) }
@@ -275,6 +295,46 @@ fun FirmwareManagerScreen(
                                 text = error,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StatusError
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { exportReport() },
+                            modifier = Modifier.testTag("firmware_export_report_button")
+                        ) {
+                            Text("Экспорт отчёта")
+                        }
+                    }
+                }
+            }
+
+            item {
+                InspectorCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SectionHeader(
+                            title = "Найденные сигнатуры",
+                            icon = Icons.Filled.Memory,
+                            subtitle = "Совпадение байт не доказывает рабочий компонент"
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        if (result.signatures.isEmpty()) {
+                            Text(
+                                text = "Известные сигнатуры не найдены.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        } else {
+                            result.signatures.take(20).forEach { hit ->
+                                KeyValueRow(
+                                    hit.name,
+                                    "смещение ${hit.offset}",
+                                    monospaceValue = true
+                                )
+                            }
+                            Text(
+                                text = "Показано до 20 из ${result.signatures.size}. " +
+                                    "Это только найденные байты, не подтверждённая структура.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
                             )
                         }
                     }
@@ -463,6 +523,49 @@ fun FirmwareManagerScreen(
 
         item {
             InspectorCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeader(
+                        title = "Восстановление",
+                        icon = Icons.Filled.Security,
+                        accentColor = StatusWarning,
+                        subtitle = "Кнопок восстановления нет"
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    RecoveryResearch.options.forEach { option ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = option.name,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = option.level.code,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = when (option.level) {
+                                    com.huawei.routerinspector.hilink.EvidenceLevel.CONFIRMED_IN_SOURCE -> StatusSuccess
+                                    com.huawei.routerinspector.hilink.EvidenceLevel.UNSUPPORTED -> StatusError
+                                    else -> StatusWarning
+                                }
+                            )
+                            Text(
+                                text = option.detail + (option.needs?.let { " Нужно: $it" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
+                    Text(
+                        text = RecoveryResearch.conclusion,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning
+                    )
+                }
+            }
+        }
+
+        item {
+            InspectorCard {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeader(
                         title = "Передача прошивки",
@@ -548,6 +651,17 @@ fun FirmwareManagerScreen(
                         )
                     }
                 }
+            }
+        }
+
+        item {
+            InspectorCard {
+                Text(
+                    text = "Локальная библиотека хранит только результаты проверки: имя, размер, " +
+                        "SHA-256, версию и статус. Сами BIN-файлы приложение не копирует и не хранит.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
             }
         }
     }

@@ -156,7 +156,7 @@ object UpdateMechanismResearch {
     /** The exact answers that the wave 2 report must give. */
     fun researchAnswers(): List<Pair<String, String>> = listOf(
         "Как штатный роутер принимает обновления?" to
-            "Не установлено для E5576-322. Известны только общие шаги и пути online-update из каталога.",
+            "Не установлено для E5576-322. Известны только шаги и пути online-update из каталога.",
         "Как проверяет BIN?" to
             "CRC-16 в контейнере подтверждён структурой Balong. Проверка подписи и модели вероятна, " +
                 "но место и алгоритм не подтверждены.",
@@ -177,4 +177,55 @@ object UpdateMechanismResearch {
             "Снятый WebUI E5576-322, оригинальный BIN E5576-322, журнал штатного обновления и " +
                 "read-only ответы online-update на этой модели."
     )
+}
+
+/**
+ * Recovery options for a failed update.
+ *
+ * No recovery button exists in the app. Every option below is a fact about the device family, and
+ * each one needs hardware or a confirmed bootloader mode that this project has not seen.
+ */
+data class RecoveryOption(
+    val name: String,
+    val level: EvidenceLevel,
+    val detail: String,
+    val needs: String?
+)
+
+object RecoveryResearch {
+
+    val options: List<RecoveryOption> = listOf(
+        RecoveryOption(
+            name = "Сброс через WebUI",
+            level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+            detail = "Приложение знает путь /api/device/restore (сброс настроек). Это НЕ восстановление " +
+                "прошивки: сброс настроек не возвращает повреждённый раздел.",
+            needs = null
+        ),
+        RecoveryOption(
+            name = "Режим восстановления (recovery)",
+            level = EvidenceLevel.NOT_ESTABLISHED,
+            detail = "Для E5576-322 в этом проекте не подтверждён ни режим, ни способ входа в него.",
+            needs = "Документация загрузчика или снятая последовательность включения."
+        ),
+        RecoveryOption(
+            name = "USB-канал / сервисный интерфейс",
+            level = EvidenceLevel.UNSUPPORTED,
+            detail = "Нет подтверждённого режима загрузки по USB для E5576-322. Обход Secure Boot запрещён.",
+            needs = "Официальная сервисная документация. Приложение не пишет в загрузчик."
+        ),
+        RecoveryOption(
+            name = "Аппаратный программатор (SPI/eMMC дамп)",
+            level = EvidenceLevel.NOT_ESTABLISHED,
+            detail = "Восстановление возможно только при наличии полного дампа и доступа к плате. " +
+                "Это не функция приложения.",
+            needs = "Разбор устройства, программатор, полный дамп рабочей платы."
+        )
+    )
+
+    val conclusion: String =
+        "Подтверждённого программного восстановления прошивки E5576-322 нет. Сброс настроек не " +
+            "восстанавливает прошивку. Кнопок восстановления в приложении нет."
+
+    fun summaryLines(): List<String> = options.map { "${it.name}: ${it.level.code}" } + conclusion
 }

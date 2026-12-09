@@ -19,11 +19,13 @@ import com.huawei.routerinspector.firmware.FileFirmwareHistoryStore
 import com.huawei.routerinspector.firmware.FileFirmwareRepository
 import com.huawei.routerinspector.firmware.FirmwareAnalysisResult
 import com.huawei.routerinspector.firmware.FirmwareAnalyzer
+import com.huawei.routerinspector.firmware.FirmwareByteSource
 import com.huawei.routerinspector.firmware.FirmwareComparison
 import com.huawei.routerinspector.firmware.FirmwareComparisonResult
 import com.huawei.routerinspector.firmware.FirmwareDeviceContext
 import com.huawei.routerinspector.firmware.FirmwareHashCalculator
 import com.huawei.routerinspector.firmware.FirmwareHistoryEntry
+import com.huawei.routerinspector.firmware.FirmwareStreamAnalyzer
 import com.huawei.routerinspector.monitor.ClientEvent
 import com.huawei.routerinspector.monitor.ClientEventStore
 import com.huawei.routerinspector.monitor.ClientMonitor
@@ -193,6 +195,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     private var firmwareAnalysisJob: Job? = null
 
     init {
+        runCatching { clientMonitor.restoreEvents(clientEventStore.load()) }
         val rememberEnabled = repository.isRememberCredentialsEnabled()
         _rememberCredentials.value = rememberEnabled
         if (rememberEnabled) {
@@ -678,6 +681,13 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         _firmwareComparison.value = null
     }
 
+    /**
+     * Reads and analyses one local file.
+     *
+     * When the size is not in the metadata, the file is scanned as a stream first. Only a small
+     * file may then be read into memory for the full partition pass; a large one keeps the
+     * head-only result. The app never allocates memory for a file of unknown size.
+     */
     private suspend fun readFirmwareResult(uri: Uri): FirmwareAnalysisResult {
         val resolver = getApplication<Application>().contentResolver
         val document = describeDocument(resolver, uri)
@@ -687,23 +697,51 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             webUiVersion = snapshot.value.deviceInfo.webUiVersion.value
         )
         return withContext(Dispatchers.IO) {
-            if (document.second > FirmwareAnalyzer.MAX_ANALYSIS_BYTES) {
-                val sha = resolver.openInputStream(uri)?.use { FirmwareHashCalculator.sha256Hex(it) }
-                val head = resolver.openInputStream(uri)?.use {
-                    FirmwareHashCalculator.readHead(it, 64L * 1024L)
-                }
-                ensureActive()
-                if (sha.isNullOrBlank() || head == null) {
-                    throw IllegalStateException("Не удалось прочитать файл. Выберите файл заново.")
-                }
-                firmwareAnalyzer.analyzeHeadOnly(document.first, document.second, sha, head, device)
-            } else {
+            val size = document.second
+            if (size != null && size in 1..FirmwareAnalyzer.MAX_ANALYSIS_BYTES) {
                 val bytes = readDocumentBytes(resolver, uri, FirmwareAnalyzer.MAX_ANALYSIS_BYTES + 1)
                     ?: throw IllegalStateException("Не удалось прочитать файл. Выберите файл заново.")
                 ensureActive()
                 firmwareAnalyzer.analyze(document.first, bytes, device)
+            } else {
+                val stream = FirmwareStreamAnalyzer().analyze(
+                    resolverSource(resolver, uri, document.first, size)
+                )
+                ensureActive()
+                val smallEnough = stream.scannedBytes in 1..FirmwareAnalyzer.MAX_ANALYSIS_BYTES &&
+                    !stream.truncated
+                if (smallEnough) {
+                    val bytes = readDocumentBytes(resolver, uri, FirmwareAnalyzer.MAX_ANALYSIS_BYTES + 1)
+                    if (bytes != null) {
+                        ensureActive()
+                        return@withContext firmwareAnalyzer.analyze(document.first, bytes, device)
+                    }
+                }
+                firmwareAnalyzer.analyzeHeadOnly(
+                    fileName = document.first,
+                    sizeBytes = stream.sizeBytes ?: stream.scannedBytes,
+                    sha256 = stream.sha256,
+                    head = stream.head,
+                    device = device,
+                    signatures = stream.signatures,
+                    sizeFromMetadata = stream.sizeFromMetadata
+                )
             }
         }
+    }
+
+    private fun resolverSource(
+        resolver: ContentResolver,
+        uri: Uri,
+        name: String,
+        size: Long?
+    ): FirmwareByteSource = object : FirmwareByteSource {
+        override val name: String = name
+        override val knownSizeBytes: Long? = size
+        override fun openStream(): java.io.InputStream =
+            resolver.openInputStream(uri) ?: throw IllegalStateException(
+                "Не удалось прочитать файл. Выберите файл заново."
+            )
     }
 
     fun clearFirmwareHistory() {
@@ -768,7 +806,10 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
 
         val clients = snap.wifiInfo.clients
-        if (clients.isNotEmpty()) {
+        if (clients.isEmpty()) {
+            // An absent list is not a list of zero devices: no state changes, no events.
+            _clientUpdate.value = clientMonitor.noteEmptyAnswer(timestamp)
+        } else {
             val update = clientMonitor.update(
                 timestampMillis = timestamp,
                 rows = ClientRowMapper.from(clients)
@@ -787,9 +828,14 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         return MonitorInterval.entries.firstOrNull { it.name == raw } ?: MonitorInterval.MIN_1
     }
 
-    private fun describeDocument(resolver: ContentResolver, uri: Uri): Pair<String, Long> {
+    /**
+     * Name and size from the document provider.
+     * The size is null, not zero, when the provider does not report it: an unknown size is not an
+     * empty file.
+     */
+    private fun describeDocument(resolver: ContentResolver, uri: Uri): Pair<String, Long?> {
         var name = uri.lastPathSegment ?: "firmware.bin"
-        var size = 0L
+        var size: Long? = null
         runCatching {
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                 ?.use { cursor ->

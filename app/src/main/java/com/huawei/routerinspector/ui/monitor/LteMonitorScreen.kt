@@ -75,6 +75,7 @@ fun LteMonitorScreen(
     samples: List<SignalSample>,
     events: List<SignalEvent>,
     interval: MonitorInterval,
+    refreshIntervalLabel: String,
     lastSampleAtMillis: Long?,
     onIntervalSelected: (MonitorInterval) -> Unit,
     onClearHistory: () -> Unit,
@@ -269,6 +270,13 @@ fun LteMonitorScreen(
                             "дополнительных запросов к роутеру.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
+                    )
+                    Text(
+                        text = "Фактическая частота зависит от интервала обновления диагностики: " +
+                            "сейчас $refreshIntervalLabel. Выбранный интервал записи только ограничивает её " +
+                            "сверху: запись не идёт чаще опроса, поэтому непрерывной телеметрии нет.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning
                     )
                 }
             }

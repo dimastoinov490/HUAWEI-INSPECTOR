@@ -48,8 +48,11 @@ enum class FirmwareVerdict(val label: String) {
  * this wave never returns it: no signature and no install path are confirmed for E5576-322.
  */
 enum class FirmwareCompatibilityStatus(val labelRu: String) {
+    /** Needs a verified signature and a confirmed install path. Never returned today. */
     CONFIRMED("Совместимость подтверждена"),
+    PARTIALLY_CONFIRMED("Совместимость частично подтверждена"),
     LIKELY("Совместимость вероятна, но не доказана"),
+    NOT_ESTABLISHED("Совместимость не установлена"),
     MODEL_MISMATCH("Модель не совпадает"),
     PLATFORM_MISMATCH("Платформа не совпадает"),
     VERSION_UNKNOWN("Версия неизвестна"),
@@ -114,7 +117,9 @@ data class FirmwareFileInfo(
     /** Hex view of the file head. Null when the file was not read. */
     val headHex: String? = null,
     /** False when only the head was read (large file). */
-    val analyzedFully: Boolean = true
+    val analyzedFully: Boolean = true,
+    /** False when the size came from the stream, not from the file metadata. */
+    val sizeFromMetadata: Boolean = true
 )
 
 /** One statement of the report. [passed] = null means "not proven either way". */
@@ -133,7 +138,11 @@ data class FirmwareAnalysisResult(
     val checks: List<FirmwareCheck>,
     val warnings: List<String>,
     val error: String? = null,
-    val status: FirmwareCompatibilityStatus = FirmwareCompatibilityStatus.INSUFFICIENT_DATA
+    val status: FirmwareCompatibilityStatus = FirmwareCompatibilityStatus.INSUFFICIENT_DATA,
+    /** Formats found by magic bytes. A hit is not a working component. */
+    val signatures: List<FirmwareSignatureHit> = emptyList(),
+    /** False when the file was read as a stream and the size is not from the metadata. */
+    val sizeKnownFromMetadata: Boolean = true
 )
 
 /** Device values that compatibility is checked against. */

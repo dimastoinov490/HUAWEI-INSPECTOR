@@ -12,7 +12,8 @@ import java.security.MessageDigest
 class FirmwareAnalyzer(
     private val parser: FirmwareBinParser = FirmwareBinParser(),
     private val compatibilityChecker: FirmwareCompatibilityChecker = FirmwareCompatibilityChecker(),
-    private val maxAnalysisBytes: Long = MAX_ANALYSIS_BYTES
+    private val maxAnalysisBytes: Long = MAX_ANALYSIS_BYTES,
+    private val statusEvaluator: FirmwareCompatibilityEvaluator = FirmwareCompatibilityEvaluator()
 ) {
 
     fun analyze(
@@ -70,15 +71,24 @@ class FirmwareAnalyzer(
 
         val packageInfo = parser.parse(bytes)
         val compatibility = compatibilityChecker.check(fileName, packageInfo, device)
+        val signatures = FirmwareSignatures.scan(bytes, limit = minOf(bytes.size, SIGNATURE_SCAN_BYTES))
+        val report = statusEvaluator.evaluate(
+            fileName = fileName,
+            fileSizeBytes = size,
+            packageInfo = packageInfo,
+            device = device,
+            signatures = signatures
+        )
 
         return FirmwareAnalysisResult(
             file = file,
             packageInfo = packageInfo,
             verdict = compatibility.verdict,
-            verdictReason = compatibility.reason,
+            verdictReason = report.reason,
             checks = compatibility.checks,
             warnings = compatibility.warnings,
-            status = deriveStatus(compatibility, packageInfo)
+            status = report.status,
+            signatures = signatures
         )
     }
 
@@ -93,7 +103,9 @@ class FirmwareAnalyzer(
         sizeBytes: Long,
         sha256: String,
         head: ByteArray,
-        device: FirmwareDeviceContext
+        device: FirmwareDeviceContext,
+        signatures: List<FirmwareSignatureHit> = emptyList(),
+        sizeFromMetadata: Boolean = true
     ): FirmwareAnalysisResult {
         val magic = if (head.size > FirmwareBinParser.PREFIX_BYTES + 4) {
             FirmwareHexDump.magicText(head.copyOfRange(FirmwareBinParser.PREFIX_BYTES, FirmwareBinParser.PREFIX_BYTES + 4))
@@ -140,6 +152,30 @@ class FirmwareAnalyzer(
                 passed = null
             )
         }
+        if (signatures.isNotEmpty()) {
+            checks += FirmwareCheck(
+                title = "Найденные сигнатуры",
+                detail = signatures.take(8).joinToString(", ") { "${it.name} @ ${it.offset}" } +
+                    " • всего ${signatures.size}",
+                level = EvidenceLevel.CONFIRMED_IN_FIRMWARE_PACKAGE,
+                passed = true
+            )
+        } else {
+            checks += FirmwareCheck(
+                title = "Найденные сигнатуры",
+                detail = "Известные сигнатуры не найдены.",
+                level = EvidenceLevel.NOT_ESTABLISHED,
+                passed = null
+            )
+        }
+        if (!sizeFromMetadata) {
+            checks += FirmwareCheck(
+                title = "Размер файла",
+                detail = "Источник не сообщил размер. Файл прочитан потоком, лимит памяти соблюдён.",
+                level = EvidenceLevel.NOT_ESTABLISHED,
+                passed = null
+            )
+        }
 
         return FirmwareAnalysisResult(
             file = FirmwareFileInfo(
@@ -147,7 +183,8 @@ class FirmwareAnalyzer(
                 sizeBytes = sizeBytes,
                 sha256 = sha256,
                 headHex = FirmwareHexDump.format(head),
-                analyzedFully = false
+                analyzedFully = false,
+                sizeFromMetadata = sizeFromMetadata
             ),
             packageInfo = null,
             verdict = FirmwareVerdict.UNKNOWN,
@@ -157,7 +194,9 @@ class FirmwareAnalyzer(
                 "CRC и разделы не проверены: файл слишком большой.",
                 "Проверка подписи не выполнена."
             ),
-            status = FirmwareCompatibilityStatus.INSUFFICIENT_DATA
+            status = FirmwareCompatibilityStatus.INSUFFICIENT_DATA,
+            signatures = signatures,
+            sizeKnownFromMetadata = sizeFromMetadata
         )
     }
 
@@ -198,6 +237,9 @@ class FirmwareAnalyzer(
     companion object {
         /** 128 MiB: larger than a known E5576 full package, small enough for one byte array. */
         const val MAX_ANALYSIS_BYTES = 128L * 1024 * 1024
+
+        /** The signature scan of a parsed file reads the first 1 MiB only, for speed. */
+        const val SIGNATURE_SCAN_BYTES = 1024 * 1024
 
         fun sha256Hex(bytes: ByteArray): String =
             MessageDigest.getInstance("SHA-256")

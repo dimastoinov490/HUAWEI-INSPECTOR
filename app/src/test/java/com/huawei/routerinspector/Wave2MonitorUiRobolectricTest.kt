@@ -14,6 +14,7 @@ import com.huawei.routerinspector.models.WifiInfo
 import com.huawei.routerinspector.monitor.ClientEntry
 import com.huawei.routerinspector.monitor.ClientEvent
 import com.huawei.routerinspector.monitor.ClientEventType
+import com.huawei.routerinspector.monitor.ClientUpdate
 import com.huawei.routerinspector.monitor.MonitorInterval
 import com.huawei.routerinspector.monitor.SignalHistoryTools
 import com.huawei.routerinspector.monitor.SignalSample
@@ -53,6 +54,7 @@ class Wave2MonitorUiRobolectricTest {
                         samples = emptyList(),
                         events = emptyList(),
                         interval = MonitorInterval.MIN_1,
+                        refreshIntervalLabel = "60 сек",
                         lastSampleAtMillis = null,
                         onIntervalSelected = {},
                         onClearHistory = {},
@@ -91,6 +93,7 @@ class Wave2MonitorUiRobolectricTest {
                         samples = periodSamples,
                         events = SignalHistoryTools.events(periodSamples),
                         interval = MonitorInterval.MIN_5,
+                        refreshIntervalLabel = "60 сек",
                         lastSampleAtMillis = periodSamples.last().timestampMillis,
                         onIntervalSelected = {},
                         onClearHistory = {},
@@ -117,7 +120,8 @@ class Wave2MonitorUiRobolectricTest {
             ipAddress = "192.168.8.100",
             connectionType = "Wi-Fi",
             statusText = "Подключено",
-            active = true,
+            state = com.huawei.routerinspector.monitor.ClientState.ACTIVE,
+            stateSource = com.huawei.routerinspector.monitor.ClientStateSource.ROUTER_FIELD,
             firstSeenMillis = 1_700_000_000_000L,
             lastSeenMillis = 1_700_000_100_000L
         )
@@ -132,12 +136,15 @@ class Wave2MonitorUiRobolectricTest {
                 HuaweiRouterInspectorTheme {
                     ConnectedDevicesScreen(
                         snapshot = DiagnosticSnapshot(wifiInfo = WifiInfo(available = true, connectedClientsCount = 1)),
-                        activeClients = listOf(client),
-                        knownClients = listOf(client),
+                        update = ClientUpdate(
+                            activeClients = listOf(client),
+                            knownClients = listOf(client),
+                            events = listOf(event),
+                            invalidRows = 0,
+                            sourceNote = "Ответ роутера: /api/wlan/host-list",
+                            lastUpdateMillis = 1_700_000_100_000L
+                        ),
                         events = listOf(event),
-                        lastUpdateMillis = 1_700_000_100_000L,
-                        invalidRows = 0,
-                        sourceNote = "Ответ роутера: /api/wlan/host-list",
                         onRefresh = {},
                         onClearEvents = {},
                         onBack = {}
@@ -164,12 +171,15 @@ class Wave2MonitorUiRobolectricTest {
                 HuaweiRouterInspectorTheme {
                     ConnectedDevicesScreen(
                         snapshot = DiagnosticSnapshot(),
-                        activeClients = emptyList(),
-                        knownClients = emptyList(),
+                        update = ClientUpdate(
+                            activeClients = emptyList(),
+                            knownClients = emptyList(),
+                            events = emptyList(),
+                            invalidRows = 0,
+                            sourceNote = "Ответ роутера",
+                            answerUsable = false
+                        ),
                         events = emptyList(),
-                        lastUpdateMillis = null,
-                        invalidRows = 0,
-                        sourceNote = "Ответ роутера",
                         onRefresh = {},
                         onClearEvents = {},
                         onBack = {}
