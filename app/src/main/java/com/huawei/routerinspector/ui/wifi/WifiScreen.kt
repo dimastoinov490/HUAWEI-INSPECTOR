@@ -87,7 +87,10 @@ fun WifiScreen(
     snapshot: DiagnosticSnapshot,
     controlState: RouterControlState = RouterControlState(),
     onToggleWifi: (Boolean) -> Unit = {},
-    onUpdateWifiSettings: (ssid: String, password: String?, hidden: Boolean) -> Unit = { _, _, _ -> },
+    onUpdateWifiSettings: (ssid: String, password: String?, hidden: Boolean, authMode: String, encryption: String) -> Unit =
+        { _, _, _, _, _ -> },
+    onSetWifiChannelMode: (channel: String, wifiMode: String) -> Unit = { _, _ -> },
+    onSetWpsEnabled: (Boolean) -> Unit = {},
     onToggleGuestWifi: (Boolean) -> Unit = {},
     onSetGuestWifiDuration: (Int) -> Unit = {},
     onTriggerWpsPbc: () -> Unit = {},
@@ -107,6 +110,7 @@ fun WifiScreen(
     var showMacFilterDialog by remember { mutableStateOf(false) }
     var showEditWifiDialog by remember { mutableStateOf(false) }
     var showGuestTimerDialog by remember { mutableStateOf(false) }
+    var showChannelDialog by remember { mutableStateOf(false) }
 
     if (showWifiDisableWarning) {
         WifiDisableWarningDialog(
@@ -131,12 +135,27 @@ fun WifiScreen(
         WifiEditSettingsDialog(
             initialSsid = wifi.ssid.orEmpty(),
             initialHidden = controlState.wifiPrimaryHidden == true,
+            initialAuthMode = controlState.wifiConfig?.authMode ?: wifi.securityMode,
+            initialEncryption = controlState.wifiConfig?.encryption,
             isBusy = controlState.isBusy,
-            onSave = { ssid, password, hidden ->
-                onUpdateWifiSettings(ssid, password, hidden)
+            onSave = { ssid, password, hidden, authMode, encryption ->
+                onUpdateWifiSettings(ssid, password, hidden, authMode, encryption)
                 showEditWifiDialog = false
             },
             onDismiss = { showEditWifiDialog = false }
+        )
+    }
+
+    if (showChannelDialog) {
+        WifiChannelModeDialog(
+            currentChannel = controlState.wifiConfig?.channel ?: wifi.channel,
+            currentMode = controlState.wifiConfig?.wifiMode,
+            isBusy = controlState.isBusy,
+            onSave = { channel, mode ->
+                onSetWifiChannelMode(channel, mode)
+                showChannelDialog = false
+            },
+            onDismiss = { showChannelDialog = false }
         )
     }
 
@@ -455,6 +474,51 @@ fun WifiScreen(
                             testTag = "wifi_repeater_row"
                         )
                     }
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Radio,
+                        title = "Канал и режим",
+                        value = when {
+                            !isAuthenticated -> "Требуется вход"
+                            controlState.wifiConfig?.channel == null && controlState.wifiConfig?.wifiMode == null -> "Настроить"
+                            else -> listOfNotNull(
+                                controlState.wifiConfig?.channel?.let { if (it == "0") "Авто" else it },
+                                controlState.wifiConfig?.wifiMode
+                            ).joinToString(" • ")
+                        },
+                        iconTint = CyanAccent,
+                        valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
+                        onClick = if (isAuthenticated) ({ showChannelDialog = true }) else null,
+                        testTag = "wifi_channel_mode_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Sync,
+                        title = "WPS",
+                        value = when (controlState.wpsEnabled) {
+                            true -> "Вкл"
+                            false -> "Выкл"
+                            null -> if (isAuthenticated) "—" else "Требуется вход"
+                        },
+                        iconTint = PurpleAccent,
+                        valueColor = if (isAuthenticated) TextPrimary else TextSecondary,
+                        trailing = if (isAuthenticated) {
+                            {
+                                Switch(
+                                    checked = controlState.wpsEnabled == true,
+                                    onCheckedChange = onSetWpsEnabled,
+                                    enabled = !controlState.isBusy,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = TextPrimary,
+                                        checkedTrackColor = CyanAccent,
+                                        uncheckedThumbColor = TextSecondary,
+                                        uncheckedTrackColor = palette.secondarySurface
+                                    ),
+                                    modifier = Modifier.testTag("wifi_wps_switch")
+                                )
+                            }
+                        } else null
+                    )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                     SettingsRow(
                         icon = Icons.Filled.Sync,

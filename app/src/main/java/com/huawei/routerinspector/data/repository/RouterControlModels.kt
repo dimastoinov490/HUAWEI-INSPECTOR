@@ -82,12 +82,44 @@ data class RouterActionResult(
     val message: String
 )
 
+data class WifiConfigDetails(
+    val ssid: String? = null,
+    val authMode: String? = null,
+    val encryption: String? = null,
+    val channel: String? = null,
+    val wifiMode: String? = null,
+    val hidden: Boolean? = null,
+    val wpsEnabled: Boolean? = null
+)
+
+data class PinStatusInfo(
+    val pinEnabled: Boolean? = null,
+    val pinVerified: Boolean? = null,
+    val simStatus: String? = null,
+    val remainingAttempts: Int? = null,
+    val pukRequired: Boolean = false,
+    val message: String? = null
+)
+
+data class AdvancedNetworkEntry(
+    val title: String,
+    val supported: Boolean,
+    val values: List<Pair<String, String>> = emptyList(),
+    val message: String? = null
+)
+
 data class RouterControlState(
     val mobileDataEnabled: Boolean? = null,
     val networkModeCode: String? = null,
     val guestWifiEnabled: Boolean? = null,
     val guestWifiDurationHours: Int? = null,
     val wifiPrimaryHidden: Boolean? = null,
+    val wifiConfig: WifiConfigDetails? = null,
+    val wpsEnabled: Boolean? = null,
+    val pinStatus: PinStatusInfo? = null,
+    val apnRetry: String? = null,
+    val advancedNetwork: List<AdvancedNetworkEntry> = emptyList(),
+    val updateCheckMessage: String? = null,
     val apnProfiles: List<ApnProfileEntry> = emptyList(),
     val apnFetchMessage: String? = null,
     val plmnList: List<PlmnOperatorEntry> = emptyList(),
@@ -313,4 +345,52 @@ object HiLinkControlXmlBuilders {
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
+
+    fun buildWifiSecuritySettingsXml(
+        channel: String,
+        wifiMode: String,
+        existingFields: Map<String, String> = emptyMap()
+    ): String {
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            put("WifiChannel", channel.trim().ifEmpty { "0" })
+            put("WifiMode", wifiMode.trim().ifEmpty { "802.11b/g/n" })
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildWpsSwitchXml(enabled: Boolean, existingFields: Map<String, String> = emptyMap()): String {
+        val flag = if (enabled) "1" else "0"
+        val fields = linkedMapOf<String, String>().apply {
+            putAll(existingFields)
+            when {
+                containsKey("WpsEnable") -> put("WpsEnable", flag)
+                containsKey("WPSEnable") -> put("WPSEnable", flag)
+                else -> put("WpsEnable", flag)
+            }
+        }
+        return HuaweiXmlCodec.buildRequestXml(fields)
+    }
+
+    fun buildAdminPasswordXml(currentPassword: String, newPassword: String): String =
+        HuaweiXmlCodec.buildRequestXml(
+            linkedMapOf(
+                "CurrentPassword" to currentPassword,
+                "NewPassword" to newPassword
+            )
+        )
+
+    fun buildPinOperateXml(
+        operateType: Int,
+        currentPin: String?,
+        newPin: String?,
+        puk: String?
+    ): String = HuaweiXmlCodec.buildRequestXml(
+        linkedMapOf(
+            "OperateType" to operateType.toString(),
+            "CurrentPin" to currentPin.orEmpty().trim(),
+            "NewPin" to newPin.orEmpty().trim(),
+            "Puk" to puk.orEmpty().trim()
+        )
+    )
 }

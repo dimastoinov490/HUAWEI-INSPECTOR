@@ -29,7 +29,9 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Sensors
@@ -93,6 +95,9 @@ fun NetworkScreen(
     onSelectApnProfile: (String) -> Unit = {},
     onSearchPlmn: () -> Unit = {},
     onRegisterPlmn: (manual: Boolean, numeric: String?, rat: String?) -> Unit = { _, _, _ -> },
+    onLoadPinStatus: () -> Unit = {},
+    onOperatePin: (operateType: Int, pin: String?, newPin: String?, puk: String?) -> Unit = { _, _, _, _ -> },
+    onLoadApnRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -104,6 +109,16 @@ fun NetworkScreen(
     var lteExpanded by remember { mutableStateOf(false) }
     var showApnDialog by remember { mutableStateOf(false) }
     var showPlmnDialog by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+
+    if (showPinDialog) {
+        SimPinDialog(
+            isAuthenticated = isAuthenticated,
+            controlState = controlState,
+            onOperatePin = onOperatePin,
+            onDismiss = { showPinDialog = false }
+        )
+    }
 
     if (showApnDialog) {
         ApnProfilesDialog(
@@ -307,6 +322,35 @@ fun NetworkScreen(
                     valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
                     onClick = { showPlmnDialog = true },
                     testTag = "network_plmn_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Lock,
+                    title = "PIN-код SIM",
+                    value = when {
+                        !isAuthenticated -> "Требуется вход"
+                        controlState.pinStatus?.pinEnabled == true -> "Запрос включён"
+                        controlState.pinStatus?.pinEnabled == false -> "Запрос выключен"
+                        controlState.pinStatus?.message != null -> controlState.pinStatus.message
+                        else -> "Настроить"
+                    },
+                    iconTint = PurpleAccent,
+                    valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
+                    onClick = {
+                        if (isAuthenticated) onLoadPinStatus()
+                        showPinDialog = true
+                    },
+                    testTag = "network_pin_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Sync,
+                    title = "APN retry",
+                    value = controlState.apnRetry ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                    iconTint = BlueAccent,
+                    valueColor = if (isAuthenticated) TextPrimary else TextSecondary,
+                    onClick = if (isAuthenticated) onLoadApnRetry else null,
+                    testTag = "network_apn_retry_row"
                 )
                 mobile.networkMode?.let { mode ->
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))

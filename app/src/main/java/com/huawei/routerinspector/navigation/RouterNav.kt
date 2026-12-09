@@ -433,7 +433,10 @@ fun RouterInspectorApp(
                                     onLoadApnProfiles = viewModel::loadApnProfiles,
                                     onSelectApnProfile = viewModel::setActiveApnProfile,
                                     onSearchPlmn = viewModel::searchPlmnList,
-                                    onRegisterPlmn = viewModel::registerPlmnOperator
+                                    onRegisterPlmn = viewModel::registerPlmnOperator,
+                                    onLoadPinStatus = viewModel::loadPinStatus,
+                                    onOperatePin = viewModel::operatePin,
+                                    onLoadApnRetry = viewModel::loadApnRetry
                                 )
                             }
                             composable(ROUTE_WIFI) {
@@ -442,6 +445,8 @@ fun RouterInspectorApp(
                                     controlState = controlState,
                                     onToggleWifi = viewModel::toggleWifi,
                                     onUpdateWifiSettings = viewModel::updatePrimaryWifiSettings,
+                                    onSetWifiChannelMode = viewModel::setWifiChannelAndMode,
+                                    onSetWpsEnabled = viewModel::setWpsEnabled,
                                     onToggleGuestWifi = viewModel::toggleGuestWifi,
                                     onSetGuestWifiDuration = viewModel::setGuestWifiDuration,
                                     onTriggerWpsPbc = viewModel::triggerWpsPbc,
@@ -496,6 +501,8 @@ fun RouterInspectorApp(
                                     onRebootRouter = viewModel::rebootRouter,
                                     onShutdownRouter = viewModel::shutdownRouter,
                                     onSetTimeReboot = viewModel::setTimeReboot,
+                                    onFactoryReset = viewModel::factoryResetRouter,
+                                    onChangeAdminPassword = viewModel::changeAdminPassword,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -553,6 +560,8 @@ fun RouterInspectorApp(
                                     onSetFirewallEnabled = viewModel::setFirewallEnabled,
                                     onSetDmzSettings = viewModel::setDmzSettings,
                                     onSetUpnpEnabled = viewModel::setUpnpEnabled,
+                                    onCheckUpdates = viewModel::checkForUpdates,
+                                    onLoadAdvancedNetwork = viewModel::loadAdvancedNetwork,
                                     onBack = { navController.popBackStack() }
                                 )
                             }

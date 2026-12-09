@@ -45,6 +45,23 @@ class RouterControlRepository(
         val guestHours = (guestTimeFields["Duration"] ?: guestTimeFields["WifiGuestTime"] ?: guestTimeFields["guesttime"])
             ?.trim()?.toIntOrNull()
 
+        val securityFields = safeFlatGet(baseUrl, "/api/wlan/multi-security-settings-ex", reloginProvider)
+            .ifEmpty { safeFlatGet(baseUrl, "/api/wlan/security-settings", reloginProvider) }
+        val wpsFields = safeFlatGet(baseUrl, "/api/wlan/wps-switch", reloginProvider)
+        val wifiConfig = if (primaryBlock != null || securityFields.isNotEmpty()) {
+            WifiConfigDetails(
+                ssid = primaryBlock?.get("WifiSsid")?.takeIf { it.isNotBlank() },
+                authMode = (securityFields["WifiAuthmode"] ?: primaryBlock?.get("WifiAuthmode"))
+                    ?.takeIf { it.isNotBlank() },
+                encryption = (securityFields["WifiWpaencryptionmodes"] ?: primaryBlock?.get("WifiWpaencryptionmodes"))
+                    ?.takeIf { it.isNotBlank() },
+                channel = securityFields["WifiChannel"]?.takeIf { it.isNotBlank() },
+                wifiMode = securityFields["WifiMode"]?.takeIf { it.isNotBlank() },
+                hidden = primaryHidden,
+                wpsEnabled = HiLinkControlParsers.parseFlag(wpsFields["WpsEnable"] ?: wpsFields["WPSEnable"])
+            )
+        } else null
+
         val startDateFields = safeFlatGet(baseUrl, "/api/monitoring/start_date", reloginProvider)
         val trafficSettings = if (startDateFields.isNotEmpty()) {
             TrafficLimitSettings(
@@ -72,6 +89,8 @@ class RouterControlRepository(
             guestWifiEnabled = guestEnabled,
             guestWifiDurationHours = guestHours,
             wifiPrimaryHidden = primaryHidden,
+            wifiConfig = wifiConfig,
+            wpsEnabled = wifiConfig?.wpsEnabled,
             trafficSettings = trafficSettings,
             autoReboot = autoReboot,
             securityAndDhcp = secState
@@ -214,7 +233,8 @@ class RouterControlRepository(
         ssid: String,
         password: String?,
         hiddenBroadcast: Boolean,
-        useRsaEncryption: Boolean = true,
+        authMode: String? = null,
+        encryption: String? = null,
         reloginProvider: (suspend () -> Boolean)? = null
     ): RouterActionResult {
         val currentResp = client.authorizedGet(baseUrl, "/api/wlan/multi-basic-settings", reloginProvider)
@@ -222,22 +242,17 @@ class RouterControlRepository(
             HuaweiPayloadParser.parseXmlRepeatedBlocks(currentResp.body, "Ssid")
         } else emptyList()
 
-        val encryptedPwd = if (!password.isNullOrBlank() && useRsaEncryption) {
-            client.encryptWithVerifiedRsa(password) ?: password
-        } else password
-
         val updatedBlocks = if (existingBlocks.isNotEmpty()) {
             existingBlocks.mapIndexed { idx, block ->
                 val map = LinkedHashMap(block)
                 val blockIdx = block["Index"] ?: idx.toString()
                 if (blockIdx == "0" || idx == 0) {
                     map["WifiSsid"] = ssid.trim()
-                    if (!encryptedPwd.isNullOrBlank()) map["WifiWpapsk"] = encryptedPwd
-                    if (map.containsKey("WifiHide")) {
-                        map["WifiHide"] = if (hiddenBroadcast) "1" else "0"
-                    } else {
-                        map["WifiBroadcast"] = if (hiddenBroadcast) "1" else "0"
-                    }
+                    if (!password.isNullOrBlank()) map["WifiWpapsk"] = password
+                    map["WifiAuthmode"] = authMode?.trim().orEmpty().ifEmpty { "WPA2-PSK" }
+                    map["WifiWpaencryptionmodes"] = encryption?.trim().orEmpty().ifEmpty { "AES" }
+                    map["WifiBroadcast"] = if (hiddenBroadcast) "1" else "0"
+                    map.remove("WifiHide")
                 }
                 map
             }
@@ -245,15 +260,176 @@ class RouterControlRepository(
             listOf(linkedMapOf<String, String>().apply {
                 put("Index", "0")
                 put("WifiSsid", ssid.trim())
-                if (!encryptedPwd.isNullOrBlank()) put("WifiWpapsk", encryptedPwd)
+                if (!password.isNullOrBlank()) put("WifiWpapsk", password)
+                put("WifiAuthmode", authMode?.trim().orEmpty().ifEmpty { "WPA2-PSK" })
+                put("WifiWpaencryptionmodes", encryption?.trim().orEmpty().ifEmpty { "AES" })
                 put("WifiBroadcast", if (hiddenBroadcast) "1" else "0")
                 put("WifiEnable", "1")
             })
         }
 
         val xml = HiLinkControlXmlBuilders.buildMultiBasicSettingsXml(updatedBlocks)
-        val resp = client.authorizedPostXml(baseUrl, "/api/wlan/multi-basic-settings", xml, reloginProvider)
+        // /api/wlan/multi-basic-settings needs the `;enp` encrypted body on E5576 firmware.
+        val resp = client.authorizedPostEncryptedXml(baseUrl, "/api/wlan/multi-basic-settings", xml, reloginProvider)
         return HiLinkControlParsers.evaluateWriteResponse(resp, "Настройки Wi-Fi ($ssid) сохранены")
+    }
+
+    suspend fun setWifiChannelAndMode(
+        baseUrl: String,
+        channel: String,
+        wifiMode: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): RouterActionResult {
+        val existing = safeFlatGet(baseUrl, "/api/wlan/multi-security-settings-ex", reloginProvider)
+        val xml = HiLinkControlXmlBuilders.buildWifiSecuritySettingsXml(channel, wifiMode, existing)
+        val resp = client.authorizedPostXml(
+            baseUrl, "/api/wlan/multi-security-settings-ex", xml, reloginProvider
+        )
+        val channelLabel = if (channel == "0" || channel.isBlank()) "Авто" else channel
+        return HiLinkControlParsers.evaluateWriteResponse(resp, "Канал Wi-Fi: $channelLabel, режим: $wifiMode")
+    }
+
+    suspend fun setWpsEnabled(
+        baseUrl: String,
+        enabled: Boolean,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): RouterActionResult {
+        val existing = safeFlatGet(baseUrl, "/api/wlan/wps-switch", reloginProvider)
+        val xml = HiLinkControlXmlBuilders.buildWpsSwitchXml(enabled, existing)
+        val resp = client.authorizedPostXml(baseUrl, "/api/wlan/wps-switch", xml, reloginProvider)
+        return HiLinkControlParsers.evaluateWriteResponse(resp, if (enabled) "WPS включён" else "WPS выключен")
+    }
+
+    suspend fun changeAdminPassword(
+        baseUrl: String,
+        currentPassword: String,
+        newPassword: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): RouterActionResult {
+        if (currentPassword.isBlank() || newPassword.isBlank()) {
+            return RouterActionResult(false, "Укажите текущий и новый пароль")
+        }
+        val xml = HiLinkControlXmlBuilders.buildAdminPasswordXml(currentPassword, newPassword)
+        val resp = client.authorizedPostEncryptedXml(baseUrl, "/api/user/pwd", xml, reloginProvider)
+        return HiLinkControlParsers.evaluateWriteResponse(resp, "Пароль администратора изменён")
+    }
+
+    suspend fun factoryResetRouter(
+        baseUrl: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): RouterActionResult {
+        val resp = client.authorizedPostXml(
+            baseUrl,
+            "/api/device/control",
+            HiLinkControlXmlBuilders.buildDeviceControlXml(2),
+            reloginProvider
+        )
+        return HiLinkControlParsers.evaluateWriteResponse(resp, "Команда сброса до заводских настроек отправлена")
+    }
+
+    suspend fun fetchPinStatus(
+        baseUrl: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): PinStatusInfo {
+        val resp = client.authorizedGet(baseUrl, "/api/pin/status", reloginProvider)
+        if (!resp.reachable) return PinStatusInfo(message = resp.errorMessage ?: "Роутер недоступен")
+        if (!resp.isSuccessfulPayload) {
+            val reason = resp.apiError?.let { "${it.userMessage} (код ${it.code})" }
+                ?: "Статус PIN недоступен (HTTP ${resp.statusCode ?: "—"})"
+            return PinStatusInfo(message = reason)
+        }
+        val f = HuaweiPayloadParser.parseFlatFields(resp.body)
+        return PinStatusInfo(
+            pinEnabled = HiLinkControlParsers.parseFlag(f["PinEnable"] ?: f["PinOn"]),
+            pinVerified = HiLinkControlParsers.parseFlag(f["PinVerify"] ?: f["PinStatus"]),
+            simStatus = (f["SimStatus"] ?: f["SimState"])?.takeIf { it.isNotBlank() },
+            remainingAttempts = (f["PinRemaining"] ?: f["RemainingTimes"])?.trim()?.toIntOrNull(),
+            pukRequired = HiLinkControlParsers.parseFlag(f["PukRequired"] ?: f["PukTimes"]) == true
+        )
+    }
+
+    suspend fun operatePin(
+        baseUrl: String,
+        operateType: Int,
+        pin: String?,
+        newPin: String? = null,
+        puk: String? = null,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): RouterActionResult {
+        val xml = HiLinkControlXmlBuilders.buildPinOperateXml(operateType, pin, newPin, puk)
+        val resp = client.authorizedPostXml(baseUrl, "/api/pin/operate", xml, reloginProvider)
+        val label = when (operateType) {
+            0 -> "PIN-код проверен"
+            1 -> "PIN-код проверен и изменён"
+            2 -> "Запрос PIN включён"
+            3 -> "Запрос PIN выключен"
+            4 -> "SIM разблокирована по PUK"
+            else -> "Команда PIN отправлена"
+        }
+        return HiLinkControlParsers.evaluateWriteResponse(resp, label)
+    }
+
+    suspend fun fetchApnRetry(
+        baseUrl: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): String? {
+        val resp = client.authorizedGet(baseUrl, "/api/dialup/apn-retry", reloginProvider)
+        if (!resp.isSuccessfulPayload) return null
+        val f = HuaweiPayloadParser.parseFlatFields(resp.body)
+        if (f.isEmpty()) return null
+        return f.entries.take(6).joinToString(" • ") { "${it.key}: ${it.value}" }
+    }
+
+    suspend fun checkForUpdates(
+        baseUrl: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): RouterActionResult {
+        val resp = client.authorizedGet(
+            baseUrl, "/api/online-update/check-new-version", reloginProvider, readTimeoutSeconds = 30L
+        )
+        return HiLinkControlParsers.evaluateWriteResponse(resp, "Проверка обновлений выполнена")
+    }
+
+    /**
+     * Reads the optional advanced network pages. Firmware that does not publish an endpoint
+     * answers `100003` / 404, and the entry is marked as not supported.
+     */
+    suspend fun fetchAdvancedNetwork(
+        baseUrl: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): List<AdvancedNetworkEntry> {
+        val pages = listOf(
+            "DHCP" to "/api/dhcp/settings",
+            "Static DHCP" to "/api/dhcp/static-addr-info",
+            "Firewall" to "/api/security/firewall-switch",
+            "DMZ" to "/api/security/dmz",
+            "UPnP" to "/api/security/upnp",
+            "Проброс портов" to "/api/security/virtual-servers",
+            "LAN IP-фильтр" to "/api/security/lan-ip-filter",
+            "DDNS" to "/api/ddns/ddns-list",
+            "Статический DNS" to "/api/dns/static-dns"
+        )
+        return pages.map { (title, path) ->
+            val resp = client.authorizedGet(baseUrl, path, reloginProvider)
+            val unsupported = !resp.reachable || resp.apiError != null || !resp.isSuccessfulPayload
+            if (unsupported) {
+                val reason = when {
+                    !resp.reachable -> resp.errorMessage ?: "Роутер недоступен"
+                    resp.apiError != null ->
+                        if (resp.apiError.isUnsupportedApi) "Не поддерживается"
+                        else "${resp.apiError.userMessage} (код ${resp.apiError.code})"
+                    else -> "Не поддерживается (HTTP ${resp.statusCode ?: "—"})"
+                }
+                AdvancedNetworkEntry(title = title, supported = false, message = reason)
+            } else {
+                val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
+                AdvancedNetworkEntry(
+                    title = title,
+                    supported = true,
+                    values = fields.entries.take(12).map { it.key to it.value }
+                )
+            }
+        }
     }
 
     suspend fun setGuestWifiEnabled(
@@ -274,7 +450,7 @@ class RouterControlRepository(
                 }
             }
             val xml = HiLinkControlXmlBuilders.buildMultiBasicSettingsXml(updated)
-            val resp = client.authorizedPostXml(baseUrl, "/api/wlan/multi-basic-settings", xml, reloginProvider)
+            val resp = client.authorizedPostEncryptedXml(baseUrl, "/api/wlan/multi-basic-settings", xml, reloginProvider)
             return HiLinkControlParsers.evaluateWriteResponse(resp, if (enabled) "Гостевой Wi-Fi включён" else "Гостевой Wi-Fi выключен")
         }
 

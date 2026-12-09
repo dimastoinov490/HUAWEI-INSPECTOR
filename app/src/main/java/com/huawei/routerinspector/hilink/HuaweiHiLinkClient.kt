@@ -462,12 +462,71 @@ class HuaweiHiLinkClient(
         readTimeoutSeconds: Long
     ): HiLinkHttpResponse = authorizedPostXmlInternal(baseUrl, path, xmlBody, reloginProvider, readTimeoutSeconds)
 
+    /**
+     * POST for endpoints that require the `;enp` content type.
+     *
+     * The XML body is encrypted with the router key from `/api/webserver/publickey`.
+     * If the key is empty or invalid, the request falls back to a plain XML POST and the
+     * reason is written to logcat with the `HiLink` tag.
+     */
+    suspend fun authorizedPostEncryptedXml(
+        baseUrl: String,
+        path: String,
+        xmlBody: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): HiLinkHttpResponse = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeBaseUrl(baseUrl)
+        val publicKey = sessionManager.withSessionLock {
+            fetchEnpPublicKey(cleanBase)
+        }
+        val encryptedBody = publicKey?.let { HuaweiEnpCipher.encryptBlocksHex(it, xmlBody) }
+        if (encryptedBody == null) {
+            logWarning("publickey пустой или не разобран: $path отправлен обычным XML (без ;enp)")
+            return@withContext authorizedPostXmlInternal(
+                cleanBase, path, xmlBody, reloginProvider, readTimeoutSeconds = null
+            )
+        }
+        authorizedPostXmlInternal(
+            baseUrl = cleanBase,
+            path = path,
+            xmlBody = encryptedBody,
+            reloginProvider = reloginProvider,
+            readTimeoutSeconds = null,
+            enp = true
+        )
+    }
+
+    private fun fetchEnpPublicKey(baseUrl: String): java.security.interfaces.RSAPublicKey? {
+        val resp = executeGet("$baseUrl/api/webserver/publickey", includeSession = true)
+        if (!resp.isSuccessfulPayload) {
+            logWarning("GET /api/webserver/publickey -> HTTP ${resp.statusCode ?: "—"} ${resp.errorMessage ?: ""}")
+            return null
+        }
+        val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
+        val n = fields["encpubkeyn"]?.trim().orEmpty()
+        val e = fields["encpubkeye"]?.trim().orEmpty()
+        if (n.isEmpty() || e.isEmpty()) {
+            logWarning("publickey ответ без encpubkeyn/encpubkeye")
+            return null
+        }
+        return HuaweiRsaVerifier.buildRsaPublicKey(n, e)
+    }
+
+    private fun logWarning(message: String) {
+        try {
+            android.util.Log.w(LOG_TAG, message)
+        } catch (_: Throwable) {
+            // android.util.Log is stubbed in JVM unit tests.
+        }
+    }
+
     private suspend fun authorizedPostXmlInternal(
         baseUrl: String,
         path: String,
         xmlBody: String,
         reloginProvider: (suspend () -> Boolean)?,
-        readTimeoutSeconds: Long?
+        readTimeoutSeconds: Long?,
+        enp: Boolean = false
     ): HiLinkHttpResponse = withContext(Dispatchers.IO) {
         val cleanBase = normalizeBaseUrl(baseUrl)
         val url = resolvePathUrl(cleanBase, path)
@@ -475,14 +534,14 @@ class HuaweiHiLinkClient(
         var resp = sessionManager.withSessionLock {
             ensureMbbTokenBeforePost(cleanBase, sessionManager.sessionInfo.value.authProfile)
             val csrf = sessionManager.popOrPeekCsrfToken()
-            executePostXml(url, xmlBody, csrf, readTimeoutSeconds)
+            executePostXml(url, xmlBody, csrf, readTimeoutSeconds, enp)
         }
 
         if (resp.apiError?.isCsrfError == true) {
             resp = sessionManager.withSessionLock {
                 if (refreshTokensInternal(cleanBase, sessionManager.sessionInfo.value.authProfile)) {
                     val freshCsrf = sessionManager.popOrPeekCsrfToken()
-                    executePostXml(url, xmlBody, freshCsrf, readTimeoutSeconds)
+                    executePostXml(url, xmlBody, freshCsrf, readTimeoutSeconds, enp)
                 } else {
                     resp
                 }
@@ -504,7 +563,7 @@ class HuaweiHiLinkClient(
                 return@withContext sessionManager.withSessionLock {
                     ensureMbbTokenBeforePost(cleanBase, sessionManager.sessionInfo.value.authProfile)
                     val csrf = sessionManager.popOrPeekCsrfToken()
-                    executePostXml(url, xmlBody, csrf, readTimeoutSeconds)
+                    executePostXml(url, xmlBody, csrf, readTimeoutSeconds, enp)
                 }
             }
         }
@@ -1032,18 +1091,26 @@ class HuaweiHiLinkClient(
         url: String,
         xmlBody: String,
         csrfToken: String?,
-        readTimeoutSeconds: Long? = null
+        readTimeoutSeconds: Long? = null,
+        enp: Boolean = false
     ): HiLinkHttpResponse {
         // Content-Type confirmed in DEX (lib.d.a): text/plain;charset=UTF-8
+        // Encrypted endpoints expect `;enp` and a hex body of RSA blocks. OkHttp rejects
+        // `;enp` as a media-type parameter, so the header is set explicitly.
+        // OkHttp overwrites Content-Type from the body media type, and it rejects `;enp`
+        // as a media type. For `;enp` the body has no media type and the header is set below.
         val mediaType = "text/plain; charset=UTF-8".toMediaType()
         val builder = Request.Builder()
             .url(url)
-            .post(xmlBody.toRequestBody(mediaType))
+            .post(xmlBody.toRequestBody(if (enp) null else mediaType))
             .header("User-Agent", USER_AGENT)
             .header("Connection", "close")
             .header("Accept", "application/xml, text/xml, */*")
             .header("X-Requested-With", "XMLHttpRequest")
 
+        if (enp) {
+            builder.header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8;enp")
+        }
         sessionManager.buildCookieHeader()?.let { builder.header("Cookie", it) }
         if (!csrfToken.isNullOrBlank()) {
             builder.header("__RequestVerificationToken", csrfToken)
@@ -1348,6 +1415,7 @@ class HuaweiHiLinkClient(
         // Confirmed in DEX (lib.d.a)
         private const val USER_AGENT = "MobileControl"
         private const val DEFAULT_MAX_BODY_BYTES = 131_072
+        private const val LOG_TAG = "HiLink"
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)

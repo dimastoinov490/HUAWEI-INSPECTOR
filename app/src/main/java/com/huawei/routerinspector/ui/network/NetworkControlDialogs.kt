@@ -23,11 +23,21 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,12 +47,176 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.ui.theme.BlueAccent
+import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
+import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SimPinDialog(
+    isAuthenticated: Boolean,
+    controlState: RouterControlState,
+    onOperatePin: (operateType: Int, pin: String?, newPin: String?, puk: String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalInspectorPalette.current
+    var operateType by remember { mutableStateOf(0) }
+    var pin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var puk by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val actions = listOf(
+        0 to "Проверить PIN",
+        2 to "Вкл. запрос PIN",
+        3 to "Выкл. запрос PIN",
+        4 to "Разблокировать по PUK"
+    )
+    val needsPuk = operateType == 4
+    val pinValid = pin.length in 4..8 && pin.all { it.isDigit() }
+    val valid = when {
+        needsPuk -> puk.length in 8..16 && newPin.length in 4..8
+        operateType == 2 || operateType == 3 -> pinValid
+        else -> pinValid
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardSurface,
+        title = {
+            Text(
+                text = "PIN-код SIM",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!isAuthenticated) {
+                    Text(
+                        text = "Выполните вход администратора для управления PIN-кодом.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                } else {
+                    controlState.pinStatus?.let { status ->
+                        Text(
+                            text = buildString {
+                                append("Запрос PIN: ")
+                                append(
+                                    when (status.pinEnabled) {
+                                        true -> "включён"
+                                        false -> "выключен"
+                                        null -> "—"
+                                    }
+                                )
+                                status.remainingAttempts?.let { append(" • попыток: $it") }
+                                if (status.pukRequired) append(" • нужен PUK")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        actions.forEach { (code, label) ->
+                            FilterChip(
+                                selected = operateType == code,
+                                enabled = !controlState.isBusy,
+                                onClick = {
+                                    operateType = code
+                                    error = null
+                                },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BlueMuted,
+                                    selectedLabelColor = CyanAccent
+                                ),
+                                modifier = Modifier.testTag("sim_pin_action_$code")
+                            )
+                        }
+                    }
+                    if (needsPuk) {
+                        OutlinedTextField(
+                            value = puk,
+                            onValueChange = { puk = it.filter { c -> c.isDigit() } },
+                            label = { Text("PUK-код") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sim_pin_puk_input")
+                        )
+                        OutlinedTextField(
+                            value = newPin,
+                            onValueChange = { newPin = it.filter { c -> c.isDigit() } },
+                            label = { Text("Новый PIN (4–8 цифр)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sim_pin_new_input")
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = pin,
+                            onValueChange = { pin = it.filter { c -> c.isDigit() } },
+                            label = { Text("PIN-код (4–8 цифр)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sim_pin_input")
+                        )
+                    }
+                    error?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = StatusError)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (isAuthenticated) {
+                Button(
+                    onClick = {
+                        if (!valid) {
+                            error = "Проверьте формат PIN/PUK"
+                            return@Button
+                        }
+                        val sentPin = if (needsPuk) null else pin
+                        val sentNewPin = if (needsPuk) newPin else null
+                        val sentPuk = if (needsPuk) puk else null
+                        onOperatePin(operateType, sentPin, sentNewPin, sentPuk)
+                        onDismiss()
+                    },
+                    enabled = !controlState.isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("sim_pin_submit_button")
+                ) {
+                    Text("Отправить")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Закрыть", color = CyanAccent)
+            }
+        },
+        modifier = Modifier.testTag("sim_pin_dialog")
+    )
+}
 
 @Composable
 fun ApnProfilesDialog(

@@ -57,12 +57,15 @@ import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WifiEditSettingsDialog(
     initialSsid: String,
     initialHidden: Boolean,
+    initialAuthMode: String? = null,
+    initialEncryption: String? = null,
     isBusy: Boolean,
-    onSave: (ssid: String, password: String?, hidden: Boolean) -> Unit,
+    onSave: (ssid: String, password: String?, hidden: Boolean, authMode: String, encryption: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalInspectorPalette.current
@@ -70,8 +73,30 @@ fun WifiEditSettingsDialog(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var hidden by remember(initialHidden) { mutableStateOf(initialHidden) }
+    var authMode by remember(initialAuthMode) {
+        mutableStateOf(
+            when {
+                initialAuthMode == null -> "WPA2-PSK"
+                initialAuthMode.contains("WPA/WPA2", ignoreCase = true) -> "WPA/WPA2-PSK"
+                initialAuthMode.contains("OPEN", ignoreCase = true) -> "OPEN"
+                else -> "WPA2-PSK"
+            }
+        )
+    }
+    var encryption by remember(initialEncryption) {
+        mutableStateOf(
+            when (initialEncryption?.uppercase()) {
+                "TKIP" -> "TKIP"
+                "MIX", "TKIP/AES" -> "MIX"
+                else -> "AES"
+            }
+        )
+    }
+    val authOptions = listOf("OPEN", "WPA2-PSK", "WPA/WPA2-PSK")
+    val encOptions = listOf("AES", "TKIP", "MIX")
 
-    val valid = ssid.isNotBlank() && (password.isEmpty() || password.length >= 8)
+    val valid = ssid.isNotBlank() &&
+        (authMode == "OPEN" || password.isEmpty() || password.length >= 8)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -117,6 +142,54 @@ fun WifiEditSettingsDialog(
                         .fillMaxWidth()
                         .testTag("wifi_edit_password_input")
                 )
+                Text(
+                    text = "Режим безопасности",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    authOptions.forEach { option ->
+                        FilterChip(
+                            selected = authMode == option,
+                            enabled = !isBusy,
+                            onClick = { authMode = option },
+                            label = { Text(option) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BlueMuted,
+                                selectedLabelColor = CyanAccent
+                            ),
+                            modifier = Modifier.testTag("wifi_edit_auth_chip_$option")
+                        )
+                    }
+                }
+                if (authMode != "OPEN") {
+                    Text(
+                        text = "Шифрование",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        encOptions.forEach { option ->
+                            FilterChip(
+                                selected = encryption == option,
+                                enabled = !isBusy,
+                                onClick = { encryption = option },
+                                label = { Text(option) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BlueMuted,
+                                    selectedLabelColor = CyanAccent
+                                ),
+                                modifier = Modifier.testTag("wifi_edit_enc_chip_$option")
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -141,7 +214,7 @@ fun WifiEditSettingsDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(ssid.trim(), password.takeIf { it.isNotBlank() }, hidden) },
+                onClick = { onSave(ssid.trim(), password.takeIf { it.isNotBlank() }, hidden, authMode, encryption) },
                 enabled = valid && !isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
                 modifier = Modifier.testTag("wifi_edit_save_button")
@@ -155,6 +228,109 @@ fun WifiEditSettingsDialog(
             }
         },
         modifier = Modifier.testTag("wifi_edit_dialog")
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WifiChannelModeDialog(
+    currentChannel: String?,
+    currentMode: String?,
+    isBusy: Boolean,
+    onSave: (channel: String, wifiMode: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalInspectorPalette.current
+    var selectedChannel by remember(currentChannel) {
+        mutableStateOf(currentChannel?.trim()?.takeIf { it.isNotEmpty() } ?: "0")
+    }
+    var selectedMode by remember(currentMode) {
+        mutableStateOf(currentMode?.trim()?.takeIf { it.isNotEmpty() } ?: "802.11b/g/n")
+    }
+    val channels = listOf("0" to "Авто") + (1..13).map { it.toString() to it.toString() }
+    val modes = listOf("802.11b/g/n", "802.11b/g", "802.11n")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardSurface,
+        title = {
+            Text(
+                text = "Канал и режим Wi-Fi",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Канал",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    channels.forEach { (code, label) ->
+                        FilterChip(
+                            selected = selectedChannel == code,
+                            enabled = !isBusy,
+                            onClick = { selectedChannel = code },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BlueMuted,
+                                selectedLabelColor = CyanAccent
+                            ),
+                            modifier = Modifier.testTag("wifi_channel_chip_$code")
+                        )
+                    }
+                }
+                Text(
+                    text = "Режим (802.11)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    modes.forEach { mode ->
+                        FilterChip(
+                            selected = selectedMode == mode,
+                            enabled = !isBusy,
+                            onClick = { selectedMode = mode },
+                            label = { Text(mode) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BlueMuted,
+                                selectedLabelColor = CyanAccent
+                            ),
+                            modifier = Modifier.testTag("wifi_mode_chip_${mode.replace('.', '_').replace('/', '_')}")
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(selectedChannel, selectedMode) },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
+                modifier = Modifier.testTag("wifi_channel_save_button")
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", color = CyanAccent)
+            }
+        },
+        modifier = Modifier.testTag("wifi_channel_dialog")
     )
 }
 

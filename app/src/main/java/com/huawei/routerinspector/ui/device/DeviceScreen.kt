@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -59,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.models.AuthSessionState
@@ -99,6 +101,8 @@ fun DeviceScreen(
     onRebootRouter: () -> Unit = {},
     onShutdownRouter: () -> Unit = {},
     onSetTimeReboot: (enabled: Boolean, time: String) -> Unit = { _, _ -> },
+    onFactoryReset: () -> Unit = {},
+    onChangeAdminPassword: (currentPassword: String, newPassword: String) -> Unit = { _, _ -> },
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -111,6 +115,71 @@ fun DeviceScreen(
     var htmlExpanded by remember { mutableStateOf(false) }
     var showRebootConfirm by remember { mutableStateOf(false) }
     var showShutdownConfirm by remember { mutableStateOf(false) }
+    var showFactoryResetConfirm by remember { mutableStateOf(false) }
+    var showFactoryResetFinal by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+
+    if (showFactoryResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showFactoryResetConfirm = false },
+            containerColor = palette.cardSurface,
+            title = { Text("Сбросить до заводских настроек?", color = StatusError, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Будут удалены имя Wi-Fi, пароли, профили APN и все настройки роутера.",
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFactoryResetConfirm = false
+                        showFactoryResetFinal = true
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusError, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("device_factory_reset_continue_button")
+                ) { Text("Продолжить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFactoryResetConfirm = false }) { Text("Отмена", color = CyanAccent) }
+            },
+            modifier = Modifier.testTag("device_factory_reset_confirm_dialog")
+        )
+    }
+
+    if (showFactoryResetFinal) {
+        AlertDialog(
+            onDismissRequest = { showFactoryResetFinal = false },
+            containerColor = palette.cardSurface,
+            title = { Text("Последнее подтверждение", color = StatusError, fontWeight = FontWeight.Bold) },
+            text = { Text("Отменить сброс после запуска будет невозможно.", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFactoryResetFinal = false
+                        onFactoryReset()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusError, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("device_factory_reset_final_button")
+                ) { Text("Сбросить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFactoryResetFinal = false }) { Text("Отмена", color = CyanAccent) }
+            },
+            modifier = Modifier.testTag("device_factory_reset_final_dialog")
+        )
+    }
+
+    if (showPasswordDialog) {
+        AdminPasswordDialog(
+            isBusy = controlState.isBusy,
+            onSave = { current, new ->
+                onChangeAdminPassword(current, new)
+                showPasswordDialog = false
+            },
+            onDismiss = { showPasswordDialog = false }
+        )
+    }
 
     BackHandler(enabled = onBack != null) {
         onBack?.invoke()
@@ -488,6 +557,41 @@ fun DeviceScreen(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showPasswordDialog = true },
+                        enabled = !controlState.isBusy,
+                        shape = TileShape,
+                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("device_change_password_button")
+                    ) {
+                        Text("Сменить пароль администратора", color = CyanAccent)
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showFactoryResetConfirm = true },
+                        enabled = !controlState.isBusy,
+                        shape = TileShape,
+                        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("device_factory_reset_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.RestartAlt,
+                            contentDescription = null,
+                            tint = StatusError,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Сброс до заводских настроек", color = StatusError)
+                    }
                 }
             }
         }
@@ -687,6 +791,79 @@ fun DeviceScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AdminPasswordDialog(
+    isBusy: Boolean,
+    onSave: (currentPassword: String, newPassword: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalInspectorPalette.current
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardSurface,
+        title = {
+            Text(
+                text = "Пароль администратора",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { currentPassword = it },
+                    label = { Text("Текущий пароль") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("device_password_current_input")
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = { Text("Новый пароль (мин. 8 символов)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("device_password_new_input")
+                )
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = StatusError)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        currentPassword.isBlank() -> error = "Введите текущий пароль"
+                        newPassword.length < 8 -> error = "Новый пароль короче 8 символов"
+                        else -> onSave(currentPassword, newPassword)
+                    }
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
+                modifier = Modifier.testTag("device_password_save_button")
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", color = CyanAccent)
+            }
+        },
+        modifier = Modifier.testTag("device_password_dialog")
+    )
 }
 
 @Composable

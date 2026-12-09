@@ -3,6 +3,7 @@ package com.huawei.routerinspector.ui.diagnostics
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,6 +79,8 @@ fun RouterToolsScreen(
     onSetFirewallEnabled: (Boolean) -> Unit,
     onSetDmzSettings: (Boolean, String) -> Unit,
     onSetUpnpEnabled: (Boolean) -> Unit,
+    onCheckUpdates: () -> Unit = {},
+    onLoadAdvancedNetwork: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -230,6 +233,26 @@ fun RouterToolsScreen(
                 ) {
                     Text("Диагностика в 1 клик (onekey_diag)", color = CyanAccent)
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onCheckUpdates,
+                    enabled = isAuthenticated && !controlState.isRunningTool && !controlState.isBusy,
+                    shape = TileShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tools_check_updates_button")
+                ) {
+                    Text("Проверить обновления прошивки", color = CyanAccent)
+                }
+                controlState.updateCheckMessage?.let { message ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
 
                 if (controlState.isRunningTool) {
                     Spacer(modifier = Modifier.height(10.dp))
@@ -298,6 +321,82 @@ fun RouterToolsScreen(
                         )
                     }
                 )
+            }
+        }
+
+        // Advanced network pages
+        item {
+            InspectorCard {
+                SectionHeader(
+                    title = "Расширенная сеть",
+                    subtitle = "Страницы прошивки; часть может быть не поддержана",
+                    icon = Icons.Filled.Dns,
+                    accentColor = CyanAccent
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onLoadAdvancedNetwork,
+                    enabled = isAuthenticated && !controlState.isBusy,
+                    shape = TileShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tools_advanced_network_load_button")
+                ) {
+                    Text("Загрузить расширенные страницы", color = CyanAccent)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (controlState.advancedNetwork.isEmpty()) {
+                    Text(
+                        text = "Нажмите кнопку, чтобы прочитать DHCP, Firewall, DMZ, UPnP, DDNS и другие страницы.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                } else {
+                    controlState.advancedNetwork.forEach { entry ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (entry.supported) "Доступно" else "Не поддерживается",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (entry.supported) StatusSuccess else StatusError
+                                )
+                            }
+                            if (entry.supported) {
+                                if (entry.values.isEmpty()) {
+                                    Text(
+                                        text = "Пустой ответ",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                } else {
+                                    entry.values.forEach { (k, v) ->
+                                        KeyValueRow(label = k, value = v, monospaceValue = true)
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = entry.message ?: "Не поддерживается",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                color = palette.borderSubtle.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                }
             }
         }
 

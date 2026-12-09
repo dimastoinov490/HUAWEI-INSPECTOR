@@ -394,16 +394,129 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun updatePrimaryWifiSettings(ssid: String, password: String?, hiddenBroadcast: Boolean) = runControlCommand { baseUrl ->
+    fun updatePrimaryWifiSettings(
+        ssid: String,
+        password: String?,
+        hiddenBroadcast: Boolean,
+        authMode: String? = null,
+        encryption: String? = null
+    ) = runControlCommand { baseUrl ->
         controlRepository.updatePrimaryWifiSettings(
             baseUrl = baseUrl,
             ssid = ssid,
             password = password,
-            hiddenBroadcast = hiddenBroadcast
+            hiddenBroadcast = hiddenBroadcast,
+            authMode = authMode,
+            encryption = encryption
         ) { authRepository.tryAutoRelogin() }.also { res ->
             if (res.success) {
-                _controlState.update { it.copy(wifiPrimaryHidden = hiddenBroadcast) }
+                _controlState.update { state ->
+                    state.copy(
+                        wifiPrimaryHidden = hiddenBroadcast,
+                        wifiConfig = (state.wifiConfig ?: com.huawei.routerinspector.data.repository.WifiConfigDetails())
+                            .copy(
+                                ssid = ssid,
+                                hidden = hiddenBroadcast,
+                                authMode = authMode ?: state.wifiConfig?.authMode,
+                                encryption = encryption ?: state.wifiConfig?.encryption
+                            )
+                    )
+                }
                 repository.refreshTelemetryOnly()
+            }
+        }
+    }
+
+    fun setWifiChannelAndMode(channel: String, wifiMode: String) = runControlCommand { baseUrl ->
+        controlRepository.setWifiChannelAndMode(baseUrl, channel, wifiMode) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { state ->
+                        state.copy(
+                            wifiConfig = (state.wifiConfig ?: com.huawei.routerinspector.data.repository.WifiConfigDetails())
+                                .copy(channel = channel, wifiMode = wifiMode)
+                        )
+                    }
+                    repository.refreshTelemetryOnly()
+                }
+            }
+    }
+
+    fun setWpsEnabled(enabled: Boolean) = runControlCommand { baseUrl ->
+        controlRepository.setWpsEnabled(baseUrl, enabled) { authRepository.tryAutoRelogin() }
+            .also { res ->
+                if (res.success) {
+                    _controlState.update { it.copy(wpsEnabled = enabled) }
+                }
+            }
+    }
+
+    fun changeAdminPassword(currentPassword: String, newPassword: String) = runControlCommand { baseUrl ->
+        controlRepository.changeAdminPassword(baseUrl, currentPassword, newPassword) {
+            authRepository.tryAutoRelogin()
+        }
+    }
+
+    fun factoryResetRouter() = runControlCommand { baseUrl ->
+        controlRepository.factoryResetRouter(baseUrl) { authRepository.tryAutoRelogin() }
+    }
+
+    fun loadPinStatus() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val status = controlRepository.fetchPinStatus(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(pinStatus = status) }
+        }
+    }
+
+    fun operatePin(operateType: Int, pin: String?, newPin: String? = null, puk: String? = null) =
+        runControlCommand { baseUrl ->
+            controlRepository.operatePin(baseUrl, operateType, pin, newPin, puk) {
+                authRepository.tryAutoRelogin()
+            }.also { res ->
+                if (res.success) {
+                    val status = controlRepository.fetchPinStatus(baseUrl) { authRepository.tryAutoRelogin() }
+                    _controlState.update { it.copy(pinStatus = status) }
+                }
+            }
+        }
+
+    fun loadApnRetry() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            val retry = controlRepository.fetchApnRetry(baseUrl) { authRepository.tryAutoRelogin() }
+            _controlState.update { it.copy(apnRetry = retry) }
+        }
+    }
+
+    fun checkForUpdates() = runControlCommand { baseUrl ->
+        controlRepository.checkForUpdates(baseUrl) { authRepository.tryAutoRelogin() }
+            .also { res -> _controlState.update { it.copy(updateCheckMessage = res.message) } }
+    }
+
+    fun loadAdvancedNetwork() {
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _actionFeedback.value = "Требуется вход администратора"
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        viewModelScope.launch {
+            _controlState.update { it.copy(isBusy = true) }
+            try {
+                val entries = controlRepository.fetchAdvancedNetwork(baseUrl) {
+                    authRepository.tryAutoRelogin()
+                }
+                _controlState.update { it.copy(advancedNetwork = entries) }
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
             }
         }
     }
