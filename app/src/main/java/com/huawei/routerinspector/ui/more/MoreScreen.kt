@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,7 @@ fun MoreScreen(
     unreadSmsCount: Int = 0,
     onOpenSms: (() -> Unit)? = null,
     onOpenRouterTools: (() -> Unit)? = null,
+    onOpenResearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -164,6 +166,18 @@ fun MoreScreen(
                             valueColor = CyanAccent,
                             onClick = onOpenRouterTools,
                             testTag = "more_tools_row"
+                        )
+                    }
+                    if (onOpenResearch != null) {
+                        HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                        SettingsRow(
+                            icon = Icons.Filled.Radar,
+                            title = "WebUI-сканер (исследование прошивки)",
+                            value = "Маршруты API",
+                            iconTint = PurpleAccent,
+                            valueColor = CyanAccent,
+                            onClick = onOpenResearch,
+                            testTag = "more_research_row"
                         )
                     }
                 }

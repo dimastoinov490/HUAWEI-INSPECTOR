@@ -121,8 +121,14 @@ class NetworkInformationRepository {
             ?: netMap["NetworkType"]?.takeIf { it.isNotBlank() }
         val networkTypeText = netTypeCode?.let(::mapNetworkType)
 
-        val simCode = mon.simStatus ?: convMap["SimState"] ?: pinMap["SimState"]
-        val simText = simCode?.let(::mapSimStatus)
+        val monSim = mon.simStatus?.trim()
+        val pinSimState = pinMap["SimState"]?.trim()
+        val simCode = monSim ?: convMap["SimState"]?.trim() ?: pinSimState
+        val simText = when {
+            monSim == "4" || monSim == "0" || pinSimState == "255" -> "SIM-карта не установлена"
+            monSim == "1" -> "SIM-карта установлена"
+            else -> simCode?.let(::mapSimStatus)
+        }
 
         val simLockCode = mon.simlockStatus ?: simlockMap["SimLockEnable"] ?: simlockMap["simlockStatus"]
         val simLockText = when (simLockCode?.trim()) {
@@ -404,7 +410,7 @@ class NetworkInformationRepository {
     }
 
     private fun mapSimStatus(code: String): String = when (code.trim()) {
-        "1" -> "Готова"
+        "1" -> "SIM-карта установлена"
         "0", "255" -> "Отсутствует"
         "2" -> "Недействительна"
         "3" -> "Роуминг ограничен"

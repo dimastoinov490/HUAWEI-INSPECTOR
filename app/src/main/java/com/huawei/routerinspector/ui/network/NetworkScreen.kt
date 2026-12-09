@@ -274,7 +274,7 @@ fun NetworkScreen(
                     icon = Icons.Filled.SimCard,
                     title = "Состояние SIM",
                     value = mobile.simStatus ?: unavailableText,
-                    iconTint = if (mobile.simStatus == "Готова") StatusSuccess else TextSecondary
+                    iconTint = if (mobile.simStatus == "SIM-карта установлена") StatusSuccess else TextSecondary
                 )
                 HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                 SettingsRow(

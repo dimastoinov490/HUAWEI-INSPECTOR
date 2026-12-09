@@ -495,7 +495,8 @@ fun RouterInspectorApp(
                                     },
                                     unreadSmsCount = controlState.smsMessages.count { it.unread },
                                     onOpenSms = { navController.navigate(ROUTE_SMS) },
-                                    onOpenRouterTools = { navController.navigate(ROUTE_ROUTER_TOOLS) }
+                                    onOpenRouterTools = { navController.navigate(ROUTE_ROUTER_TOOLS) },
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
                                 )
                             }
                             composable(ROUTE_DEVICE) {

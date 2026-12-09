@@ -281,6 +281,16 @@ fun WifiScreen(
                     false -> Triple("Выключено", StatusError, StatusErrorContainer)
                     null -> Triple(fallbackText, StatusWarning, StatusWarningContainer)
                 }
+                Text(
+                    text = "Точка доступа роутера (раздача Wi-Fi)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Включает и выключает раздачу Wi-Fi самим роутером (не путать с репитером)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)

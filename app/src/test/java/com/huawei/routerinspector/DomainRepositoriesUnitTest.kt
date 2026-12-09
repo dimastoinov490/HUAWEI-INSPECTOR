@@ -169,7 +169,7 @@ class DomainRepositoriesUnitTest {
         assertEquals("250", mobile.mcc)
         assertEquals("01", mobile.mnc)
         assertEquals("4G / LTE", mobile.networkType)
-        assertEquals("Готова", mobile.simStatus)
+        assertEquals("SIM-карта установлена", mobile.simStatus)
 
         val signal = netRepo.parseRadioSignalInfo(responses, isAuthenticated = true)
         assertTrue(signal.available)

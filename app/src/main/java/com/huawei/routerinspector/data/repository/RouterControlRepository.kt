@@ -397,6 +397,19 @@ class RouterControlRepository(
         return HiLinkControlParsers.evaluateWriteResponse(resp, "Проверка обновлений выполнена")
     }
 
+    suspend fun fetchOnlineUpdateStatus(
+        baseUrl: String,
+        reloginProvider: (suspend () -> Boolean)? = null
+    ): String? {
+        val resp = client.authorizedGet(baseUrl, "/api/online-update/status", reloginProvider, readTimeoutSeconds = 20L)
+        if (!resp.reachable) return resp.errorMessage ?: "Роутер недоступен"
+        if (resp.apiError != null) return "${resp.apiError.userMessage} (код ${resp.apiError.code})"
+        if (!resp.isSuccessfulPayload) return "Статус обновления недоступен (HTTP ${resp.statusCode ?: "—"})"
+        val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
+        if (fields.isEmpty()) return resp.body?.trim()?.takeIf { it.isNotBlank() }
+        return fields.entries.joinToString(" • ") { "${it.key}: ${it.value}" }
+    }
+
     /**
      * Reads the optional advanced network pages. Firmware that does not publish an endpoint
      * answers `100003` / 404, and the entry is marked as not supported.
@@ -527,15 +540,24 @@ class RouterControlRepository(
         baseUrl: String,
         reloginProvider: (suspend () -> Boolean)? = null
     ): Pair<List<WifiRepeaterNetwork>, String?> {
-        val triggerResp = client.authorizedGet(baseUrl, "/api/wlan/wifiscan", reloginProvider, readTimeoutSeconds = 20L)
-        if (!triggerResp.reachable) return emptyList<WifiRepeaterNetwork>() to (triggerResp.errorMessage ?: "Роутер недоступен")
+        val triggerResp = client.authorizedPostXml(
+            baseUrl, "/api/wlan/wifiscan",
+            HuaweiXmlCodec.buildRequestXml(linkedMapOf("Scan" to "1")),
+            reloginProvider, readTimeoutSeconds = 20L
+        )
+        if (!triggerResp.reachable) {
+            // Some firmware only answers GET on this endpoint.
+            val getResp = client.authorizedGet(baseUrl, "/api/wlan/wifiscan", reloginProvider, readTimeoutSeconds = 20L)
+            if (!getResp.reachable) return emptyList<WifiRepeaterNetwork>() to (triggerResp.errorMessage ?: "Роутер недоступен")
+        }
         if (triggerResp.apiError != null && triggerResp.apiError.isUnsupportedApi) {
             return emptyList<WifiRepeaterNetwork>() to triggerResp.apiError.userMessage
         }
 
+        delay(2000L)
         var resultResp = client.authorizedGet(baseUrl, "/api/wlan/wifiscanresult", reloginProvider, readTimeoutSeconds = 20L)
         if (resultResp.isSuccessfulPayload && HiLinkControlParsers.parseWifiNetworks(resultResp.body).isEmpty()) {
-            delay(800L)
+            delay(1000L)
             resultResp = client.authorizedGet(baseUrl, "/api/wlan/wifiscanresult", reloginProvider, readTimeoutSeconds = 20L)
         }
         if (!resultResp.reachable) return emptyList<WifiRepeaterNetwork>() to (resultResp.errorMessage ?: "Роутер недоступен")
@@ -556,8 +578,16 @@ class RouterControlRepository(
             client.encryptWithVerifiedRsa(password) ?: password
         } else password
         val xml = HiLinkControlXmlBuilders.buildRepeaterConnectXml(ssid, mac, securityMode, encrypted)
-        val resp = client.authorizedPostXml(baseUrl, "/api/wlan/wifiprofile", xml, reloginProvider, readTimeoutSeconds = 20L)
-        return HiLinkControlParsers.evaluateWriteResponse(resp, "Подключение репитера к $ssid отправлено")
+        val addResp = client.authorizedPostXml(baseUrl, "/api/wlan/wifiaddprofile", xml, reloginProvider, readTimeoutSeconds = 20L)
+        if (addResp.apiError != null && addResp.apiError.isUnsupportedApi) {
+            // Fallback for firmware that still uses the combined profile endpoint.
+            val legacyResp = client.authorizedPostXml(baseUrl, "/api/wlan/wifiprofile", xml, reloginProvider, readTimeoutSeconds = 20L)
+            return HiLinkControlParsers.evaluateWriteResponse(legacyResp, "Подключение репитера к $ssid отправлено")
+        }
+        val dialResp = client.authorizedPostXml(baseUrl, "/api/wlan/wifidial", xml, reloginProvider, readTimeoutSeconds = 20L)
+        val dialResult = HiLinkControlParsers.evaluateWriteResponse(dialResp, "Подключение репитера к $ssid отправлено")
+        return if (dialResult.success || dialResp.apiError == null) dialResult
+            else HiLinkControlParsers.evaluateWriteResponse(addResp, "Профиль $ssid добавлен")
     }
 
     suspend fun fetchMacFilterFull(
