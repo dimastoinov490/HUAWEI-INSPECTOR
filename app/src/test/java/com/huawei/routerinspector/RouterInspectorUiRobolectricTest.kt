@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticFailureCategory
@@ -85,6 +86,8 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("more_settings_row").assertIsDisplayed()
 
         // Open Device from More -> back
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToIndex(0)
         composeTestRule.onNodeWithTag("more_screen_list")
             .performScrollToNode(hasTestTag("more_device_row"))
         composeTestRule.onNodeWithTag("more_device_row").performClick()
