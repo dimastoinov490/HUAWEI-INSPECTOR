@@ -1,0 +1,181 @@
+package com.huawei.routerinspector.hilink
+
+/**
+ * Evidence level of one router call.
+ *
+ * The labels are the ones used by the task and by the research report. A call never moves up a
+ * level because the code compiles or a mock test passes: only source code, a WebUI document or a
+ * real router answer can do that.
+ */
+enum class EvidenceLevel(val code: String, val labelRu: String) {
+    CONFIRMED_IN_SOURCE("CONFIRMED IN SOURCE", "Подтверждено исходниками"),
+    CONFIRMED_IN_WEBUI("CONFIRMED IN WEBUI", "Подтверждено WebUI"),
+    CONFIRMED_ON_ROUTER("CONFIRMED ON ROUTER", "Подтверждено на роутере"),
+    HYPOTHESIS("HYPOTHESIS", "Гипотеза"),
+    NOT_ESTABLISHED("NOT ESTABLISHED", "Не установлено"),
+    UNSUPPORTED("UNSUPPORTED", "Не поддерживается")
+}
+
+/**
+ * One endpoint with the facts that are known about it.
+ *
+ * [detail] must name the evidence source. It is shown in the app, so it stays short.
+ */
+data class EndpointEvidence(
+    val path: String,
+    val method: String,
+    val level: EvidenceLevel,
+    val detail: String
+) {
+    val display: String get() = "${level.code} · $method $path"
+}
+
+/**
+ * Evidence book for the Wi-Fi, repeater, online-update, `;enp` and SIM calls.
+ *
+ * Source of the entries: `public/assets/aistudio/Huawei_HiLink_9.0.1.323…txt` (DEX reverse
+ * engineering of com.huawei.mw 9.0.1.323), the WebUI Research Scanner catalogue in this app, and
+ * the code in this repository. No real router was contacted while this book was written.
+ *
+ * Important: a path present in the APK proves the URL and, at best, a response model. It does not
+ * prove the HTTP method of a write, the request body, the mandatory fields, the CSRF header, the
+ * body encryption or the error handling of that write.
+ */
+object ApiEvidenceBook {
+
+    // ---- Wi-Fi settings -------------------------------------------------------------------
+
+    /** GET is used by the app to read the SSID blocks before a write. */
+    val multiBasicSettingsRead = EndpointEvidence(
+        path = "/api/wlan/multi-basic-settings",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Путь и блок Ssid есть в APK (DEX). Структура ответа на реальном роутере не снята."
+    )
+
+    /**
+     * The write that the app uses. The DEX only shows that encrypted Content-Type variants
+     * (`;enc`, `;enp`) exist; it does not show the RSA layout, the field list or the reply.
+     */
+    val multiBasicSettingsWrite = EndpointEvidence(
+        path = "/api/wlan/multi-basic-settings",
+        method = "POST ;enp",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "В DEX есть только суффикс ;enp. Тело RSA, обязательные поля, CSRF и ответ не подтверждены."
+    )
+
+    /** GET of the public key that the `;enp` body needs. */
+    val webserverPublicKey = EndpointEvidence(
+        path = "/api/webserver/publickey",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Путь и ключи encpubkeyn/encpubkeye есть в APK (DEX)."
+    )
+
+    // ---- Repeater -------------------------------------------------------------------------
+
+    val stationInformation = EndpointEvidence(
+        path = "/api/wlan/station-information",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Путь Wi-Fi станций есть в APK (DEX). Поля статуса репитера не подтверждены."
+    )
+
+    val wifiScan = EndpointEvidence(
+        path = "/api/wlan/wifiscan",
+        method = "GET/POST",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Нет ни в APK, ни в снятом WebUI. Метод, тело Scan=1 и ответ не подтверждены."
+    )
+
+    val wifiScanResult = EndpointEvidence(
+        path = "/api/wlan/wifiscanresult",
+        method = "GET",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Нет ни в APK, ни в снятом WebUI. Имена блоков результата не подтверждены."
+    )
+
+    val wifiAddProfile = EndpointEvidence(
+        path = "/api/wlan/wifiaddprofile",
+        method = "POST",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Нет ни в APK, ни в снятом WebUI. Поля AP, WifiStatus и ответ не подтверждены."
+    )
+
+    val wifiDial = EndpointEvidence(
+        path = "/api/wlan/wifidial",
+        method = "POST",
+        level = EvidenceLevel.NOT_ESTABLISHED,
+        detail = "Нет ни в APK, ни в снятом WebUI. Тело запроса и ответ не подтверждены."
+    )
+
+    val wifiProfile = EndpointEvidence(
+        path = "/api/wlan/wifiprofile",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Путь есть только в каталоге приложения. В APK не найден, на роутере не проверен."
+    )
+
+    // ---- Online update --------------------------------------------------------------------
+
+    val onlineUpdateStatus = EndpointEvidence(
+        path = "/api/online-update/status",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "В APK не найден. Путь из каталога приложения, ответ на роутере не снят."
+    )
+
+    val onlineUpdateCheck = EndpointEvidence(
+        path = "/api/online-update/check-new-version",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "В APK не найден. Метод и ответ не подтверждены."
+    )
+
+    // ---- SIM ------------------------------------------------------------------------------
+
+    /**
+     * Field names are in the APK, but the meaning of each value is not. 0 and 4 are different
+     * states, and 255 belongs to the PIN answer, not to the monitoring answer.
+     */
+    val simStatus = EndpointEvidence(
+        path = "/api/monitoring/status (SimStatus)",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Поле есть в APK. Таблица значений не подтверждена: 0, 4 и 255 имеют разный смысл."
+    )
+
+    val pinSimState = EndpointEvidence(
+        path = "/api/pin/status (SimState)",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Поле есть в APK. Значение 255 читается как «нет SIM» только в ответе PIN."
+    )
+
+    val all: List<EndpointEvidence> = listOf(
+        multiBasicSettingsRead,
+        multiBasicSettingsWrite,
+        webserverPublicKey,
+        stationInformation,
+        wifiScan,
+        wifiScanResult,
+        wifiAddProfile,
+        wifiDial,
+        wifiProfile,
+        onlineUpdateStatus,
+        onlineUpdateCheck,
+        simStatus,
+        pinSimState
+    )
+
+    fun find(path: String, method: String): EndpointEvidence? =
+        all.firstOrNull { it.path == path && it.method.equals(method, ignoreCase = true) }
+
+    /** Text for the repeater screen: what is proven and what is not. */
+    fun repeaterSummary(): String = buildString {
+        appendLine("Сканирование: ${wifiScan.level.code}, ${wifiScanResult.level.code}.")
+        appendLine("Сохранённые профили: ${wifiProfile.level.code}.")
+        appendLine("Подключение: ${wifiAddProfile.level.code}, ${wifiDial.level.code}.")
+        append("Данные с реального роутера в этом отчёте отсутствуют.")
+    }
+}

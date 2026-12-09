@@ -297,7 +297,9 @@ class RouterControlRepository(
         }
 
         val xml = HiLinkControlXmlBuilders.buildMultiBasicSettingsXml(updatedBlocks)
-        // /api/wlan/multi-basic-settings needs the `;enp` encrypted body on E5576 firmware.
+        // NOT ESTABLISHED. The APK proves the path and the `;enp` Content-Type suffix only.
+        // It does not prove this body, the field list or the reply. Keep the /api/webserver/publickey
+        // path as the source of the key. A missing key falls back to a plain XML POST.
         val resp = client.authorizedPostEncryptedXml(baseUrl, "/api/wlan/multi-basic-settings", xml, reloginProvider)
         return HiLinkControlParsers.evaluateWriteResponse(resp, "Настройки Wi-Fi ($ssid) сохранены")
     }
@@ -587,6 +589,10 @@ class RouterControlRepository(
         return networks to if (networks.isEmpty()) "Доступные сети Wi-Fi не найдены" else null
     }
 
+    /**
+     * NOT ESTABLISHED: `wifiaddprofile` and `wifidial` are not in the APK and were never captured
+     * from the WebUI. The UI shows this status and asks for an explicit confirmation before it sends.
+     */
     suspend fun connectRepeaterNetwork(
         baseUrl: String,
         ssid: String,

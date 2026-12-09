@@ -195,6 +195,13 @@ fun WifiEditSettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = StatusWarning
                 )
+                Text(
+                    text = "Метод записи: ${com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.display}. " +
+                        com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    modifier = Modifier.testTag("wifi_edit_evidence_text")
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

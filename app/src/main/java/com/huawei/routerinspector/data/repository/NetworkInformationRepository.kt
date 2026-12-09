@@ -121,11 +121,19 @@ class NetworkInformationRepository {
             ?: netMap["NetworkType"]?.takeIf { it.isNotBlank() }
         val networkTypeText = netTypeCode?.let(::mapNetworkType)
 
+        // Values have context. In /api/monitoring/status 0 means "no SIM", while 4 means
+        // "PIN required". In /api/pin/status 255 means "no SIM". A value from one answer is
+        // never treated as absence inside another answer, and an unknown value is not absence.
         val monSim = mon.simStatus?.trim()
         val pinSimState = pinMap["SimState"]?.trim()
-        val simCode = monSim ?: convMap["SimState"]?.trim() ?: pinSimState
+        val convSimState = convMap["SimState"]?.trim()
+        val pinSaysAbsent = pinSimState == "255" && monSim.isNullOrBlank() && convSimState.isNullOrBlank()
+        val simCode = monSim ?: convSimState ?: pinSimState
         val simText = when {
-            monSim == "4" || monSim == "0" || pinSimState == "255" -> "SIM-карта не установлена"
+            monSim == "0" || convSimState == "0" -> "SIM-карта не установлена"
+            pinSaysAbsent -> "SIM-карта не установлена"
+            monSim == "4" -> "Требуется PIN-код"
+            monSim == "5" -> "Требуется PUK-код"
             monSim == "1" -> "SIM-карта установлена"
             else -> simCode?.let(::mapSimStatus)
         }
@@ -149,7 +157,8 @@ class NetworkInformationRepository {
 
         val plmnStateCode = plmnMap["State"]
         val registrationText = when {
-            simCode == "4" || statusMap["ServiceStatus"] == "1" -> "Нет SIM-карты / только экстренные"
+            simText == "SIM-карта не установлена" || statusMap["ServiceStatus"] == "1" ->
+                "Нет SIM-карты / только экстренные"
             plmnStateCode == "0" && (statusMap["ServiceStatus"] == "2" || connCode == "901" || !operatorName.isNullOrBlank() || mcc != null) ->
                 "Зарегистрирован в сети"
             plmnStateCode == "1" -> "Доступна / поиск сети"

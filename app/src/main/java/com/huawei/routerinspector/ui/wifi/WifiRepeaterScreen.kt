@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.data.repository.WifiRepeaterNetwork
+import com.huawei.routerinspector.hilink.ApiEvidenceBook
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.ui.components.CardSpacing
@@ -65,6 +66,7 @@ import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
 import com.huawei.routerinspector.ui.theme.PurpleAccent
 import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 
@@ -144,6 +146,14 @@ fun WifiRepeaterScreen(
                             color = TextSecondary
                         )
                     }
+                    Text(
+                        text = "Статус: ${ApiEvidenceBook.wifiAddProfile.display} и ${ApiEvidenceBook.wifiDial.display}. " +
+                            "Метод и тело запроса не подтверждены исходниками или WebUI. Запрос уйдёт на роутер " +
+                            "только после нажатия кнопки ниже.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning,
+                        modifier = Modifier.testTag("repeater_connect_evidence_text")
+                    )
                     OutlinedTextField(
                         value = passwordInput,
                         onValueChange = { passwordInput = it },
@@ -168,7 +178,7 @@ fun WifiRepeaterScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
                     modifier = Modifier.testTag("repeater_connect_confirm_button")
                 ) {
-                    Text("Подключить")
+                    Text("Отправить неподтверждённую команду")
                 }
             },
             dismissButton = {
@@ -220,6 +230,25 @@ fun WifiRepeaterScreen(
                     }
                 }
                 NextGenIconBadge(icon = Icons.Filled.Router, accentColor = CyanAccent, size = 42.dp, iconSize = 22.dp)
+            }
+        }
+
+        // Evidence: what is proven and what is only a hypothesis.
+        item {
+            InspectorCard {
+                SectionHeader(
+                    title = "Достоверность команд",
+                    subtitle = "Исходники, WebUI и ответы роутера",
+                    icon = Icons.Filled.Radar,
+                    accentColor = CyanAccent
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = ApiEvidenceBook.repeaterSummary(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    modifier = Modifier.testTag("repeater_evidence_text")
+                )
             }
         }
 
@@ -343,7 +372,7 @@ fun WifiRepeaterScreen(
                 InspectorCard {
                     SectionHeader(
                         title = "Сохранённые профили",
-                        subtitle = "Список /api/wlan/wifiprofile",
+                        subtitle = "Список /api/wlan/wifiprofile · ${ApiEvidenceBook.wifiProfile.level.code}",
                         icon = Icons.Filled.Lock,
                         accentColor = CyanAccent
                     )
