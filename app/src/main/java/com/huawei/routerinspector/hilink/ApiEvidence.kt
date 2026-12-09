@@ -198,6 +198,46 @@ object ApiEvidenceBook {
         detail = "Документ с адресом сервера обновлений в других сборках HiLink. На E5576-322 не снят."
     )
 
+    // ---- Monitoring (wave 2) ---------------------------------------------------------------
+
+    /** Radio measurements. The app reads them; E5576-322 answers only partly (bars on status). */
+    val deviceSignal = EndpointEvidence(
+        path = "/api/device/signal",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Путь и поля rssi/rsrp/rsrq/sinr/cell_id/pci/band/earfcn есть в APK. " +
+            "Ответ E5576-322 не снят, поэтому пустые поля честно показываются как «Не подтверждено»."
+    )
+
+    val signalPara = EndpointEvidence(
+        path = "/api/net/signal-para",
+        method = "GET",
+        level = EvidenceLevel.HYPOTHESIS,
+        detail = "Путь есть в каталоге приложения. Состав ответа и поддержка E5576-322 не подтверждены."
+    )
+
+    val trafficStatistics = EndpointEvidence(
+        path = "/api/monitoring/traffic-statistics",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Путь и счётчики CurrentDownload/TotalDownload есть в APK. READ-ONLY."
+    )
+
+    val hostList = EndpointEvidence(
+        path = "/api/wlan/host-list",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Путь есть в APK. Поля HostName/MacAddress/Active зависят от прошивки, " +
+            "поэтому пустое имя заменяется нейтральной подписью."
+    )
+
+    val stationListInfo = EndpointEvidence(
+        path = "/api/wlan/station-information",
+        method = "GET",
+        level = EvidenceLevel.CONFIRMED_IN_SOURCE,
+        detail = "Список Wi-Fi станций. READ-ONLY; используется для списка клиентов и репитера."
+    )
+
     // ---- SIM ------------------------------------------------------------------------------
 
     /**
@@ -238,6 +278,11 @@ object ApiEvidenceBook {
         onlineUpdateCancelDownload,
         deviceUploadConfigFile,
         updateConfigDocument,
+        deviceSignal,
+        signalPara,
+        trafficStatistics,
+        hostList,
+        stationListInfo,
         simStatus,
         pinSimState
     )
@@ -252,6 +297,14 @@ object ApiEvidenceBook {
         appendLine("Подтверждение версии: ${onlineUpdateAckNewVersion.level.code}.")
         appendLine("Загрузка файла конфигурации: ${deviceUploadConfigFile.level.code}.")
         append("Локальная загрузка BIN: NOT ESTABLISHED.")
+    }
+
+    /** Text for the monitor screens: which read calls feed the history. */
+    fun monitoringSummary(): String = buildString {
+        appendLine("Сигнал: ${deviceSignal.level.code}, ${signalPara.level.code}.")
+        appendLine("Трафик: ${trafficStatistics.level.code}.")
+        appendLine("Клиенты: ${hostList.level.code}, ${stationListInfo.level.code}.")
+        append("История хранится только на телефоне.")
     }
 
     /** Text for the Wi-Fi settings screen: read and write status of each group. */

@@ -22,7 +22,12 @@ class FirmwareAnalyzer(
     ): FirmwareAnalysisResult {
         val size = bytes.size.toLong()
         val sha256 = sha256Hex(bytes)
-        val file = FirmwareFileInfo(fileName = fileName, sizeBytes = size, sha256 = sha256)
+        val file = FirmwareFileInfo(
+            fileName = fileName,
+            sizeBytes = size,
+            sha256 = sha256,
+            headHex = if (bytes.isEmpty()) null else FirmwareHexDump.format(bytes)
+        )
 
         if (bytes.isEmpty()) {
             return FirmwareAnalysisResult(
@@ -39,7 +44,8 @@ class FirmwareAnalyzer(
                     )
                 ),
                 warnings = emptyList(),
-                error = "Файл пуст."
+                error = "Файл пуст.",
+                status = FirmwareCompatibilityStatus.DAMAGED
             )
         }
 
@@ -71,8 +77,122 @@ class FirmwareAnalyzer(
             verdict = compatibility.verdict,
             verdictReason = compatibility.reason,
             checks = compatibility.checks,
-            warnings = compatibility.warnings
+            warnings = compatibility.warnings,
+            status = deriveStatus(compatibility, packageInfo)
         )
+    }
+
+    /**
+     * Analysis of a file that is too large for the heap.
+     *
+     * Only the head is parsed and the whole file is hashed by stream. CRC of payload blocks is not
+     * checked, so the result can never claim compatibility.
+     */
+    fun analyzeHeadOnly(
+        fileName: String,
+        sizeBytes: Long,
+        sha256: String,
+        head: ByteArray,
+        device: FirmwareDeviceContext
+    ): FirmwareAnalysisResult {
+        val magic = if (head.size > FirmwareBinParser.PREFIX_BYTES + 4) {
+            FirmwareHexDump.magicText(head.copyOfRange(FirmwareBinParser.PREFIX_BYTES, FirmwareBinParser.PREFIX_BYTES + 4))
+        } else null
+        val looksLikeBalong = head.size > FirmwareBinParser.PREFIX_BYTES + 4 &&
+            readMagic(head) == FirmwareBinParser.PARTITION_MAGIC
+
+        val checks = mutableListOf(
+            FirmwareCheck(
+                title = "Размер файла",
+                detail = "$sizeBytes байт, прочитаны только заголовок и хеш.",
+                level = EvidenceLevel.CONFIRMED_IN_FIRMWARE_PACKAGE,
+                passed = true
+            ),
+            FirmwareCheck(
+                title = "SHA-256",
+                detail = "Хеш посчитан потоком по всему файлу.",
+                level = EvidenceLevel.CONFIRMED_IN_FIRMWARE_PACKAGE,
+                passed = true
+            ),
+            FirmwareCheck(
+                title = "Контейнер",
+                detail = if (looksLikeBalong) {
+                    "Сигнатура 0xA55AAA55 есть на смещении ${FirmwareBinParser.PREFIX_BYTES}. " +
+                        "Разделы и CRC не проверены."
+                } else {
+                    "Сигнатура 0xA55AAA55 не найдена. Байты заголовка: ${magic ?: "нет данных"}."
+                },
+                level = EvidenceLevel.CONFIRMED_IN_FIRMWARE_PACKAGE,
+                passed = looksLikeBalong
+            ),
+            FirmwareCheck(
+                title = "Полный разбор",
+                detail = "Файл больше лимита анализа. CRC блоков и разделы не проверены.",
+                level = EvidenceLevel.NOT_ESTABLISHED,
+                passed = null
+            )
+        )
+        if (device.model.isNullOrBlank()) {
+            checks += FirmwareCheck(
+                title = "Модель устройства",
+                detail = "Модель роутера не определена.",
+                level = EvidenceLevel.NOT_ESTABLISHED,
+                passed = null
+            )
+        }
+
+        return FirmwareAnalysisResult(
+            file = FirmwareFileInfo(
+                fileName = fileName,
+                sizeBytes = sizeBytes,
+                sha256 = sha256,
+                headHex = FirmwareHexDump.format(head),
+                analyzedFully = false
+            ),
+            packageInfo = null,
+            verdict = FirmwareVerdict.UNKNOWN,
+            verdictReason = "Файл больше лимита полного разбора. Совместимость не проверена.",
+            checks = checks,
+            warnings = listOf(
+                "CRC и разделы не проверены: файл слишком большой.",
+                "Проверка подписи не выполнена."
+            ),
+            status = FirmwareCompatibilityStatus.INSUFFICIENT_DATA
+        )
+    }
+
+    private fun readMagic(bytes: ByteArray): Int {
+        val offset = FirmwareBinParser.PREFIX_BYTES
+        return (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+    }
+
+    private fun deriveStatus(
+        compatibility: CompatibilityResult,
+        packageInfo: FirmwarePackage
+    ): FirmwareCompatibilityStatus {
+        if (packageInfo.format == FirmwarePackageFormat.UNKNOWN) {
+            return FirmwareCompatibilityStatus.UNKNOWN_FORMAT
+        }
+        val crcMismatch = packageInfo.partitions.any {
+            it.headerCrc == CrcStatus.MISMATCH || it.blockCrc == CrcStatus.MISMATCH
+        }
+        if (crcMismatch) return FirmwareCompatibilityStatus.DAMAGED
+        val modelCheck = compatibility.checks.firstOrNull { it.title == "Модель в имени файла" }
+        if (modelCheck?.passed == false) return FirmwareCompatibilityStatus.MODEL_MISMATCH
+        val platformCheck = compatibility.checks.firstOrNull { it.title == "Платформа" }
+        if (platformCheck?.passed == false) return FirmwareCompatibilityStatus.PLATFORM_MISMATCH
+        return when (compatibility.verdict) {
+            FirmwareVerdict.LIKELY_COMPATIBLE -> FirmwareCompatibilityStatus.LIKELY
+            FirmwareVerdict.INCOMPATIBLE -> FirmwareCompatibilityStatus.INSUFFICIENT_DATA
+            FirmwareVerdict.UNKNOWN -> if (packageInfo.firmwareVersion == null) {
+                FirmwareCompatibilityStatus.VERSION_UNKNOWN
+            } else {
+                FirmwareCompatibilityStatus.INSUFFICIENT_DATA
+            }
+        }
     }
 
     companion object {

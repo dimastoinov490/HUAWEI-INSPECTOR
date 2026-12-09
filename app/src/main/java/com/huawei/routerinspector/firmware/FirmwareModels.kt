@@ -43,6 +43,21 @@ enum class FirmwareVerdict(val label: String) {
     LIKELY_COMPATIBLE("Похоже совместим (не доказано)")
 }
 
+/**
+ * Verdict in the words of the task. [CONFIRMED] exists so the UI can show the target state, but
+ * this wave never returns it: no signature and no install path are confirmed for E5576-322.
+ */
+enum class FirmwareCompatibilityStatus(val labelRu: String) {
+    CONFIRMED("Совместимость подтверждена"),
+    LIKELY("Совместимость вероятна, но не доказана"),
+    MODEL_MISMATCH("Модель не совпадает"),
+    PLATFORM_MISMATCH("Платформа не совпадает"),
+    VERSION_UNKNOWN("Версия неизвестна"),
+    UNKNOWN_FORMAT("Формат неизвестен"),
+    DAMAGED("Файл повреждён"),
+    INSUFFICIENT_DATA("Недостаточно данных")
+}
+
 data class FirmwarePartition(
     val index: Int,
     val headerOffset: Long,
@@ -95,7 +110,11 @@ data class FirmwarePackage(
 data class FirmwareFileInfo(
     val fileName: String,
     val sizeBytes: Long,
-    val sha256: String
+    val sha256: String,
+    /** Hex view of the file head. Null when the file was not read. */
+    val headHex: String? = null,
+    /** False when only the head was read (large file). */
+    val analyzedFully: Boolean = true
 )
 
 /** One statement of the report. [passed] = null means "not proven either way". */
@@ -113,7 +132,8 @@ data class FirmwareAnalysisResult(
     val verdictReason: String,
     val checks: List<FirmwareCheck>,
     val warnings: List<String>,
-    val error: String? = null
+    val error: String? = null,
+    val status: FirmwareCompatibilityStatus = FirmwareCompatibilityStatus.INSUFFICIENT_DATA
 )
 
 /** Device values that compatibility is checked against. */
@@ -131,7 +151,8 @@ data class FirmwareHistoryEntry(
     val firmwareVersion: String?,
     val platform: String?,
     val verdict: FirmwareVerdict,
-    val checkedAtMillis: Long
+    val checkedAtMillis: Long,
+    val status: FirmwareCompatibilityStatus = FirmwareCompatibilityStatus.INSUFFICIENT_DATA
 )
 
 /**

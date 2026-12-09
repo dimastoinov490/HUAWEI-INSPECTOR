@@ -26,7 +26,8 @@ class InMemoryFirmwareRepository : FirmwareRepository {
             firmwareVersion = result.packageInfo?.firmwareVersion,
             platform = result.packageInfo?.platform,
             verdict = result.verdict,
-            checkedAtMillis = checkedAtMillis
+            checkedAtMillis = checkedAtMillis,
+            status = result.status
         )
         entries.add(0, entry)
         if (entries.size > MAX_ENTRIES) {
