@@ -276,6 +276,33 @@ class HuaweiSessionManager(
 
     fun hasActiveSessionMaterial(): Boolean = cookies.isNotEmpty() || tokenManager.hasToken()
 
+    fun getCookieNames(): List<String> = cookies.keys.toList()
+
+    fun getCsrfQueueSize(): Int = tokenManager.queueSize()
+
+    fun clearAuthTrace(preserveWebUiScan: Boolean = false) {
+        _sessionInfo.update { current ->
+            val kept = if (preserveWebUiScan) {
+                current.authTraceLogs.filter { it.startsWith("[WEBUI_JS_SCAN]") }
+            } else {
+                emptyList()
+            }
+            current.copy(authTraceLogs = kept)
+        }
+    }
+
+    fun appendAuthTrace(stage: String, message: String) {
+        val entry = "[$stage] $message"
+        try {
+            android.util.Log.i("HuaweiAuthTrace", entry)
+        } catch (_: Throwable) {
+        }
+        _sessionInfo.update { current ->
+            val updated = (current.authTraceLogs + entry).takeLast(MAX_AUTH_TRACE_ENTRIES)
+            current.copy(authTraceLogs = updated)
+        }
+    }
+
     fun setVerifiedRsaPublicKey(key: RSAPublicKey?) {
         verifiedRsaPublicKey = key
         _sessionInfo.update { it.copy(rsaKeyVerified = key != null) }
@@ -462,5 +489,9 @@ class HuaweiSessionManager(
                 hasCsrfToken = tokenManager.hasToken()
             )
         }
+    }
+
+    private companion object {
+        const val MAX_AUTH_TRACE_ENTRIES = 60
     }
 }

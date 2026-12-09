@@ -25,19 +25,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.DeveloperBoard
-import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.DeveloperBoard
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -50,15 +46,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.size
+import com.huawei.routerinspector.ui.theme.PurpleAccent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,11 +79,13 @@ import com.huawei.routerinspector.ui.components.NextGenBackdropBox
 import com.huawei.routerinspector.ui.components.RouterLoginDialog
 import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
-import com.huawei.routerinspector.ui.eventlog.EventLogScreen
-import com.huawei.routerinspector.ui.more.MoreScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
+import com.huawei.routerinspector.ui.diagnostics.ResearchScreen
+import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
+import com.huawei.routerinspector.ui.more.EventLogScreen
+import com.huawei.routerinspector.ui.more.MoreScreen
+import com.huawei.routerinspector.ui.more.SmsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
-import com.huawei.routerinspector.ui.research.ResearchScreen
 import com.huawei.routerinspector.ui.settings.SettingsScreen
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
@@ -95,19 +94,24 @@ import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.traffic.TrafficScreen
+import com.huawei.routerinspector.ui.wifi.WifiRepeaterScreen
 import com.huawei.routerinspector.ui.wifi.WifiScreen
 import kotlinx.coroutines.launch
 
 const val ROUTE_OVERVIEW = "overview"
 const val ROUTE_NETWORK = "network"
+const val ROUTE_WIFI = "wifi"
+const val ROUTE_WIFI_REPEATER = "wifi_repeater"
 const val ROUTE_TRAFFIC = "traffic"
+const val ROUTE_MORE = "more"
+
 const val ROUTE_DEVICE = "device"
 const val ROUTE_DIAGNOSTICS = "diagnostics"
 const val ROUTE_RESEARCH = "research"
-const val ROUTE_WIFI = "wifi"
-const val ROUTE_SETTINGS = "settings"
-const val ROUTE_MORE = "more"
+const val ROUTE_ROUTER_TOOLS = "router_tools"
+const val ROUTE_SMS = "sms"
 const val ROUTE_EVENT_LOG = "event_log"
+const val ROUTE_SETTINGS = "settings"
 
 private data class NavDestinationItem(
     val route: String,
@@ -135,8 +139,8 @@ private val navDestinations = listOf(
     NavDestinationItem(
         route = ROUTE_WIFI,
         labelRes = R.string.nav_wifi,
-        selectedIcon = Icons.Filled.Apps,
-        unselectedIcon = Icons.Outlined.Apps,
+        selectedIcon = Icons.Filled.Wifi,
+        unselectedIcon = Icons.Outlined.Wifi,
         testTag = "nav_wifi"
     ),
     NavDestinationItem(
@@ -155,6 +159,17 @@ private val navDestinations = listOf(
     )
 )
 
+private val moreSectionRoutes = setOf(
+    ROUTE_MORE,
+    ROUTE_DEVICE,
+    ROUTE_DIAGNOSTICS,
+    ROUTE_RESEARCH,
+    ROUTE_ROUTER_TOOLS,
+    ROUTE_SMS,
+    ROUTE_EVENT_LOG,
+    ROUTE_SETTINGS
+)
+
 @Composable
 fun RouterInspectorApp(
     viewModel: RouterInspectorViewModel = viewModel()
@@ -163,7 +178,6 @@ fun RouterInspectorApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_OVERVIEW
-    var networkSubTab by rememberSaveable { mutableIntStateOf(0) }
 
     val snapshot by viewModel.snapshot.collectAsStateWithLifecycle()
     val hostInput by viewModel.hostInput.collectAsStateWithLifecycle()
@@ -177,21 +191,21 @@ fun RouterInspectorApp(
     val showLoginDialog by viewModel.showLoginDialog.collectAsStateWithLifecycle()
     val refreshInterval by viewModel.refreshInterval.collectAsStateWithLifecycle()
     val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
-    val researchState by viewModel.researchState.collectAsStateWithLifecycle()
-    val actionInProgress by viewModel.actionInProgress.collectAsStateWithLifecycle()
+    val controlState by viewModel.controlState.collectAsStateWithLifecycle()
     val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
+    val webUiScanReport by viewModel.webUiScanReport.collectAsStateWithLifecycle()
+    val isScanningWebUi by viewModel.isScanningWebUi.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-
-    androidx.compose.runtime.LaunchedEffect(actionFeedback) {
-        actionFeedback?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearActionFeedback()
-        }
-    }
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.msg_copied)
+
+    LaunchedEffect(actionFeedback) {
+        val message = actionFeedback ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.consumeActionFeedback()
+    }
 
     fun copyToClipboard(label: String, text: String) {
         if (text.isBlank()) return
@@ -236,7 +250,6 @@ fun RouterInspectorApp(
     NextGenBackdropBox {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
-            val showPrimaryNav = currentRoute != ROUTE_SETTINGS && currentRoute != ROUTE_RESEARCH && currentRoute != ROUTE_EVENT_LOG
 
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -244,12 +257,12 @@ fun RouterInspectorApp(
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 contentWindowInsets = WindowInsets.statusBars,
                 bottomBar = {
-                    if (!useRail && showPrimaryNav) {
+                    if (!useRail) {
                         Column(
                             modifier = Modifier.background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        palette.navSurface.copy(alpha = 0.90f),
+                                        palette.navSurface.copy(alpha = 0.92f),
                                         palette.navSurface.copy(alpha = 0.98f)
                                     )
                                 )
@@ -275,30 +288,41 @@ fun RouterInspectorApp(
                                 windowInsets = WindowInsets.navigationBars
                             ) {
                                 navDestinations.forEach { item ->
-                                    val selected = currentRoute == item.route
+                                    val selected = currentRoute == item.route ||
+                                        (item.route == ROUTE_WIFI && currentRoute == ROUTE_WIFI_REPEATER) ||
+                                        (item.route == ROUTE_MORE && currentRoute in moreSectionRoutes)
                                     val label = stringResource(item.labelRes)
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { navigateToTopLevel(item.route) },
                                         icon = {
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                if (selected) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .padding(bottom = 4.dp)
-                                                            .width(24.dp)
-                                                            .height(2.5.dp)
-                                                            .clip(RoundedCornerShape(50))
-                                                            .background(
-                                                                Brush.horizontalGradient(
-                                                                    listOf(BlueAccent, CyanAccent)
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 46.dp, height = 32.dp)
+                                                    .then(
+                                                        if (selected) {
+                                                            Modifier
+                                                                .shadow(
+                                                                    elevation = 10.dp,
+                                                                    shape = RoundedCornerShape(14.dp),
+                                                                    clip = false,
+                                                                    ambientColor = BlueAccent,
+                                                                    spotColor = BlueAccent
                                                                 )
-                                                            )
-                                                    )
-                                                }
+                                                                .clip(RoundedCornerShape(14.dp))
+                                                                .background(
+                                                                    Brush.linearGradient(
+                                                                        listOf(BlueAccent, PurpleAccent)
+                                                                    )
+                                                                )
+                                                        } else Modifier
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                                 Icon(
                                                     imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                    contentDescription = label
+                                                    contentDescription = label,
+                                                    tint = if (selected) TextPrimary else TextSecondary
                                                 )
                                             }
                                         },
@@ -313,9 +337,9 @@ fun RouterInspectorApp(
                                             )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = CyanAccent,
+                                            selectedIconColor = TextPrimary,
                                             selectedTextColor = CyanAccent,
-                                            indicatorColor = BlueMuted.copy(alpha = 0.72f),
+                                            indicatorColor = Color.Transparent,
                                             unselectedIconColor = TextSecondary,
                                             unselectedTextColor = TextSecondary
                                         ),
@@ -332,7 +356,7 @@ fun RouterInspectorApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (useRail && showPrimaryNav) {
+                    if (useRail) {
                         NavigationRail(
                             modifier = Modifier
                                 .fillMaxHeight()
@@ -340,7 +364,9 @@ fun RouterInspectorApp(
                             containerColor = palette.navSurface.copy(alpha = 0.94f)
                         ) {
                             navDestinations.forEach { item ->
-                                val selected = currentRoute == item.route
+                                val selected = currentRoute == item.route ||
+                                    (item.route == ROUTE_WIFI && currentRoute == ROUTE_WIFI_REPEATER) ||
+                                    (item.route == ROUTE_MORE && currentRoute in moreSectionRoutes)
                                 val label = stringResource(item.labelRes)
                                 NavigationRailItem(
                                     selected = selected,
@@ -388,59 +414,93 @@ fun RouterInspectorApp(
                             composable(ROUTE_OVERVIEW) {
                                 DashboardScreen(
                                     snapshot = snapshot,
-                                    actionInProgress = actionInProgress,
+                                    controlState = controlState,
                                     onRefresh = viewModel::runDiagnostics,
                                     onOpenLogin = viewModel::openLoginDialog,
                                     onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
-                                    onOpenNetworkMobile = {
-                                        networkSubTab = 0
-                                        navigateToTopLevel(ROUTE_NETWORK)
-                                    },
-                                    onOpenWifi = { navController.navigate(ROUTE_WIFI) },
+                                    onOpenNetworkMobile = { navigateToTopLevel(ROUTE_NETWORK) },
+                                    onOpenWifi = { navigateToTopLevel(ROUTE_WIFI) },
                                     onOpenTraffic = { navigateToTopLevel(ROUTE_TRAFFIC) },
-                                    onOpenDevice = { navigateToTopLevel(ROUTE_DEVICE) },
-                                    onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) },
-                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
-                                    onSetMobileDataEnabled = viewModel::setMobileDataEnabled,
-                                    onSetWifiRadioEnabled = viewModel::setWifiRadioEnabled,
+                                    onOpenDevice = { navController.navigate(ROUTE_DEVICE) },
+                                    onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                                    onToggleMobileData = viewModel::toggleMobileData,
+                                    onToggleWifi = viewModel::toggleWifi,
                                     onRebootRouter = viewModel::rebootRouter
                                 )
                             }
                             composable(ROUTE_NETWORK) {
                                 NetworkScreen(
                                     snapshot = snapshot,
-                                    selectedSubTab = networkSubTab,
-                                    onSelectSubTab = { networkSubTab = it },
-                                    actionInProgress = actionInProgress,
-                                    onSetMobileDataEnabled = viewModel::setMobileDataEnabled,
-                                    onSetNetworkMode = viewModel::setNetworkMode
+                                    controlState = controlState,
+                                    onToggleMobileData = viewModel::toggleMobileData,
+                                    onSetNetworkMode = viewModel::setNetworkMode,
+                                    onLoadApnProfiles = viewModel::loadApnProfiles,
+                                    onSelectApnProfile = viewModel::setActiveApnProfile,
+                                    onSearchPlmn = viewModel::searchPlmnList,
+                                    onRegisterPlmn = viewModel::registerPlmnOperator
                                 )
                             }
                             composable(ROUTE_WIFI) {
                                 WifiScreen(
                                     snapshot = snapshot,
-                                    onBack = { navController.popBackStack() },
-                                    actionInProgress = actionInProgress,
-                                    onSetWifiRadioEnabled = viewModel::setWifiRadioEnabled,
-                                    onTriggerWpsPbc = viewModel::triggerWpsPbc
+                                    controlState = controlState,
+                                    onToggleWifi = viewModel::toggleWifi,
+                                    onUpdateWifiSettings = viewModel::updatePrimaryWifiSettings,
+                                    onToggleGuestWifi = viewModel::toggleGuestWifi,
+                                    onSetGuestWifiDuration = viewModel::setGuestWifiDuration,
+                                    onTriggerWpsPbc = viewModel::triggerWpsPbc,
+                                    onLoadMacFilter = viewModel::loadMacFilter,
+                                    onUpdateMacFilter = viewModel::updateMacFilter,
+                                    onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) }
+                                )
+                            }
+                            composable(ROUTE_WIFI_REPEATER) {
+                                WifiRepeaterScreen(
+                                    snapshot = snapshot,
+                                    controlState = controlState,
+                                    onLoadStatus = viewModel::loadRepeaterStatus,
+                                    onScanNetworks = viewModel::scanRepeaterNetworks,
+                                    onConnectNetwork = viewModel::connectRepeaterNetwork,
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                             composable(ROUTE_TRAFFIC) {
                                 TrafficScreen(
                                     snapshot = snapshot,
-                                    actionInProgress = actionInProgress,
+                                    isControlBusy = controlState.isBusy,
+                                    trafficSettings = controlState.trafficSettings,
+                                    onUpdateTrafficSettings = viewModel::updateTrafficSettings,
                                     onClearTrafficStats = viewModel::clearTrafficStats
+                                )
+                            }
+                            composable(ROUTE_MORE) {
+                                MoreScreen(
+                                    snapshot = snapshot,
+                                    onOpenDevice = { navController.navigate(ROUTE_DEVICE) },
+                                    onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                                    onOpenEventLog = { navController.navigate(ROUTE_EVENT_LOG) },
+                                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                                    onCopyReport = {
+                                        copyToClipboard("Diagnostic Report", viewModel.buildSummaryText())
+                                    },
+                                    unreadSmsCount = controlState.smsMessages.count { it.unread },
+                                    onOpenSms = { navController.navigate(ROUTE_SMS) },
+                                    onOpenRouterTools = { navController.navigate(ROUTE_ROUTER_TOOLS) }
                                 )
                             }
                             composable(ROUTE_DEVICE) {
                                 DeviceScreen(
                                     snapshot = snapshot,
-                                    actionInProgress = actionInProgress,
                                     onCopyField = { label, value -> copyToClipboard(label, value) },
                                     onCopyAllDeviceInfo = {
                                         copyToClipboard("Device Info", viewModel.buildDeviceInfoText())
                                     },
-                                    onRebootRouter = viewModel::rebootRouter
+                                    controlState = controlState,
+                                    onToggleClientBlock = viewModel::toggleClientInternetBlock,
+                                    onRebootRouter = viewModel::rebootRouter,
+                                    onShutdownRouter = viewModel::shutdownRouter,
+                                    onSetTimeReboot = viewModel::setTimeReboot,
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                             composable(ROUTE_DIAGNOSTICS) {
@@ -471,35 +531,44 @@ fun RouterInspectorApp(
                                     onCopyHeaders = {
                                         copyToClipboard("HTTP Headers", viewModel.buildHeadersText())
                                     },
-                                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) }
+                                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
+                                    onOpenTools = { navController.navigate(ROUTE_ROUTER_TOOLS) },
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                             composable(ROUTE_RESEARCH) {
                                 ResearchScreen(
-                                    snapshot = snapshot,
-                                    state = researchState,
-                                    onStart = viewModel::startResearch,
-                                    onResume = viewModel::resumeResearch,
-                                    onSaveReport = viewModel::saveResearchReport,
-                                    onExportPackage = viewModel::exportResearchPackage,
-                                    onCopyJson = {
-                                        copyToClipboard("Research JSON", viewModel.researchJsonText())
-                                    },
-                                    onCopyText = {
-                                        copyToClipboard("Research TXT", viewModel.researchText())
-                                    },
-                                    onOpenLogin = viewModel::openLoginDialog,
+                                    targetHost = snapshot.targetHost,
+                                    report = webUiScanReport,
+                                    isScanning = isScanningWebUi,
+                                    onRunScan = viewModel::runWebUiScan,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
-                            composable(ROUTE_MORE) {
-                                MoreScreen(
+                            composable(ROUTE_ROUTER_TOOLS) {
+                                RouterToolsScreen(
                                     snapshot = snapshot,
-                                    onOpenDevice = { navigateToTopLevel(ROUTE_DEVICE) },
-                                    onOpenDiagnostics = { navigateToTopLevel(ROUTE_DIAGNOSTICS) },
-                                    onOpenEventLog = { navController.navigate(ROUTE_EVENT_LOG) },
-                                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
-                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
+                                    controlState = controlState,
+                                    onRunPing = viewModel::runPing,
+                                    onRunTraceroute = viewModel::runTraceroute,
+                                    onRunOneKeyDiag = viewModel::runOneKeyDiag,
+                                    onSetDhcpEnabled = viewModel::setDhcpEnabled,
+                                    onSetFirewallEnabled = viewModel::setFirewallEnabled,
+                                    onSetDmzSettings = viewModel::setDmzSettings,
+                                    onSetUpnpEnabled = viewModel::setUpnpEnabled,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_SMS) {
+                                SmsScreen(
+                                    snapshot = snapshot,
+                                    controlState = controlState,
+                                    onLoadSms = viewModel::loadSmsList,
+                                    onMarkRead = viewModel::markSmsRead,
+                                    onSendSms = viewModel::sendSms,
+                                    onDeleteSms = viewModel::deleteSms,
+                                    onBack = { navController.popBackStack() }
                                 )
                             }
                             composable(ROUTE_EVENT_LOG) {
@@ -535,7 +604,7 @@ fun RouterInspectorApp(
                                     onThemeStyleSelected = viewModel::setThemeStyle,
                                     onOpenApiDiagnostics = {
                                         navController.popBackStack()
-                                        navigateToTopLevel(ROUTE_DIAGNOSTICS)
+                                        navController.navigate(ROUTE_DIAGNOSTICS)
                                     },
                                     onCopyReport = {
                                         copyToClipboard("Diagnostic Report", viewModel.buildSummaryText())

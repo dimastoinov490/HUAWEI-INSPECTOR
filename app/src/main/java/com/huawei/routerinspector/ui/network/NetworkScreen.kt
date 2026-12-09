@@ -1,30 +1,50 @@
 package com.huawei.routerinspector.ui.network
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.SimCard
-import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,480 +52,630 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
-import com.huawei.routerinspector.ui.components.SignalBarsIndicator
-import com.huawei.routerinspector.ui.components.SignalEqualizer
-import com.huawei.routerinspector.ui.design.Chip
-import com.huawei.routerinspector.ui.design.DataRow
-import com.huawei.routerinspector.ui.design.DottedDivider
-import com.huawei.routerinspector.ui.design.MetricTile
-import com.huawei.routerinspector.ui.design.Notice
-import com.huawei.routerinspector.ui.design.Panel
-import com.huawei.routerinspector.ui.design.PrimaryCta
-import com.huawei.routerinspector.ui.design.ScreenHeader
-import com.huawei.routerinspector.ui.design.SectionTitle
-import com.huawei.routerinspector.ui.design.SettingsRow
-import com.huawei.routerinspector.ui.design.Tone
-import com.huawei.routerinspector.ui.design.toneColor
+import com.huawei.routerinspector.models.MobileNetworkInfo
+import com.huawei.routerinspector.models.ProvenanceTag
+import com.huawei.routerinspector.models.RadioSignalInfo
+import com.huawei.routerinspector.ui.components.CardSpacing
+import com.huawei.routerinspector.ui.components.CircularSignalGauge
+import com.huawei.routerinspector.ui.components.InspectorCard
+import com.huawei.routerinspector.ui.components.KeyValueRow
+import com.huawei.routerinspector.ui.components.NextGenIconBadge
+import com.huawei.routerinspector.ui.components.ProvenanceBadge
+import com.huawei.routerinspector.ui.components.SettingsRow
+import com.huawei.routerinspector.ui.components.computeSignalColor
 import com.huawei.routerinspector.ui.theme.BlueAccent
+import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.PurpleAccent
+import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
-import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
-import com.huawei.routerinspector.ui.theme.TextTertiary
-import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NetworkScreen(
     snapshot: DiagnosticSnapshot,
-    selectedSubTab: Int,
-    onSelectSubTab: (Int) -> Unit,
-    actionInProgress: Boolean = false,
-    onSetMobileDataEnabled: (Boolean) -> Unit = {},
+    controlState: RouterControlState = RouterControlState(),
+    onToggleMobileData: (Boolean) -> Unit = {},
     onSetNetworkMode: (String) -> Unit = {},
+    onLoadApnProfiles: () -> Unit = {},
+    onSelectApnProfile: (String) -> Unit = {},
+    onSearchPlmn: () -> Unit = {},
+    onRegisterPlmn: (manual: Boolean, numeric: String?, rat: String?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
+    val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     val mobile = snapshot.mobileNetwork
     val signal = snapshot.radioSignal
     val monitoring = snapshot.monitoringStatus
-    val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
-
-    val bars = mobile.signalBars ?: signal.signalLevelText?.substringBefore(" ")?.toIntOrNull()
-    val maxBars = mobile.maxSignalBars ?: 5
-    val hasSignal = signal.available || mobile.signalBars != null
-    val signalAccent = when {
-        !hasSignal -> TextTertiary
-        (bars ?: 0) >= 4 -> StatusSuccess
-        (bars ?: 0) >= 3 -> CyanAccent
-        (bars ?: 0) >= 2 -> StatusWarning
-        else -> com.huawei.routerinspector.ui.theme.StatusError
-    }
-    val rsrpValue = signal.rsrpDbm?.let { "$it dBm" } ?: signal.rsrpRaw ?: "—"
+    val unavailableText = if (isAuthenticated) "Недоступно" else "Требуется вход"
+    var lteExpanded by remember { mutableStateOf(false) }
+    var showApnDialog by remember { mutableStateOf(false) }
     var showPlmnDialog by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            ScreenHeader(
-                eyebrow = "Сеть",
-                title = mobile.operatorName ?: "Мобильная сеть",
-                subtitle = listOfNotNull(mobile.networkType, mobile.connectionStatus).joinToString(" · ")
-                    .ifBlank { "Данные мобильной сети ещё не получены" }
-            )
-        }
-
-        // Hero: circular signal ring on the left, network identity on the right.
-        item {
-            Panel(tone = if (hasSignal) Tone.SUCCESS else Tone.MUTED) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SignalRing(
-                        activeBars = bars?.coerceIn(0, maxBars) ?: 0,
-                        totalBars = maxBars,
-                        networkType = mobile.networkType,
-                        accent = signalAccent,
-                        hasData = hasSignal
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = mobile.networkType ?: "—",
-                            color = TextPrimary,
-                            fontSize = 22.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = mobile.operatorName ?: "Оператор не определён",
-                            color = TextSecondary,
-                            fontSize = 13.sp,
-                            maxLines = 2
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .background(signalAccent, CircleShape)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = mobile.connectionStatus
-                                    ?: mobile.registrationState
-                                    ?: "Статус не получен",
-                                color = signalAccent,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 2
-                            )
-                        }
-                        if (mobile.sysMode != null) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Режим: ${mobile.sysMode}",
-                                color = TextTertiary,
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Signal level: big readout plus a six-bar gradient equalizer.
-        item {
-            Panel(tone = Tone.INFO) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Уровень сигнала", color = TextSecondary, fontSize = 12.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = rsrpValue,
-                                color = TextPrimary,
-                                fontSize = 28.sp,
-                                lineHeight = 32.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.8).sp
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = when {
-                                signal.rsrqDb != null || signal.rsrqRaw != null ->
-                                    "RSRQ ${signal.rsrqDb?.let { "$it dB" } ?: signal.rsrqRaw}"
-                                bars != null -> "$bars из $maxBars полос"
-                                else -> signal.unavailableReason ?: "Данные сигнала недоступны"
-                            },
-                            color = TextTertiary,
-                            fontSize = 11.sp,
-                            maxLines = 2
-                        )
-                    }
-                    val equalizerBars = bars?.let { (it.toFloat() / maxBars * 6f).roundToInt() }
-                        ?: if (hasSignal) 4 else 0
-                    SignalEqualizer(
-                        activeBars = equalizerBars.coerceIn(0, 6),
-                        totalBars = 6,
-                        barWidth = 8.dp,
-                        maxHeight = 46.dp,
-                        spacing = 5.dp
-                    )
-                }
-                if (!signal.available && !isAuthenticated) {
-                    Spacer(Modifier.height(10.dp))
-                    Notice(
-                        title = "Требуется вход",
-                        message = "RSRP, RSRQ и SINR отдаются только авторизованной сессии.",
-                        tone = Tone.INFO
-                    )
-                }
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricTile(
-                    label = "Тип сети",
-                    value = mobile.networkType ?: "—",
-                    hint = mobile.serviceDomain,
-                    available = mobile.networkType != null,
-                    accent = CyanAccent,
-                    icon = Icons.Filled.SignalCellularAlt,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricTile(
-                    label = "Оператор",
-                    value = mobile.operatorName ?: "—",
-                    hint = listOfNotNull(mobile.mcc, mobile.mnc).joinToString("/").ifBlank { null },
-                    available = mobile.operatorName != null,
-                    accent = toneColor(Tone.INFO),
-                    icon = Icons.Filled.SimCard,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        item {
-            SectionTitle(text = "Параметры сети", index = "01")
-            Panel(tone = Tone.INFO) {
-                DataRow("RSRP", signal.rsrpRaw ?: signal.rsrpDbm?.let { "$it dBm" })
-                DottedDivider()
-                DataRow("RSRQ", signal.rsrqRaw ?: signal.rsrqDb?.let { "$it dB" })
-                DottedDivider()
-                DataRow("SINR", signal.sinrRaw ?: signal.sinrDb?.let { "$it dB" })
-                DottedDivider()
-                DataRow("Cell ID / PCI", listOfNotNull(signal.cellId, signal.pci).joinToString(" · ").ifBlank { null })
-                DottedDivider()
-                DataRow("Band / канал", listOfNotNull(signal.lteBand, signal.channelNumber, signal.bandwidth).joinToString(" · ").ifBlank { null })
-                DottedDivider()
-                DataRow("Регистрация", mobile.registrationState)
-                DottedDivider()
-                DataRow("Роуминг", mobile.roamingStatus)
-                if (!signal.available) {
-                    Spacer(Modifier.height(10.dp))
-                    Notice(
-                        title = "Чего нет — того нет",
-                        message = signal.unavailableReason
-                            ?: "Прошивка не вернула RSRP/RSRQ/SINR. Эти поля не рассчитываются приложением.",
-                        tone = Tone.WARNING
-                    )
-                }
-            }
-        }
-
-        item {
-            SectionTitle(text = "Управление", index = "02")
-            Panel(tone = Tone.INFO) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Мобильные данные", color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Switch(
-                        checked = mobile.mobileDataSwitch == true,
-                        onCheckedChange = onSetMobileDataEnabled,
-                        enabled = !actionInProgress && isAuthenticated,
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = BlueAccent,
-                            checkedThumbColor = TextPrimary
-                        )
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Text("Режим сети", color = TextSecondary, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-                val modeOptions = listOf(
-                    "00" to "Авто (00)",
-                    "03" to "Только 4G (03)",
-                    "02" to "Только 3G (02)",
-                    "01" to "Только 2G (01)"
-                ).filter { mobile.accessList.isEmpty() || mobile.accessList.contains(it.first) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    modeOptions.forEach { (code, label) ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSetNetworkMode(code) },
-                            label = { Text(label, fontSize = 11.sp) },
-                            enabled = !actionInProgress && isAuthenticated
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                DottedDivider()
-                SettingsRow(
-                    icon = Icons.Filled.SimCard,
-                    title = "Состояние PIN",
-                    value = listOfNotNull(mobile.simLockStatus, mobile.pinStatus)
-                        .joinToString(" · ").ifBlank { "—" },
-                    tone = Tone.WARNING,
-                    showDivider = false
-                )
-            }
-        }
-
-        item {
-            PrimaryCta(
-                label = "Список PLMN",
-                onClick = { showPlmnDialog = true }
-            )
-        }
-
-        item {
-            SectionTitle(text = "Регистрация и SIM", index = "03")
-            Panel(tone = Tone.NEUTRAL) {
-                DataRow("Состояние", mobile.connectionStatus)
-                DottedDivider()
-                DataRow("Домен сервиса", mobile.serviceDomain)
-                DottedDivider()
-                DataRow("Режим сети", mobile.networkMode)
-                DottedDivider()
-                DataRow("SIM", mobile.simStatus)
-                DottedDivider()
-                DataRow("Оператор", mobile.operatorName)
-                DottedDivider()
-                DataRow("MCC / MNC", listOfNotNull(mobile.mcc, mobile.mnc).joinToString(" / ").ifBlank { null })
-            }
-        }
-
-        item {
-            SectionTitle(text = "Профили APN", index = "04")
-            Panel(tone = Tone.NEUTRAL) {
-                if (mobile.apnProfiles.isEmpty()) {
-                    Text("Профили не получены", color = TextTertiary, fontSize = 12.sp)
-                } else {
-                    mobile.apnProfiles.forEachIndexed { index, profile ->
-                        Text(profile, color = TextPrimary, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
-                        if (index != mobile.apnProfiles.lastIndex) Spacer(Modifier.height(4.dp))
-                    }
-                }
-            }
-        }
-
-        item {
-            SectionTitle(text = "WAN и DNS", index = "05")
-            Panel(tone = Tone.INFO) {
-                DataRow("WAN IPv4", mobile.wanIpAddress, mono = true)
-                DottedDivider()
-                DataRow("WAN IPv6", mobile.wanIpv6Address, mono = true)
-                DottedDivider()
-                DataRow("Шлюз", mobile.defaultGateway, mono = true)
-                DottedDivider()
-                DataRow(
-                    "DNS",
-                    mobile.dnsServers ?: listOfNotNull(mobile.primaryDns, mobile.secondaryDns)
-                        .joinToString(", ").ifBlank { null },
-                    mono = true
-                )
-                DottedDivider()
-                DataRow("Тип доступа", mobile.wanAccessType)
-            }
-        }
-
-        item {
-            Panel(tone = Tone.MUTED, contentPadding = 14) {
-                Text(
-                    text = "Источники: " + mobile.sourceNotes.joinToString(", ").ifBlank { "—" },
-                    color = TextTertiary,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
-                    lineHeight = 15.sp
-                )
-                if (monitoring.available) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "monitoring/status: signalIcon=${monitoring.signalIcon ?: "—"}, " +
-                            "signalStrength=${monitoring.signalStrength ?: "—"}",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        }
+    if (showApnDialog) {
+        ApnProfilesDialog(
+            isAuthenticated = isAuthenticated,
+            controlState = controlState,
+            onSelectProfile = onSelectApnProfile,
+            onDismiss = { showApnDialog = false }
+        )
     }
 
     if (showPlmnDialog) {
-        AlertDialog(
-            onDismissRequest = { showPlmnDialog = false },
-            title = { Text("Список PLMN") },
-            text = {
+        PlmnOperatorDialog(
+            isAuthenticated = isAuthenticated,
+            controlState = controlState,
+            onSearchPlmn = onSearchPlmn,
+            onSelectOperator = { manual, numeric, rat ->
+                onRegisterPlmn(manual, numeric, rat)
+            },
+            onDismiss = { showPlmnDialog = false }
+        )
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("network_screen_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(CardSpacing)
+    ) {
+        // 1. Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column {
-                    DataRow("Оператор", mobile.operatorName)
-                    DottedDivider()
-                    DataRow("MCC", mobile.mcc, mono = true)
-                    DottedDivider()
-                    DataRow("MNC", mobile.mnc, mono = true)
-                    DottedDivider()
-                    DataRow("Регистрация", mobile.registrationState)
-                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Полный список PLMN эта прошивка не публикует. Показаны только " +
-                            "фактические данные текущей регистрации.",
-                        color = TextTertiary,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
+                        text = "Мобильная сеть",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Сигнал LTE/3G, оператор и параметры WAN",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
                     )
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPlmnDialog = false }) { Text("Закрыть") }
+                NextGenIconBadge(
+                    icon = Icons.Filled.CellTower,
+                    accentColor = CyanAccent,
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
             }
+        }
+
+        // 2. Circular Signal Gauge + Operator & Service Status
+        item {
+            val gaugeInfo = computeGaugeDisplay(mobile, signal, isAuthenticated)
+            InspectorCard(highlighted = gaugeInfo.hasData) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    CircularSignalGauge(
+                        primarySignalText = gaugeInfo.primaryText,
+                        qualityText = gaugeInfo.qualityLabel,
+                        progressFraction = gaugeInfo.progress,
+                        activeBars = gaugeInfo.bars,
+                        accentColor = gaugeInfo.accentColor,
+                        hasData = gaugeInfo.hasData,
+                        networkTypeBadge = shortNetBadge(mobile.networkType)
+                    )
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = mobile.networkType ?: unavailableText,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (mobile.networkType != null) TextPrimary else TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = mobile.operatorName ?: unavailableText,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (mobile.operatorName != null) CyanAccent else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val dotColor = when (mobile.internetConnected) {
+                                true -> StatusSuccess
+                                false -> StatusError
+                                null -> TextSecondary
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = mobile.connectionStatus ?: gaugeInfo.qualityLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = dotColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Fixed-height Network & Radio Parameters List
+        item {
+            val radioSummary = listOfNotNull(
+                signal.rsrpDbm?.let { "RSRP $it" },
+                signal.rsrqDb?.let { "RSRQ $it" },
+                signal.sinrDb?.let { "SINR $it" }
+            ).joinToString(" / ").ifBlank { unavailableText }
+
+            val cellSummary = listOfNotNull(
+                signal.cellId,
+                signal.pci?.let { "PCI $it" },
+                signal.lteBand
+            ).joinToString(" / ").ifBlank { unavailableText }
+
+            InspectorCard(contentPadding = 0.dp) {
+                SettingsRow(
+                    icon = Icons.Filled.CheckCircle,
+                    title = "Регистрация",
+                    value = mobile.registrationState ?: unavailableText,
+                    iconTint = if (mobile.internetConnected == true) StatusSuccess else CyanAccent,
+                    valueColor = if (mobile.internetConnected == true) StatusSuccess else TextPrimary
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.SwapHoriz,
+                    title = "Роуминг",
+                    value = mobile.roamingStatus ?: unavailableText,
+                    iconTint = BlueAccent
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.SimCard,
+                    title = "Состояние SIM",
+                    value = mobile.simStatus ?: unavailableText,
+                    iconTint = if (mobile.simStatus == "Готова") StatusSuccess else TextSecondary
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Sensors,
+                    title = "RSRP / RSRQ / SINR",
+                    value = radioSummary,
+                    iconTint = CyanAccent,
+                    monospaceValue = signal.available,
+                    valueColor = if (signal.available) CyanAccent else TextSecondary
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.GridView,
+                    title = "Cell ID / PCI / Band",
+                    value = cellSummary,
+                    iconTint = PurpleAccent,
+                    monospaceValue = signal.cellId != null || signal.pci != null
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Tune,
+                    title = "Профили APN",
+                    value = when {
+                        controlState.apnProfiles.isNotEmpty() -> "${controlState.apnProfiles.size} пров."
+                        isAuthenticated -> "Выбрать"
+                        else -> "Требуется вход"
+                    },
+                    iconTint = CyanAccent,
+                    valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
+                    onClick = {
+                        if (isAuthenticated) onLoadApnProfiles()
+                        showApnDialog = true
+                    },
+                    testTag = "network_apn_profiles_row"
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.NetworkCheck,
+                    title = "Список PLMN",
+                    value = when {
+                        controlState.plmnList.isNotEmpty() -> "${controlState.plmnList.size} опер."
+                        isAuthenticated -> "Поиск"
+                        else -> "Требуется вход"
+                    },
+                    iconTint = PurpleAccent,
+                    valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
+                    onClick = { showPlmnDialog = true },
+                    testTag = "network_plmn_row"
+                )
+                mobile.networkMode?.let { mode ->
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.CellTower,
+                        title = "Режим сети",
+                        value = mode,
+                        iconTint = BlueAccent
+                    )
+                }
+            }
+        }
+
+        // 3b. Mobile Data & Network Mode Controls (Authenticated)
+        if (isAuthenticated) {
+            item {
+                val mobileDataChecked = controlState.mobileDataEnabled ?: (mobile.internetConnected == true)
+                val activeMode = controlState.networkModeCode
+                val modeOptions = listOf(
+                    "Авто" to "00",
+                    "4G" to "03",
+                    "3G" to "02",
+                    "2G" to "01"
+                )
+
+                InspectorCard {
+                    SettingsRow(
+                        icon = Icons.Filled.CellTower,
+                        title = "Мобильные данные",
+                        value = when (controlState.mobileDataEnabled) {
+                            true -> "Вкл"
+                            false -> "Выкл"
+                            null -> null
+                        },
+                        iconTint = CyanAccent,
+                        trailing = {
+                            Switch(
+                                checked = mobileDataChecked,
+                                onCheckedChange = onToggleMobileData,
+                                enabled = !controlState.isBusy,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = TextPrimary,
+                                    checkedTrackColor = CyanAccent,
+                                    uncheckedThumbColor = TextSecondary,
+                                    uncheckedTrackColor = palette.secondarySurface
+                                ),
+                                modifier = Modifier.testTag("network_mobile_data_switch")
+                            )
+                        },
+                        modifier = Modifier.padding(horizontal = 0.dp)
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = palette.borderSubtle.copy(alpha = 0.65f)
+                    )
+                    Text(
+                        text = "Режим сети",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        modeOptions.forEach { (label, code) ->
+                            val isSelected = when (code) {
+                                "00" -> activeMode == "00" || activeMode == "030201" ||
+                                    (activeMode == null && mobile.networkMode?.contains("Авто", ignoreCase = true) == true)
+                                else -> activeMode == code
+                            }
+                            FilterChip(
+                                selected = isSelected,
+                                enabled = !controlState.isBusy,
+                                onClick = { onSetNetworkMode(code) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BlueMuted,
+                                    selectedLabelColor = CyanAccent,
+                                    containerColor = palette.secondarySurface.copy(alpha = 0.72f),
+                                    labelColor = TextSecondary
+                                ),
+                                modifier = Modifier.testTag("network_mode_chip_$code")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. WAN, IPv6, Gateway & DNS
+        item {
+            val wanIp = mobile.wanIpAddress ?: monitoring.wanIpAddress
+            val wanIp6 = mobile.wanIpv6Address ?: monitoring.wanIpv6Address
+            val gw = mobile.defaultGateway ?: monitoring.defaultGateway
+            val dns = mobile.primaryDns ?: monitoring.primaryDns ?: mobile.dnsServers ?: monitoring.dnsServers
+
+            InspectorCard(contentPadding = 0.dp) {
+                SettingsRow(
+                    icon = Icons.Filled.Public,
+                    title = "WAN IPv4",
+                    value = wanIp ?: unavailableText,
+                    iconTint = BlueAccent,
+                    monospaceValue = wanIp != null,
+                    valueColor = if (wanIp != null) TextPrimary else TextSecondary
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.SettingsEthernet,
+                    title = "WAN IPv6",
+                    value = wanIp6 ?: unavailableText,
+                    iconTint = PurpleAccent,
+                    monospaceValue = wanIp6 != null
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Router,
+                    title = "Шлюз",
+                    value = gw ?: unavailableText,
+                    iconTint = CyanAccent,
+                    monospaceValue = gw != null
+                )
+                HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                SettingsRow(
+                    icon = Icons.Filled.Dns,
+                    title = "DNS",
+                    value = dns ?: unavailableText,
+                    iconTint = BlueAccent,
+                    monospaceValue = dns != null
+                )
+            }
+        }
+
+        // 5. Expandable LTE Signal Parameters
+        item {
+            InspectorCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { lteExpanded = !lteExpanded }
+                        .testTag("toggle_lte_params_button"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Подробные радиопараметры",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        ProvenanceBadge(
+                            provenance = if (signal.available) {
+                                ProvenanceTag.CONFIRMED_ON_ROUTER
+                            } else {
+                                ProvenanceTag.NOT_ESTABLISHED
+                            }
+                        )
+                    }
+                    Icon(
+                        imageVector = if (lteExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (lteExpanded) "Свернуть" else "Развернуть",
+                        tint = TextSecondary
+                    )
+                }
+
+                AnimatedVisibility(visible = lteExpanded) {
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        HorizontalDivider(color = palette.borderSubtle)
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        KeyValueRow(
+                            "RSSI",
+                            signal.rssiRaw ?: signal.rssiDbm?.let { "$it дБм" } ?: unavailableText,
+                            monospaceValue = signal.rssiRaw != null || signal.rssiDbm != null
+                        )
+                        KeyValueRow(
+                            "RSRP",
+                            signal.rsrpRaw ?: signal.rsrpDbm?.let { "$it дБм" } ?: unavailableText,
+                            monospaceValue = signal.rsrpRaw != null || signal.rsrpDbm != null
+                        )
+                        KeyValueRow(
+                            "RSRQ",
+                            signal.rsrqRaw ?: signal.rsrqDb?.let { "$it дБ" } ?: unavailableText,
+                            monospaceValue = signal.rsrqRaw != null || signal.rsrqDb != null
+                        )
+                        KeyValueRow(
+                            "SINR",
+                            signal.sinrRaw ?: signal.sinrDb?.let { "$it дБ" } ?: unavailableText,
+                            monospaceValue = signal.sinrRaw != null || signal.sinrDb != null
+                        )
+                        KeyValueRow("Cell ID", signal.cellId ?: unavailableText, monospaceValue = signal.cellId != null)
+                        KeyValueRow("PCI", signal.pci ?: unavailableText, monospaceValue = signal.pci != null)
+                        KeyValueRow("TAC", signal.tac ?: unavailableText, monospaceValue = signal.tac != null)
+                        KeyValueRow("LAC", signal.lac ?: unavailableText, monospaceValue = signal.lac != null)
+                        KeyValueRow("EARFCN", signal.earfcn ?: unavailableText, monospaceValue = signal.earfcn != null)
+                        KeyValueRow(
+                            "MCC / MNC",
+                            if (mobile.mcc != null && mobile.mnc != null) "${mobile.mcc} / ${mobile.mnc}" else unavailableText,
+                            monospaceValue = mobile.mcc != null
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = signal.notConfirmedInDexNote,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6. Advisory Banner
+        item {
+            val infoMsg = buildNetworkAdvisoryMessage(mobile, signal, isAuthenticated)
+            InspectorCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NextGenIconBadge(
+                        icon = Icons.Filled.Info,
+                        accentColor = CyanAccent,
+                        size = 32.dp,
+                        iconSize = 18.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = infoMsg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class GaugeDisplay(
+    val primaryText: String,
+    val qualityLabel: String,
+    val progress: Float,
+    val bars: Int,
+    val accentColor: Color,
+    val hasData: Boolean
+)
+
+private fun computeGaugeDisplay(
+    mobile: MobileNetworkInfo,
+    signal: RadioSignalInfo,
+    isAuthenticated: Boolean
+): GaugeDisplay {
+    val rsrp = signal.rsrpDbm
+    val rssi = signal.rssiDbm
+    val bars = mobile.signalBars
+
+    return when {
+        rsrp != null -> {
+            val quality = when {
+                rsrp >= -80 -> "Отличный сигнал"
+                rsrp >= -95 -> "Хороший сигнал"
+                rsrp >= -108 -> "Средний сигнал"
+                else -> "Слабый сигнал"
+            }
+            val barCount = bars ?: when {
+                rsrp >= -80 -> 5
+                rsrp >= -90 -> 4
+                rsrp >= -100 -> 3
+                rsrp >= -110 -> 2
+                else -> 1
+            }
+            val maxBars = (mobile.maxSignalBars ?: 5).coerceAtLeast(1)
+            val progress = (barCount.coerceIn(0, maxBars).toFloat() / maxBars.toFloat()).coerceIn(0f, 1f)
+            GaugeDisplay(
+                primaryText = "$rsrp дБм",
+                qualityLabel = quality,
+                progress = progress,
+                bars = barCount,
+                accentColor = computeSignalColor(rsrp, null, barCount),
+                hasData = true
+            )
+        }
+        rssi != null -> {
+            val quality = when {
+                rssi >= -70 -> "Отличный сигнал"
+                rssi >= -85 -> "Хороший сигнал"
+                rssi >= -95 -> "Средний сигнал"
+                else -> "Слабый сигнал"
+            }
+            val barCount = bars ?: when {
+                rssi >= -65 -> 5
+                rssi >= -75 -> 4
+                rssi >= -85 -> 3
+                rssi >= -95 -> 2
+                else -> 1
+            }
+            val maxBars = (mobile.maxSignalBars ?: 5).coerceAtLeast(1)
+            val progress = (barCount.coerceIn(0, maxBars).toFloat() / maxBars.toFloat()).coerceIn(0f, 1f)
+            GaugeDisplay(
+                primaryText = "$rssi дБм",
+                qualityLabel = quality,
+                progress = progress,
+                bars = barCount,
+                accentColor = computeSignalColor(null, rssi, barCount),
+                hasData = true
+            )
+        }
+        bars != null -> {
+            val maxBars = (mobile.maxSignalBars ?: 5).coerceAtLeast(1)
+            val progress = (bars.coerceIn(0, maxBars).toFloat() / maxBars.toFloat()).coerceIn(0f, 1f)
+            val quality = when {
+                bars >= 4 -> "Хороший сигнал"
+                bars == 3 -> "Средний сигнал"
+                bars >= 1 -> "Слабый сигнал"
+                else -> "Нет сигнала"
+            }
+            GaugeDisplay(
+                primaryText = "$bars / $maxBars",
+                qualityLabel = quality,
+                progress = progress,
+                bars = bars,
+                accentColor = computeSignalColor(null, null, bars),
+                hasData = true
+            )
+        }
+        else -> GaugeDisplay(
+            primaryText = "—",
+            qualityLabel = if (isAuthenticated) "Сигнал недоступен" else "Требуется вход",
+            progress = 0f,
+            bars = 0,
+            accentColor = BlueAccent,
+            hasData = false
         )
     }
 }
 
-/** 112 dp signal ring with a gradient arc, five bars and the network type inside. */
-@Composable
-private fun SignalRing(
-    activeBars: Int,
-    totalBars: Int,
-    networkType: String?,
-    accent: androidx.compose.ui.graphics.Color,
-    hasData: Boolean
-) {
-    val palette = LocalInspectorPalette.current
-    val progress = if (totalBars > 0) activeBars.toFloat() / totalBars.toFloat() else 0f
-    Box(
-        modifier = Modifier.size(112.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 9.dp.toPx()
-            val inset = stroke / 2f + 3.dp.toPx()
-            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
+private fun shortNetBadge(networkType: String?): String? {
+    if (networkType.isNullOrBlank()) return null
+    return when {
+        networkType.contains("5G", ignoreCase = true) -> "5G"
+        networkType.contains("4G+", ignoreCase = true) || networkType.contains("LTE-A", ignoreCase = true) -> "4G+"
+        networkType.contains("4G", ignoreCase = true) || networkType.contains("LTE", ignoreCase = true) -> "4G"
+        networkType.contains("3G", ignoreCase = true) || networkType.contains("HSPA", ignoreCase = true) || networkType.contains("UMTS", ignoreCase = true) -> "3G"
+        networkType.contains("2G", ignoreCase = true) || networkType.contains("GSM", ignoreCase = true) -> "2G"
+        else -> networkType.take(5)
+    }
+}
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        if (hasData) CyanAccent.copy(alpha = 0.18f) else palette.secondarySurface.copy(alpha = 0.2f),
-                        palette.cardSurface.copy(alpha = 0.9f),
-                        androidx.compose.ui.graphics.Color.Transparent
-                    ),
-                    radius = size.minDimension * 0.52f
-                ),
-                radius = size.minDimension * 0.52f
-            )
-            drawArc(
-                color = palette.secondarySurface,
-                startAngle = 135f,
-                sweepAngle = 270f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-            if (progress > 0f) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        listOf(PurpleAccent, BlueAccent, CyanAccent, accent)
-                    ),
-                    startAngle = 135f,
-                    sweepAngle = 270f * progress.coerceIn(0.06f, 1f),
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            SignalBarsIndicator(
-                activeBars = activeBars.coerceIn(0, totalBars),
-                totalBars = totalBars,
-                activeColor = accent,
-                inactiveColor = palette.borderSubtle,
-                barWidth = 5.dp,
-                maxHeight = 24.dp,
-                spacing = 3.dp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = networkType ?: "—",
-                color = if (hasData) TextPrimary else TextSecondary,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-        }
+private fun buildNetworkAdvisoryMessage(
+    mobile: MobileNetworkInfo,
+    signal: RadioSignalInfo,
+    isAuthenticated: Boolean
+): String {
+    if (!isAuthenticated) {
+        return "Выполните вход администратора, чтобы получить сведения об операторе, WAN IP и LTE-сигнале."
+    }
+    if (!mobile.available && !signal.available) {
+        return mobile.unavailableReason ?: "Данные мобильной сети и радиосигнала не предоставляются этой прошивкой."
+    }
+    val rsrp = signal.rsrpDbm
+    return when {
+        rsrp != null && rsrp >= -90 -> "Соединение стабильно и работает в норме"
+        rsrp != null && rsrp >= -105 -> "Сигнал удовлетворительный, возможны колебания скорости"
+        rsrp != null -> "Слабый сигнал LTE ($rsrp дБм) — рекомендуется переместить роутер ближе к окну"
+        mobile.internetConnected == true -> "Мобильное подключение активно"
+        else -> "Данные мобильной сети обновлены"
     }
 }

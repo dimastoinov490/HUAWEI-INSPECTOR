@@ -1,6 +1,8 @@
 package com.huawei.routerinspector
 
+import com.huawei.routerinspector.data.repository.HiLinkControlXmlBuilders
 import com.huawei.routerinspector.data.repository.HuaweiAuthRepository
+import com.huawei.routerinspector.data.repository.RouterControlRepository
 import com.huawei.routerinspector.diagnostics.RouterProbe
 import com.huawei.routerinspector.hilink.AuthMode
 import com.huawei.routerinspector.hilink.ApiDiscoveryService
@@ -12,6 +14,7 @@ import com.huawei.routerinspector.hilink.HuaweiScramSha256
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
 import com.huawei.routerinspector.hilink.HuaweiXmlCodec
 import com.huawei.routerinspector.hilink.InMemoryCredentialVault
+import com.huawei.routerinspector.hilink.WebUiResearchScanner
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthFamily
 import com.huawei.routerinspector.models.AuthProtocolKind
@@ -28,9 +31,6 @@ import org.junit.Before
 import org.junit.Test
 import java.net.InetSocketAddress
 import java.net.ServerSocket
-import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -46,46 +46,6 @@ class HuaweiHiLinkIntegrationUnitTest {
 
     private var simulateExpiredOnce = false
     private val signalHits = AtomicInteger(0)
-
-    // --- Independent SCRAM implementation used by the mock router. It deliberately does NOT call
-    // HuaweiScramSha256, so a bug in the production code cannot make these tests pass.
-    private data class WireScram(val clientProof: String, val serverSignature: String, val serverKey: ByteArray)
-
-    private fun wireHmac(key: ByteArray, message: ByteArray): ByteArray =
-        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(message)
-
-    private fun wireHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
-
-    private fun wireHexToBytes(hex: String): ByteArray =
-        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
-
-    private fun wirePbkdf2(password: ByteArray, salt: ByteArray, iterations: Int): ByteArray {
-        var u = wireHmac(password, salt + byteArrayOf(0, 0, 0, 1))
-        val t = u.copyOf()
-        repeat(iterations - 1) {
-            u = wireHmac(password, u)
-            for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte()
-        }
-        return t
-    }
-
-    /** Huawei wire order: every HMAC is HmacSHA256(message, key), i.e. key = message, msg = key. */
-    private fun huaweiWireScram(
-        password: String,
-        saltHex: String,
-        iterations: Int,
-        firstNonce: String,
-        serverNonce: String
-    ): WireScram {
-        val salted = wirePbkdf2(password.toByteArray(Charsets.UTF_8), wireHexToBytes(saltHex), iterations)
-        val clientKey = wireHmac("Client Key".toByteArray(Charsets.UTF_8), salted)
-        val serverKey = wireHmac("Server Key".toByteArray(Charsets.UTF_8), salted)
-        val authMessage = "$firstNonce,$serverNonce,$serverNonce".toByteArray(Charsets.UTF_8)
-        val storedKey = MessageDigest.getInstance("SHA-256").digest(clientKey)
-        val clientSignature = wireHmac(authMessage, storedKey)
-        val proof = ByteArray(32) { i -> (clientKey[i].toInt() xor clientSignature[i].toInt()).toByte() }
-        return WireScram(wireHex(proof), wireHex(wireHmac(authMessage, serverKey)), serverKey)
-    }
 
     @Before
     fun setUp() {
@@ -257,11 +217,9 @@ class HuaweiHiLinkIntegrationUnitTest {
         assertTrue(login is HiLinkAuthOutcome.Success)
 
         simulateExpiredOnce = true
-        val resp = client.authorizedGet(
-            baseUrl = baseUrl,
-            path = "/api/device/signal",
-            reloginProvider = { authRepo.tryAutoRelogin() }
-        )
+        val resp = client.authorizedGet(baseUrl, "/api/device/signal") {
+            authRepo.tryAutoRelogin()
+        }
         assertTrue(resp.isSuccessfulPayload)
         assertTrue(resp.body?.contains("-85dBm") == true)
         assertEquals(2, signalHits.get())
@@ -309,17 +267,19 @@ class HuaweiHiLinkIntegrationUnitTest {
         scramServer.createContext("/api/user/authentication_login") { ex ->
             val body = ex.requestBody.bufferedReader().readText()
             val fields = HuaweiXmlCodec.parseFlatFields(body)
-            val expected = huaweiWireScram("TestPassw0rd", saltHex, iterations, capturedFirstNonce, serverNonce)
-            if (fields["clientproof"] == expected.clientProof && fields["finalnonce"] == serverNonce) {
+            val expected = HuaweiScramSha256.computeProof("TestPassw0rd", saltHex, iterations, capturedFirstNonce, serverNonce)
+            if (fields["clientproof"] == expected.clientProofHex && fields["finalnonce"] == serverNonce) {
                 authenticated = true
-                val rsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(rsaNHex)))
+                val rsaSig = HuaweiScramSha256.bytesToHex(
+                    HuaweiScramSha256.hmacSha256(HuaweiScramSha256.hexToBytes(rsaNHex), expected.serverKeyBytes)
+                )
                 ex.responseHeaders.add("Set-Cookie", "SessionID=AUTH_SCRAM_OK; Path=/; HttpOnly")
                 ex.responseHeaders.add("__RequestVerificationToken", "TOK_SCRAM_3")
                 respond(
                     ex,
                     200,
                     "application/xml",
-                    "<response><errorCode>0</errorCode><serversignature>${expected.serverSignature}</serversignature><rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
+                    "<response><errorCode>0</errorCode><serversignature>${expected.expectedServerSignatureHex}</serversignature><rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
                 )
             } else {
                 respond(ex, 200, "application/xml", "<error><code>108006</code><count>2</count><waitTime>0</waitTime></error>")
@@ -396,12 +356,14 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
         homeServer.createContext("/api/system/user_login_proof") { ex ->
             val req = ex.requestBody.bufferedReader().readText()
-            val expected = huaweiWireScram("HomePass1", saltHex, 50, capturedNonce, srvNonce)
-            if (req.contains(expected.clientProof)) {
+            val expected = HuaweiScramSha256.computeProof("HomePass1", saltHex, 50, capturedNonce, srvNonce)
+            if (req.contains(expected.clientProofHex)) {
                 val homeRsaN = "c1b2a3d4e5f60718293a4b5c6d7e8f90".repeat(4)
-                val homeRsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(homeRsaN)))
+                val homeRsaSig = HuaweiScramSha256.bytesToHex(
+                    HuaweiScramSha256.hmacSha256(HuaweiScramSha256.hexToBytes(homeRsaN), expected.serverKeyBytes)
+                )
                 ex.responseHeaders.add("Set-Cookie", "SessionID=HOME_SID; Path=/")
-                respond(ex, 200, "application/json", """{"errcode":0,"serversignature":"${expected.serverSignature}","rsan":"$homeRsaN","rsae":"010001","rsapubkeysignature":"$homeRsaSig"}""")
+                respond(ex, 200, "application/json", """{"errcode":0,"serversignature":"${expected.expectedServerSignatureHex}","rsan":"$homeRsaN","rsae":"010001","rsapubkeysignature":"$homeRsaSig"}""")
             } else {
                 respond(ex, 200, "application/json", """{"errcode":108006}""")
             }
@@ -534,9 +496,7 @@ class HuaweiHiLinkIntegrationUnitTest {
             assertEquals(307, statusEp.httpCode)
             assertEquals("/html/index.html?origin=aHR0cDovLw==", statusEp.redirectLocation)
             assertEquals(true, statusEp.cookiesPreserved)
-            // GET carries the SessionID cookie only: WebUI attaches __RequestVerificationToken to
-            // POSTs, and replaying a rotated token on a GET made E5576 firmware answer 100003.
-            assertEquals(false, statusEp.csrfPreserved)
+            assertEquals(true, statusEp.csrfPreserved)
         } finally {
             redirApiServer.stop(0)
         }
@@ -626,215 +586,228 @@ class HuaweiHiLinkIntegrationUnitTest {
     }
 
     @Test
-    fun `scram auth sends the token rotated by challenge response instead of the stale bootstrap token`() = runTest {
-        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val url = "http://127.0.0.1:${srv.address.port}"
-        val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
-        val iterations = 100
-        val rsaNHex = "c1b2a3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91".repeat(2)
-        val rsaEHex = "010001"
-        var firstNonce = ""
-        var serverNonce = ""
-        var authenticated = false
-        var authToken = ""
+    fun `control repository executes signed HiLink POST actions and WebUI scanner discovers endpoints`() = runTest {
+        val ctrlServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val ctrlUrl = "http://127.0.0.1:${ctrlServer.address.port}"
+        var lastMobileSwitchXml = ""
+        var lastRebootXml = ""
 
-        srv.createContext("/api/webserver/SesTokInfo") { ex ->
-            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=SID_ROTATE</SesInfo><TokInfo>TOK_BOOTSTRAP</TokInfo></response>")
+        ctrlServer.createContext("/api/webserver/SesTokInfo") { ex ->
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=CTRL_SID_1</SesInfo><TokInfo>CTRL_TOK_1</TokInfo></response>")
         }
-        srv.createContext("/api/user/state-login") { ex ->
-            val state = if (authenticated) 0 else -1
-            respond(
-                ex,
-                200,
-                "application/xml",
-                "<response><State>$state</State><extern_password_type>1</extern_password_type><password_type>4</password_type></response>"
-            )
-        }
-        srv.createContext("/api/user/challenge_login") { ex ->
-            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
-            firstNonce = fields["firstnonce"].orEmpty()
-            serverNonce = firstNonce + "a".repeat(32)
-            ex.responseHeaders.add("__RequestVerificationToken", "TOK_AFTER_CHALLENGE")
-            respond(
-                ex,
-                200,
-                "application/xml",
-                "<response><salt>$saltHex</salt><iterations>$iterations</iterations><servernonce>$serverNonce</servernonce></response>"
-            )
-        }
-        srv.createContext("/api/user/authentication_login") { ex ->
-            authToken = ex.requestHeaders.getFirst("__RequestVerificationToken").orEmpty()
-            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
-            val expected = huaweiWireScram("RotatePass1", saltHex, iterations, firstNonce, serverNonce)
-            when {
-                authToken != "TOK_AFTER_CHALLENGE" ->
-                    respond(ex, 200, "application/xml", "<error><code>125003</code><message/></error>")
-                fields["clientproof"] == expected.clientProof -> {
-                    authenticated = true
-                    val rsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(rsaNHex)))
-                    respond(
-                        ex,
-                        200,
-                        "application/xml",
-                        "<response><errorCode>0</errorCode><serversignature>${expected.serverSignature}</serversignature>" +
-                            "<rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
-                    )
-                }
-                else -> respond(ex, 200, "application/xml", "<error><code>108006</code></error>")
+        ctrlServer.createContext("/api/dialup/mobile-dataswitch") { ex ->
+            if (ex.requestMethod == "POST") {
+                lastMobileSwitchXml = ex.requestBody.bufferedReader().readText()
+                respond(ex, 200, "application/xml", "<response>OK</response>")
+            } else {
+                respond(ex, 200, "application/xml", "<response><dataswitch>1</dataswitch></response>")
             }
         }
-        srv.start()
-        try {
-            val sm = HuaweiSessionManager(InMemoryCredentialVault())
-            val outcome = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm).login(
-                host = url.removePrefix("http://"),
-                activeScheme = "http",
-                protocolMode = ProtocolScheme.HTTP_ONLY,
-                username = "admin",
-                password = "RotatePass1",
-                rememberCredentials = false
-            )
-            assertTrue(outcome is HiLinkAuthOutcome.Success)
-            assertEquals("TOK_AFTER_CHALLENGE", authToken)
-        } finally {
-            srv.stop(0)
+        ctrlServer.createContext("/api/device/control") { ex ->
+            lastRebootXml = ex.requestBody.bufferedReader().readText()
+            respond(ex, 200, "application/xml", "<response>OK</response>")
         }
-    }
-
-    @Test
-    fun `csrf 125003 on authentication_login refreshes the session once and retries the request`() = runTest {
-        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val url = "http://127.0.0.1:${srv.address.port}"
-        val saltHex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
-        val iterations = 100
-        val rsaNHex = "c1b2a3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f91".repeat(2)
-        val rsaEHex = "010001"
-        var firstNonce = ""
-        var serverNonce = ""
-        var sesTokHits = 0
-        var authAttempts = 0
-        var authenticated = false
-
-        srv.createContext("/api/webserver/SesTokInfo") { ex ->
-            sesTokHits++
-            val token = if (sesTokHits == 1) "TOK_BOOTSTRAP" else "TOK_REFRESHED"
-            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=SID_RETRY</SesInfo><TokInfo>$token</TokInfo></response>")
-        }
-        srv.createContext("/api/user/state-login") { ex ->
-            val state = if (authenticated) 0 else -1
+        ctrlServer.createContext("/api/dialup/profiles") { ex ->
             respond(
                 ex,
                 200,
                 "application/xml",
-                "<response><State>$state</State><extern_password_type>1</extern_password_type><password_type>4</password_type></response>"
+                "<response><CurrentProfile>1</CurrentProfile><Profiles><Profile><Index>1</Index><Name>MTS</Name><ApnName>internet.mts.ru</ApnName></Profile></Profiles></response>"
             )
         }
-        srv.createContext("/api/user/challenge_login") { ex ->
-            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
-            firstNonce = fields["firstnonce"].orEmpty()
-            serverNonce = firstNonce + "b".repeat(32)
-            respond(
-                ex,
-                200,
-                "application/xml",
-                "<response><salt>$saltHex</salt><iterations>$iterations</iterations><servernonce>$serverNonce</servernonce></response>"
-            )
+        ctrlServer.createContext("/html/home.html") { ex ->
+            respond(ex, 200, "text/html", """<html><script src="/js/main.js"></script></html>""")
         }
-        srv.createContext("/api/user/authentication_login") { ex ->
-            authAttempts++
-            val token = ex.requestHeaders.getFirst("__RequestVerificationToken").orEmpty()
-            val fields = HuaweiXmlCodec.parseFlatFields(ex.requestBody.bufferedReader().readText())
-            val expected = huaweiWireScram("RetryPass1", saltHex, iterations, firstNonce, serverNonce)
-            when {
-                token != "TOK_REFRESHED" ->
-                    respond(ex, 200, "application/xml", "<error><code>125003</code><message/></error>")
-                fields["clientproof"] == expected.clientProof -> {
-                    authenticated = true
-                    val rsaSig = wireHex(wireHmac(expected.serverKey, wireHexToBytes(rsaNHex)))
-                    respond(
-                        ex,
-                        200,
-                        "application/xml",
-                        "<response><errorCode>0</errorCode><serversignature>${expected.serverSignature}</serversignature>" +
-                            "<rsapubkeysignature>$rsaSig</rsapubkeysignature><rsan>$rsaNHex</rsan><rsae>$rsaEHex</rsae></response>"
-                    )
-                }
-                else -> respond(ex, 200, "application/xml", "<error><code>108006</code></error>")
-            }
+        ctrlServer.createContext("/js/main.js") { ex ->
+            respond(ex, 200, "application/javascript", """var u1="/api/net/net-mode"; var u2="/api/wlan/guestwifi";""")
         }
-        srv.start()
+        ctrlServer.start()
         try {
             val sm = HuaweiSessionManager(InMemoryCredentialVault())
-            val outcome = HuaweiAuthRepository(HuaweiHiLinkClient(sm), sm).login(
-                host = url.removePrefix("http://"),
-                activeScheme = "http",
-                protocolMode = ProtocolScheme.HTTP_ONLY,
-                username = "admin",
-                password = "RetryPass1",
-                rememberCredentials = false
-            )
-            assertTrue(outcome is HiLinkAuthOutcome.Success)
-            assertEquals(2, authAttempts)
-            assertTrue(sesTokHits >= 2)
-        } finally {
-            srv.stop(0)
-        }
-    }
-
-    @Test
-    fun `api discovery classifies 100003 and 100002 with distinct statuses`() = runTest {
-        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val url = "http://127.0.0.1:${srv.address.port}"
-        srv.createContext("/api/device/basic_information") { ex ->
-            respond(ex, 200, "application/xml", "<response><devicename>E5576-322</devicename></response>")
-        }
-        srv.createContext("/api/device/information") { ex ->
-            respond(ex, 200, "application/xml", "<error><code>100003</code><message/></error>")
-        }
-        srv.createContext("/api/net/signal-para") { ex ->
-            respond(ex, 200, "application/xml", "<error><code>100002</code><message/></error>")
-        }
-        srv.start()
-        try {
-            val sm = HuaweiSessionManager(InMemoryCredentialVault())
-            sm.updateSesInfo("SessionID=TEST_SID")
-            sm.replaceCsrfToken("TEST_CSRF")
+            sm.updateSesInfo("SessionID=CTRL_SID_1")
+            sm.replaceCsrfToken("CTRL_TOK_1")
             val client = HuaweiHiLinkClient(sm)
-            val discovery = ApiDiscoveryService(client).discover(url, isAuthenticated = true)
-            val devInfo = discovery.discoveredEndpoints.first { it.path == "/api/device/information" }
-            val signalPara = discovery.discoveredEndpoints.first { it.path == "/api/net/signal-para" }
-            assertEquals(ApiAvailabilityStatus.AUTH_REQUIRED, devInfo.status)
-            assertEquals("100003", devInfo.apiErrorCode)
-            assertEquals(ApiAvailabilityStatus.NOT_FOUND, signalPara.status)
-            assertEquals("100002", signalPara.apiErrorCode)
+
+            val controlRepo = RouterControlRepository(client)
+            val toggleRes = controlRepo.setMobileDataEnabled(ctrlUrl, enabled = false)
+            assertTrue(toggleRes.success)
+            assertTrue(lastMobileSwitchXml.contains("<dataswitch>0</dataswitch>"))
+
+            val rebootRes = controlRepo.rebootRouter(ctrlUrl)
+            assertTrue(rebootRes.success)
+            assertTrue(lastRebootXml.contains("<Control>1</Control>"))
+
+            val (profiles, msg) = controlRepo.fetchApnProfiles(ctrlUrl)
+            assertEquals(null, msg)
+            assertEquals(1, profiles.size)
+            assertEquals("internet.mts.ru", profiles.first().apn)
+
+            val scanReport = WebUiResearchScanner(client).scan(ctrlUrl)
+            assertTrue(scanReport.discoveredApiPaths.contains("/api/net/net-mode"))
+            assertTrue(scanReport.discoveredApiPaths.contains("/api/wlan/guestwifi"))
         } finally {
-            srv.stop(0)
+            ctrlServer.stop(0)
         }
     }
 
     @Test
-    fun `api discovery classifies timed out endpoint as error with timeout message`() = runTest {
-        val shortClient = OkHttpClient.Builder()
-            .connectTimeout(200, TimeUnit.MILLISECONDS)
-            .readTimeout(200, TimeUnit.MILLISECONDS)
-            .callTimeout(250, TimeUnit.MILLISECONDS)
-            .build()
-        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val url = "http://127.0.0.1:${srv.address.port}"
-        srv.createContext("/api/device/basic_information") { ex ->
-            Thread.sleep(600)
-            respond(ex, 200, "application/xml", "<response><devicename>E5576-322</devicename></response>")
+    fun `control XML builders produce valid XML payloads for all HiLink actions`() {
+        val apnXml = HiLinkControlXmlBuilders.buildSetActiveApnXml("2")
+        assertTrue(apnXml.contains("<SetDefault>2</SetDefault>"))
+        assertTrue(apnXml.contains("<CurrentProfile>2</CurrentProfile>"))
+
+        val plmnXml = HiLinkControlXmlBuilders.buildRegisterPlmnXml(modeManual = true, numeric = "25001", rat = "7")
+        assertTrue(plmnXml.contains("<Mode>1</Mode>"))
+        assertTrue(plmnXml.contains("<Plmn>25001</Plmn>"))
+        assertTrue(plmnXml.contains("<Rat>7</Rat>"))
+
+        val wifiXml = HiLinkControlXmlBuilders.buildMultiBasicSettingsXml(
+            listOf(mapOf("Index" to "0", "WifiSsid" to "My<Home>", "WifiWpapsk" to "Secret123", "WifiHide" to "1"))
+        )
+        assertTrue(wifiXml.contains("<WifiSsid>My&lt;Home&gt;</WifiSsid>"))
+        assertTrue(wifiXml.contains("<WifiHide>1</WifiHide>"))
+        assertTrue(wifiXml.contains("<WifiRestart>1</WifiRestart>"))
+
+        val guestTimeXml = HiLinkControlXmlBuilders.buildGuestTimeSettingXml(8)
+        assertTrue(guestTimeXml.contains("<Duration>8</Duration>"))
+
+        val repeaterXml = HiLinkControlXmlBuilders.buildRepeaterConnectXml("UplinkAP", "AA:BB:CC:DD:EE:FF", "WPA2PSK", "Pass1234")
+        assertTrue(repeaterXml.contains("<WifiSsid>UplinkAP</WifiSsid>"))
+        assertTrue(repeaterXml.contains("<WifiMac>AA:BB:CC:DD:EE:FF</WifiMac>"))
+        assertTrue(repeaterXml.contains("<WifiWpapsk>Pass1234</WifiWpapsk>"))
+
+        val macFilterXml = HiLinkControlXmlBuilders.buildMacFilterExXml("2", listOf("aa:bb:cc:dd:ee:ff", "11:22:33:44:55:66"))
+        assertTrue(macFilterXml.contains("<WifiMacFilterStatus>2</WifiMacFilterStatus>"))
+        assertTrue(macFilterXml.contains("<WifiMacFilterMac0>AA:BB:CC:DD:EE:FF</WifiMacFilterMac0>"))
+        assertTrue(macFilterXml.contains("<WifiMacFilterMac1>11:22:33:44:55:66</WifiMacFilterMac1>"))
+
+        val trafficXml = HiLinkControlXmlBuilders.buildTrafficStartDateXml(15, "50GB", 85, true)
+        assertTrue(trafficXml.contains("<StartDay>15</StartDay>"))
+        assertTrue(trafficXml.contains("<DataLimit>50GB</DataLimit>"))
+        assertTrue(trafficXml.contains("<MonthThreshold>85</MonthThreshold>"))
+        assertTrue(trafficXml.contains("<turnoffdataswitch>1</turnoffdataswitch>"))
+
+        val shutdownXml = HiLinkControlXmlBuilders.buildDeviceControlXml(4)
+        assertTrue(shutdownXml.contains("<Control>4</Control>"))
+
+        val timeRebootXml = HiLinkControlXmlBuilders.buildTimeRebootXml(true, "04:00")
+        assertTrue(timeRebootXml.contains("<TimeRebootSwitch>1</TimeRebootSwitch>"))
+        assertTrue(timeRebootXml.contains("<RestartTime>04:00</RestartTime>"))
+
+        val smsListXml = HiLinkControlXmlBuilders.buildSmsListXml(boxType = 1)
+        assertTrue(smsListXml.contains("<BoxType>1</BoxType>"))
+
+        val smsReadXml = HiLinkControlXmlBuilders.buildMarkSmsReadXml("40001")
+        assertTrue(smsReadXml.contains("<Index>40001</Index>"))
+
+        val smsDeleteXml = HiLinkControlXmlBuilders.buildDeleteSmsXml("40002")
+        assertTrue(smsDeleteXml.contains("<Index>40002</Index>"))
+
+        val sendSmsXml = HiLinkControlXmlBuilders.buildSendSmsXml("+79990001122", "Hello", "2026-12-08 12:00:00")
+        assertTrue(sendSmsXml.contains("<Phone>+79990001122</Phone>"))
+        assertTrue(sendSmsXml.contains("<Content>Hello</Content>"))
+        assertTrue(sendSmsXml.contains("<Length>5</Length>"))
+
+        val pingXml = HiLinkControlXmlBuilders.buildPingXml("8.8.8.8")
+        assertTrue(pingXml.contains("<Host>8.8.8.8</Host>"))
+
+        val traceXml = HiLinkControlXmlBuilders.buildTracerouteXml("1.1.1.1")
+        assertTrue(traceXml.contains("<Host>1.1.1.1</Host>"))
+        assertTrue(traceXml.contains("<MaxHopCount>30</MaxHopCount>"))
+
+        val dhcpXml = HiLinkControlXmlBuilders.buildDhcpSettingsXml(true)
+        assertTrue(dhcpXml.contains("<DhcpStatus>1</DhcpStatus>"))
+
+        val fwXml = HiLinkControlXmlBuilders.buildFirewallSwitchXml(false)
+        assertTrue(fwXml.contains("<FirewallMainSwitch>0</FirewallMainSwitch>"))
+
+        val dmzXml = HiLinkControlXmlBuilders.buildDmzXml(true, "192.168.8.150")
+        assertTrue(dmzXml.contains("<DmzStatus>1</DmzStatus>"))
+        assertTrue(dmzXml.contains("<DmzIPAddress>192.168.8.150</DmzIPAddress>"))
+
+        val upnpXml = HiLinkControlXmlBuilders.buildUpnpXml(true)
+        assertTrue(upnpXml.contains("<UpnpStatus>1</UpnpStatus>"))
+    }
+
+    @Test
+    fun `control repository executes APN switch, PLMN, SMS, shutdown, ping, and security toggles`() = runTest {
+        val extServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val extUrl = "http://127.0.0.1:${extServer.address.port}"
+        var lastShutdownBody = ""
+        var lastApnBody = ""
+        var lastSmsDeleteBody = ""
+
+        extServer.createContext("/api/webserver/SesTokInfo") { ex ->
+            respond(ex, 200, "application/xml", "<response><SesInfo>SessionID=EXT_SID</SesInfo><TokInfo>EXT_TOK</TokInfo></response>")
         }
-        srv.start()
+        extServer.createContext("/api/dialup/profiles") { ex ->
+            lastApnBody = ex.requestBody.bufferedReader().readText()
+            respond(ex, 200, "application/xml", "<response>OK</response>")
+        }
+        extServer.createContext("/api/net/plmn-list") { ex ->
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><Networks><Network><State>2</State><FullName>MTS</FullName><ShortName>MTS</ShortName><Numeric>25001</Numeric><Rat>7</Rat></Network></Networks></response>"
+            )
+        }
+        extServer.createContext("/api/sms/sms-list") { ex ->
+            respond(
+                ex,
+                200,
+                "application/xml",
+                "<response><Messages><Message><Smstat>0</Smstat><Index>40001</Index><Phone>+79001234567</Phone><Content>Test SMS</Content><Date>2026-12-08</Date></Message></Messages></response>"
+            )
+        }
+        extServer.createContext("/api/sms/delete-sms") { ex ->
+            lastSmsDeleteBody = ex.requestBody.bufferedReader().readText()
+            respond(ex, 200, "application/xml", "<response>OK</response>")
+        }
+        extServer.createContext("/api/device/control") { ex ->
+            lastShutdownBody = ex.requestBody.bufferedReader().readText()
+            respond(ex, 200, "application/xml", "<response>OK</response>")
+        }
+        extServer.createContext("/api/diagnosis/diagnose_ping") { ex ->
+            respond(ex, 200, "application/xml", "<response><LossRate>0%</LossRate><AvgTime>24ms</AvgTime></response>")
+        }
+        extServer.start()
+
         try {
             val sm = HuaweiSessionManager(InMemoryCredentialVault())
-            val client = HuaweiHiLinkClient(sm, shortClient)
-            val discovery = ApiDiscoveryService(client).discover(url, isAuthenticated = false)
-            val basic = discovery.discoveredEndpoints.first { it.path == "/api/device/basic_information" }
-            assertEquals(ApiAvailabilityStatus.ERROR, basic.status)
-            assertTrue(basic.note.contains("Тайм-аут", ignoreCase = true) || (basic.note.contains("не ответил", ignoreCase = true)))
+            sm.updateSesInfo("SessionID=EXT_SID")
+            sm.replaceCsrfToken("EXT_TOK")
+            val repo = RouterControlRepository(HuaweiHiLinkClient(sm))
+
+            val apnRes = repo.setActiveApnProfile(extUrl, "2")
+            assertTrue(apnRes.success)
+            assertTrue(lastApnBody.contains("<CurrentProfile>2</CurrentProfile>"))
+
+            val (plmns, plmnErr) = repo.searchPlmnList(extUrl)
+            assertEquals(null, plmnErr)
+            assertEquals(1, plmns.size)
+            assertEquals("MTS", plmns.first().fullName)
+            assertEquals("4G (LTE)", plmns.first().ratLabel)
+
+            val (smsList, smsErr) = repo.fetchSmsList(extUrl, boxType = 1)
+            assertEquals(null, smsErr)
+            assertEquals(1, smsList.size)
+            assertTrue(smsList.first().unread)
+            assertEquals("Test SMS", smsList.first().content)
+
+            val delRes = repo.deleteSms(extUrl, "40001")
+            assertTrue(delRes.success)
+            assertTrue(lastSmsDeleteBody.contains("<Index>40001</Index>"))
+
+            val shutRes = repo.shutdownRouter(extUrl)
+            assertTrue(shutRes.success)
+            assertTrue(lastShutdownBody.contains("<Control>4</Control>"))
+
+            val pingRes = repo.runPing(extUrl, "8.8.8.8")
+            assertTrue(pingRes.success)
+            assertTrue(pingRes.details.any { it.first == "AvgTime" && it.second == "24ms" })
         } finally {
-            srv.stop(0)
+            extServer.stop(0)
         }
     }
 

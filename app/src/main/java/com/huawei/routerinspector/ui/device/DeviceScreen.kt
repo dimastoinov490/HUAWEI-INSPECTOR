@@ -1,416 +1,727 @@
 package com.huawei.routerinspector.ui.device
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Web
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.models.AuthSessionState
-import com.huawei.routerinspector.models.ConnectionState
+import com.huawei.routerinspector.models.ConfidenceStatus
 import com.huawei.routerinspector.models.DiagnosticSnapshot
+import com.huawei.routerinspector.models.ProvenanceTag
 import com.huawei.routerinspector.models.VerifiedField
-import com.huawei.routerinspector.ui.components.HuaweiRouterHeroCanvas
-import com.huawei.routerinspector.ui.design.Chip
-import com.huawei.routerinspector.ui.design.DataRow
-import com.huawei.routerinspector.ui.design.DottedDivider
-import com.huawei.routerinspector.ui.design.Notice
-import com.huawei.routerinspector.ui.design.Panel
-import com.huawei.routerinspector.ui.design.PrimaryCta
-import com.huawei.routerinspector.ui.design.ScreenHeader
-import com.huawei.routerinspector.ui.design.SectionTitle
-import com.huawei.routerinspector.ui.design.SettingsRow
-import com.huawei.routerinspector.ui.design.Tone
+import com.huawei.routerinspector.ui.components.CardSpacing
+import com.huawei.routerinspector.ui.components.HuaweiFanEmblem
+import com.huawei.routerinspector.ui.components.InspectorCard
+import com.huawei.routerinspector.ui.components.KeyValueRow
+import com.huawei.routerinspector.ui.components.NextGenIconBadge
+import com.huawei.routerinspector.ui.components.ProvenanceBadge
+import com.huawei.routerinspector.ui.components.RouterHeroVisual
+import com.huawei.routerinspector.ui.components.SectionHeader
+import com.huawei.routerinspector.ui.components.TileShape
+import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
+import com.huawei.routerinspector.ui.theme.MonoTextStyle
+import com.huawei.routerinspector.ui.theme.PurpleAccent
+import com.huawei.routerinspector.ui.theme.StatusError
 import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
-import com.huawei.routerinspector.ui.theme.TextTertiary
 import com.huawei.routerinspector.utils.NetworkUtils
 
-/**
- * Device screen: router hero, identity table and expandable detail groups.
- * A Column inside verticalScroll keeps every value composed, so "missing" fields stay visible and
- * copyable instead of being dropped by lazy item recycling.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceScreen(
     snapshot: DiagnosticSnapshot,
-    actionInProgress: Boolean = false,
     onCopyField: (label: String, value: String) -> Unit,
     onCopyAllDeviceInfo: () -> Unit,
+    controlState: RouterControlState = RouterControlState(),
+    onToggleClientBlock: (mac: String, block: Boolean) -> Unit = { _, _ -> },
     onRebootRouter: () -> Unit = {},
+    onShutdownRouter: () -> Unit = {},
+    onSetTimeReboot: (enabled: Boolean, time: String) -> Unit = { _, _ -> },
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalInspectorPalette.current
     val info = snapshot.deviceInfo
     val mon = snapshot.monitoringStatus
+    val html = snapshot.htmlInspection
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
-    val copy = { label: String, field: VerifiedField ->
-        field.value?.takeIf { it.isNotBlank() }?.let { onCopyField(label, it) }
-    }
-    val macWifi = info.extraAttributes.entries
-        .firstOrNull { it.key.contains("MAC", ignoreCase = true) && it.value.isNotBlank() }
-        ?.value
-    val ipAddress = mon.wanIpAddress ?: snapshot.mobileNetwork.wanIpAddress ?: mon.defaultGateway
-    var systemExpanded by rememberSaveable { mutableStateOf(true) }
-    var webUiExpanded by rememberSaveable { mutableStateOf(false) }
-    var clientsExpanded by rememberSaveable { mutableStateOf(false) }
-    var powerExpanded by rememberSaveable { mutableStateOf(false) }
+    var specsExpanded by remember { mutableStateOf(true) }
+    var htmlExpanded by remember { mutableStateOf(false) }
+    var showRebootConfirm by remember { mutableStateOf(false) }
+    var showShutdownConfirm by remember { mutableStateOf(false) }
 
-    Column(
+    BackHandler(enabled = onBack != null) {
+        onBack?.invoke()
+    }
+
+    if (showRebootConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRebootConfirm = false },
+            containerColor = palette.cardSurface,
+            title = { Text("Перезагрузить роутер?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text("Соединение с Wi-Fi и интернетом будет временно прервано на 1–2 минуты.", color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRebootConfirm = false
+                        onRebootRouter()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusWarning, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("device_reboot_confirm_button")
+                ) { Text("Перезагрузить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRebootConfirm = false }) { Text("Отмена", color = CyanAccent) }
+            },
+            modifier = Modifier.testTag("device_reboot_confirm_dialog")
+        )
+    }
+
+    if (showShutdownConfirm) {
+        AlertDialog(
+            onDismissRequest = { showShutdownConfirm = false },
+            containerColor = palette.cardSurface,
+            title = { Text("Выключить роутер?", color = StatusError, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Роутер полностью выключится! Включить его обратно можно будет только физической кнопкой питания на корпусе.",
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showShutdownConfirm = false
+                        onShutdownRouter()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusError, contentColor = TextPrimary),
+                    modifier = Modifier.testTag("device_shutdown_confirm_button")
+                ) { Text("Выключить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showShutdownConfirm = false }) { Text("Отмена", color = CyanAccent) }
+            },
+            modifier = Modifier.testTag("device_shutdown_confirm_dialog")
+        )
+    }
+
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .testTag("device_screen_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(CardSpacing)
     ) {
-        ScreenHeader(
-            eyebrow = "Информация об устройстве",
-            title = "Основная информация",
-            subtitle = info.overallDetectionStatus,
-            trailing = {
-                TextButton(
-                    onClick = onCopyAllDeviceInfo,
-                    modifier = Modifier.testTag("header_copy_all_device_button")
+        // 1. Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("Копировать всё", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (onBack != null) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("device_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Назад",
+                                tint = TextPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Column {
+                        Text(
+                            text = "Устройство",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Аппаратные идентификаторы и WebUI",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onCopyAllDeviceInfo,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("header_copy_all_device_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.ContentCopy,
+                        contentDescription = "Копировать всю информацию об устройстве",
+                        tint = CyanAccent
+                    )
                 }
             }
-        )
+        }
 
-        // Hero: mini router image + online pill.
-        Panel(tone = if (snapshot.connectionState == ConnectionState.CONNECTED) Tone.SUCCESS else Tone.MUTED) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HuaweiRouterHeroCanvas(
-                    connectionState = snapshot.connectionState,
-                    isAuthenticated = isAuthenticated,
-                    modifier = Modifier
-                        .width(132.dp)
-                        .height(100.dp)
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (snapshot.connectionState == ConnectionState.CONNECTED) {
-                                    StatusSuccess.copy(alpha = 0.14f)
-                                } else {
-                                    BlueMuted
-                                }
+        // 2. Hero Device Visual Card
+        item {
+            InspectorCard(highlighted = info.model.value != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RouterHeroVisual(
+                        connectionState = snapshot.connectionState,
+                        isAuthenticated = isAuthenticated,
+                        modifier = Modifier.size(width = 104.dp, height = 88.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HuaweiFanEmblem(size = 22.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = info.manufacturer.value ?: "HUAWEI",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyanAccent
                             )
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = info.model.value ?: "Модель не определена",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = info.deviceIdentifiers.value ?: "Мобильный Wi-Fi роутер",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Primary Device Information
+        item {
+            InspectorCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Основная информация",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary
+                    )
+                    ProvenanceBadge(
+                        provenance = info.model.provenance ?: ProvenanceTag.CONFIRMED_IN_DEX
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = palette.borderSubtle)
+                Spacer(modifier = Modifier.height(6.dp))
+
+                DeviceFieldRow(info.manufacturer, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.model, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.hardwareVersion, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.firmwareVersion, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.webUiVersion, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.imei, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.imsi, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.iccid, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.temperature, isAuthenticated, onCopyField)
+                DeviceFieldRow(info.serialNumber, isAuthenticated, onCopyField)
+
+                mon.uptimeSeconds?.let { uptime ->
+                    KeyValueRow("Время работы", NetworkUtils.formatDurationSeconds(uptime), monospaceValue = true)
+                }
+                mon.batteryPercent?.let { pct ->
+                    KeyValueRow(
+                        "Батарея",
+                        buildString {
+                            append("$pct%")
+                            mon.batteryStatusText?.let { append(" ($it)") }
+                        },
+                        monospaceValue = true
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = palette.borderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Аппаратная платформа",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = info.platformInfo.value ?: "Не получено",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = if (info.platformInfo.value != null) TextPrimary else TextSecondary
+                )
+            }
+        }
+
+        // 3b. Connected Clients & Internet Block/Unblock + Power & Auto-Reboot
+        if (snapshot.wifiInfo.clients.isNotEmpty() || isAuthenticated) {
+            item {
+                val clients = snapshot.wifiInfo.clients
+                val blockedSet = if (controlState.macFilterModeCode == "2") {
+                    controlState.macFilterEntries.map { it.trim().uppercase() }.toSet()
+                } else emptySet()
+
+                InspectorCard {
+                    SectionHeader(
+                        title = "Подключённые клиенты (${clients.size})",
+                        subtitle = "Блокировка доступа через чёрный список MAC",
+                        icon = Icons.Filled.Devices,
+                        accentColor = CyanAccent
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (clients.isEmpty()) {
+                        Text(
+                            text = "Нет активных клиентов или список ещё не загружен.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    } else {
+                        clients.forEachIndexed { idx, client ->
+                            if (idx > 0) Spacer(modifier = Modifier.height(8.dp))
+                            val mac = client.macAddress?.trim()?.uppercase()
+                            val isBlocked = mac != null && blockedSet.contains(mac)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.secondarySurface.copy(alpha = 0.55f))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = client.hostName ?: "Устройство",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = TextPrimary
+                                )
+                                KeyValueRow("IP / MAC", listOfNotNull(client.ipAddress, mac).joinToString(" • ").ifEmpty { "—" }, monospaceValue = true)
+                                if (isAuthenticated && !mac.isNullOrBlank()) {
+                                    OutlinedButton(
+                                        onClick = { onToggleClientBlock(mac, !isBlocked) },
+                                        enabled = !controlState.isBusy,
+                                        border = BorderStroke(1.dp, if (isBlocked) StatusSuccess else StatusError),
+                                        shape = TileShape,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 42.dp)
+                                            .testTag("device_client_block_button_$idx")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Block,
+                                            contentDescription = null,
+                                            tint = if (isBlocked) StatusSuccess else StatusError,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isBlocked) "Разблокировать" else "Заблокировать интернет",
+                                            color = if (isBlocked) StatusSuccess else StatusError
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isAuthenticated) {
+            item {
+                val autoReboot = controlState.autoReboot
+                val currentEnabled = autoReboot?.enabled == true
+                val currentTime = autoReboot?.time ?: "03:00"
+                val timePresets = listOf("02:00", "03:00", "04:00", "05:00")
+
+                InspectorCard(modifier = Modifier.testTag("device_power_card")) {
+                    SectionHeader(
+                        title = "Питание и автоперезагрузка",
+                        subtitle = "Управление питанием и расписанием (/api/diagnosis/time_reboot)",
+                        icon = Icons.Filled.PowerSettingsNew,
+                        accentColor = StatusWarning
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showRebootConfirm = true },
+                            enabled = !controlState.isBusy,
+                            shape = TileShape,
+                            border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("device_reboot_button")
+                        ) {
+                            Icon(Icons.Filled.RestartAlt, contentDescription = null, tint = StatusWarning, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Перезагрузить", color = StatusWarning)
+                        }
+                        OutlinedButton(
+                            onClick = { showShutdownConfirm = true },
+                            enabled = !controlState.isBusy,
+                            shape = TileShape,
+                            border = BorderStroke(1.dp, StatusError.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("device_shutdown_button")
+                        ) {
+                            Icon(Icons.Filled.PowerSettingsNew, contentDescription = null, tint = StatusError, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Выключить", color = StatusError)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Devices,
-                            contentDescription = null,
-                            tint = if (snapshot.connectionState == ConnectionState.CONNECTED) {
-                                StatusSuccess
-                            } else {
-                                TextSecondary
-                            },
-                            modifier = Modifier.width(18.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Schedule, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Автоперезагрузка ($currentTime)", color = TextPrimary)
+                        }
+                        Switch(
+                            checked = currentEnabled,
+                            onCheckedChange = { enable -> onSetTimeReboot(enable, currentTime) },
+                            enabled = !controlState.isBusy,
+                            colors = SwitchDefaults.colors(checkedThumbColor = TextPrimary, checkedTrackColor = CyanAccent),
+                            modifier = Modifier.testTag("device_auto_reboot_switch")
                         )
-                        Spacer(Modifier.width(6.dp))
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        timePresets.forEach { time ->
+                            FilterChip(
+                                selected = currentTime == time,
+                                enabled = !controlState.isBusy,
+                                onClick = { onSetTimeReboot(currentEnabled, time) },
+                                label = { Text(time) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = BlueMuted,
+                                    selectedLabelColor = CyanAccent
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Expandable Technical Attributes
+        item {
+            InspectorCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { specsExpanded = !specsExpanded }
+                        .testTag("toggle_device_specs_button"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NextGenIconBadge(
+                            icon = Icons.Filled.DeveloperBoard,
+                            accentColor = PurpleAccent,
+                            size = 32.dp,
+                            iconSize = 17.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = if (snapshot.connectionState == ConnectionState.CONNECTED) "Онлайн" else snapshot.connectionState.labelRu,
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            text = "Технические характеристики",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = info.model.value ?: "Модель не определена",
-                        color = TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = snapshot.targetHost,
-                        color = TextTertiary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
+                    Icon(
+                        imageVector = if (specsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (specsExpanded) "Свернуть" else "Развернуть",
+                        tint = TextSecondary
                     )
                 }
-            }
-        }
 
-        // Identity table.
-        Panel(contentPadding = 12) {
-            SettingsRow(
-                icon = Icons.Filled.Info,
-                title = "Модель",
-                value = info.model.value ?: "—",
-                onClick = { copy("Модель", info.model) },
-                tone = Tone.INFO
-            )
-            SettingsRow(
-                icon = Icons.Filled.Info,
-                title = "Прошивка",
-                value = info.firmwareVersion.value ?: "—",
-                onClick = { copy("Прошивка", info.firmwareVersion) },
-                tone = Tone.NEUTRAL
-            )
-            SettingsRow(
-                icon = Icons.Filled.Info,
-                title = "IMEI",
-                value = info.imei.value ?: "—",
-                onClick = { copy("IMEI", info.imei) },
-                tone = Tone.SUCCESS
-            )
-            SettingsRow(
-                icon = Icons.Filled.Info,
-                title = "MAC Wi-Fi",
-                value = macWifi ?: "—",
-                onClick = { macWifi?.let { onCopyField("MAC Wi-Fi", it) } },
-                tone = Tone.WARNING
-            )
-            SettingsRow(
-                icon = Icons.Filled.Info,
-                title = "IP-адрес",
-                value = ipAddress ?: "—",
-                onClick = { ipAddress?.let { onCopyField("IP-адрес", it) } },
-                tone = Tone.MUTED,
-                showDivider = false
-            )
-        }
+                AnimatedVisibility(visible = specsExpanded) {
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        HorizontalDivider(color = palette.borderSubtle)
+                        Spacer(modifier = Modifier.height(6.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip(
-                text = if (isAuthenticated) "Данные авторизованы" else "Только открытые данные",
-                tone = if (isAuthenticated) Tone.SUCCESS else Tone.MUTED,
-                solid = true
-            )
-            mon.batteryPercent?.let { Chip(text = "Батарея $it%", tone = Tone.INFO) }
-        }
+                        KeyValueRow(
+                            label = "Поддерживаемые возможности",
+                            value = info.featureSummary.value ?: info.featureSummary.source ?: "Недоступно",
+                            valueColor = if (info.featureSummary.value != null) TextPrimary else TextSecondary
+                        )
 
-        if (!isAuthenticated) {
-            Notice(
-                title = "IMEI/IMSI/ICCID отдаются только авторизованной сессии",
-                message = "Войдите в WebUI, чтобы прочитать эти поля. Пустые значения не подменяются.",
-                tone = Tone.INFO
-            )
-        }
-
-        AccordionSection(
-            icon = Icons.Filled.Info,
-            title = "Системная информация",
-            expanded = systemExpanded,
-            onToggle = { systemExpanded = !systemExpanded }
-        ) {
-            DataRow("Производитель", info.manufacturer.value, onCopy = { copy("Производитель", info.manufacturer) })
-            DottedDivider()
-            DataRow("Аппаратная ревизия", info.hardwareVersion.value, onCopy = { copy("Ревизия", info.hardwareVersion) })
-            DottedDivider()
-            DataRow("Серийный номер", info.serialNumber.value, mono = true, onCopy = { copy("Серийный номер", info.serialNumber) })
-            DottedDivider()
-            DataRow("IMSI", info.imsi.value, mono = true, onCopy = { copy("IMSI", info.imsi) })
-            DottedDivider()
-            DataRow("ICCID", info.iccid.value, mono = true, onCopy = { copy("ICCID", info.iccid) })
-            DottedDivider()
-            DataRow("Идентификаторы", info.deviceIdentifiers.value)
-            DottedDivider()
-            DataRow("Температура", info.temperature.value, onCopy = { copy("Температура", info.temperature) })
-            DottedDivider()
-            DataRow("Платформа", info.platformInfo.value)
-        }
-
-        AccordionSection(
-            icon = Icons.Filled.Web,
-            title = "Версия WebUI",
-            expanded = webUiExpanded,
-            onToggle = { webUiExpanded = !webUiExpanded }
-        ) {
-            DataRow("Версия WebUI", info.webUiVersion.value, mono = true, onCopy = { copy("WebUI", info.webUiVersion) })
-            DottedDivider()
-            DataRow("Версия прошивки", info.firmwareVersion.value, mono = true)
-            DottedDivider()
-            DataRow("Аппаратная платформа", info.platformInfo.value)
-            if (!info.featureSummary.value.isNullOrBlank()) {
-                DottedDivider()
-                DataRow("Возможности", info.featureSummary.value)
-            }
-        }
-
-        AccordionSection(
-            icon = Icons.Filled.Devices,
-            title = "Подключённые устройства",
-            subtitle = snapshot.wifiInfo.connectedClientsCount?.let { "$it устройства" },
-            expanded = clientsExpanded,
-            onToggle = { clientsExpanded = !clientsExpanded }
-        ) {
-            if (snapshot.wifiInfo.clients.isEmpty()) {
-                Text("Список устройств не получен", color = TextTertiary, fontSize = 12.sp)
-            } else {
-                snapshot.wifiInfo.clients.forEachIndexed { index, client ->
-                    Text(
-                        text = client.hostName ?: client.ipAddress ?: "Устройство ${index + 1}",
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = listOfNotNull(
-                            client.ipAddress,
-                            client.macAddress,
-                            client.connectionType,
-                            client.status
-                        ).joinToString(" · "),
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    if (index != snapshot.wifiInfo.clients.lastIndex) {
-                        Spacer(Modifier.height(8.dp))
-                        DottedDivider()
-                        Spacer(Modifier.height(8.dp))
+                        if (info.extraAttributes.isNotEmpty()) {
+                            info.extraAttributes.forEach { (k, v) ->
+                                KeyValueRow(
+                                    label = k,
+                                    value = v,
+                                    monospaceValue = true,
+                                    onCopy = { onCopyField(k, v) }
+                                )
+                            }
+                        } else if (!isAuthenticated) {
+                            Text(
+                                text = "Войдите в роутер для получения IMSI, ICCID, MAC-адресов и расширенных параметров прошивки.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        AccordionSection(
-            icon = Icons.Filled.PowerSettingsNew,
-            title = "Питание и доступ",
-            expanded = powerExpanded,
-            onToggle = { powerExpanded = !powerExpanded }
-        ) {
-            var showRebootDialog by remember { mutableStateOf(false) }
-            DataRow("Время работы", mon.uptimeSeconds?.let { NetworkUtils.formatDurationSeconds(it) })
-            DottedDivider()
-            DataRow("Батарея", mon.batteryPercent?.let { "$it% (${mon.batteryStatusText ?: "—"})" })
-            DottedDivider()
-            DataRow("SIM / SIM-lock", listOfNotNull(mon.simStatus, mon.simlockStatus).joinToString(" · ").ifBlank { null })
-            DottedDivider()
-            DataRow("Автоперезагрузка", info.extraAttributes["Автоперезагрузка"])
-            Spacer(Modifier.height(12.dp))
-            PrimaryCta(
-                label = if (actionInProgress) "Выполняется…" else "Перезагрузить роутер",
-                onClick = { showRebootDialog = true },
-                enabled = !actionInProgress && isAuthenticated
-            )
-            if (showRebootDialog) {
-                AlertDialog(
-                    onDismissRequest = { showRebootDialog = false },
-                    title = { Text("Перезагрузить роутер?") },
-                    text = { Text("Роутер будет перезагружен. Соединение временно прервётся.") },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            showRebootDialog = false
-                            onRebootRouter()
-                        }) { Text("Перезагрузить") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showRebootDialog = false }) { Text("Отмена") }
-                    }
+        // 5. Provenance Legend
+        item {
+            InspectorCard {
+                SectionHeader(
+                    title = "Источники сведений",
+                    subtitle = "Строгое разделение подтверждённых фактов и гипотез",
+                    icon = Icons.Filled.VerifiedUser,
+                    accentColor = CyanAccent
                 )
-            }
-        }
-
-        if (info.extraAttributes.isNotEmpty()) {
-            SectionTitle(text = "Атрибуты прошивки", index = "01")
-            Panel(tone = Tone.MUTED) {
-                info.extraAttributes.entries.toList().forEachIndexed { index, entry ->
-                    DataRow(entry.key, entry.value, mono = true)
-                    if (index != info.extraAttributes.size - 1) DottedDivider()
+                Spacer(modifier = Modifier.height(10.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProvenanceLegendRow(
+                        ProvenanceTag.CONFIRMED_IN_DEX,
+                        "Механизм/эндпоинт найден в DEX Huawei HiLink 9.0.1.323"
+                    )
+                    ProvenanceLegendRow(
+                        ProvenanceTag.CONFIRMED_ON_ROUTER,
+                        "Проверено реальным ответом подключённого роутера"
+                    )
+                    ProvenanceLegendRow(
+                        ProvenanceTag.HYPOTHESIS,
+                        "Обоснованное предположение для E5576, требующее проверки на устройстве"
+                    )
+                    ProvenanceLegendRow(
+                        ProvenanceTag.NOT_ESTABLISHED,
+                        "Не обнаружено в отчёте DEX (например, /api/device/signal, LTE-метрики)"
+                    )
                 }
             }
         }
 
-        Panel(tone = Tone.MUTED, contentPadding = 14) {
-            Text(
-                text = "Все значения получены из ответов роутера. Поле без ответа показывается как «—», " +
-                    "а не заполняется расчётным или вымышленным значением.",
-                color = TextTertiary,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Цель: ${snapshot.targetHost} · источник: ${snapshot.activeProtocolUsed ?: "—"}",
-                color = TextSecondary,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
-            )
+        // 6. Optional HTML Inspection
+        if (html != null) {
+            item {
+                InspectorCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { htmlExpanded = !htmlExpanded }
+                            .testTag("toggle_raw_html_button"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NextGenIconBadge(
+                                icon = Icons.Filled.Code,
+                                accentColor = CyanAccent,
+                                size = 32.dp,
+                                iconSize = 17.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Анализ HTML / WebUI",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                        }
+                        Icon(
+                            imageVector = if (htmlExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                            contentDescription = if (htmlExpanded) "Свернуть" else "Развернуть",
+                            tint = TextSecondary
+                        )
+                    }
+
+                    AnimatedVisibility(visible = htmlExpanded) {
+                        Column(modifier = Modifier.padding(top = 8.dp)) {
+                            HorizontalDivider(color = palette.borderSubtle)
+                            Spacer(modifier = Modifier.height(6.dp))
+                            KeyValueRow("Заголовок (<title>)", html.pageTitle ?: "Не найден", monospaceValue = html.pageTitle != null)
+                            KeyValueRow(
+                                "Huawei WebUI",
+                                if (html.isHuaweiWebUi) "Подтверждено" else "Не подтверждено",
+                                valueColor = if (html.isHuaweiWebUi) CyanAccent else TextSecondary
+                            )
+                            html.detectedIndicators.forEach { indicator ->
+                                Text(
+                                    text = "• $indicator",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+                            }
+                            if (!html.rawHtmlPreview.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.background)
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = html.rawHtmlPreview,
+                                        style = MonoTextStyle,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 7. Full-Width Copy All Button
+        item {
+            OutlinedButton(
+                onClick = onCopyAllDeviceInfo,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .testTag("copy_all_device_button"),
+                shape = TileShape,
+                border = BorderStroke(1.dp, palette.glassBorderStart)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = CyanAccent,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Копировать всё", color = TextPrimary)
+            }
         }
     }
 }
 
 @Composable
-private fun AccordionSection(
-    icon: ImageVector,
-    title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    subtitle: String? = null,
-    content: @Composable () -> Unit
+private fun ProvenanceLegendRow(
+    tag: ProvenanceTag,
+    description: String
 ) {
-    Column {
-        Panel(contentPadding = 14, tone = if (expanded) Tone.INFO else Tone.MUTED) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(imageVector = icon, contentDescription = null, tint = CyanAccent, modifier = Modifier.width(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(title, color = TextPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                    if (subtitle != null) {
-                        Text(subtitle, color = TextTertiary, fontSize = 10.5.sp)
-                    }
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = TextSecondary
-                )
-            }
-            if (expanded) {
-                Spacer(Modifier.height(8.dp))
-                DottedDivider()
-                Spacer(Modifier.height(4.dp))
-                content()
-            }
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        ProvenanceBadge(provenance = tag)
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary
+        )
     }
+}
+
+@Composable
+private fun DeviceFieldRow(
+    field: VerifiedField,
+    isAuthenticated: Boolean,
+    onCopyField: (String, String) -> Unit
+) {
+    val display = field.value ?: when {
+        !isAuthenticated && field.source?.contains("вход", ignoreCase = true) == true -> "Требуется вход"
+        field.confidence == ConfidenceStatus.UNAVAILABLE && field.source?.contains("прошивк", ignoreCase = true) == true ->
+            "Не предоставляется прошивкой"
+        field.confidence == ConfidenceStatus.UNAVAILABLE -> "Недоступно"
+        else -> "Нет данных"
+    }
+    KeyValueRow(
+        label = field.label,
+        value = display,
+        monospaceValue = field.value != null,
+        valueColor = if (field.value != null) TextPrimary else TextSecondary,
+        onCopy = field.value?.let { v -> { onCopyField(field.label, v) } }
+    )
 }

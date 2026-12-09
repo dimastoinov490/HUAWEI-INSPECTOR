@@ -2,36 +2,47 @@ package com.huawei.routerinspector.ui.more
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.ListAlt
-import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.WifiFind
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.DiagnosticSnapshot
-import com.huawei.routerinspector.ui.design.Panel
-import com.huawei.routerinspector.ui.design.ScreenHeader
-import com.huawei.routerinspector.ui.design.SectionTitle
-import com.huawei.routerinspector.ui.design.SettingsRow
-import com.huawei.routerinspector.ui.design.Tone
+import com.huawei.routerinspector.models.DiagnosticStepStatus
+import com.huawei.routerinspector.ui.components.CardSpacing
+import com.huawei.routerinspector.ui.components.InspectorCard
+import com.huawei.routerinspector.ui.components.NextGenIconBadge
+import com.huawei.routerinspector.ui.components.SettingsRow
+import com.huawei.routerinspector.ui.theme.BlueAccent
+import com.huawei.routerinspector.ui.theme.CyanAccent
+import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
+import com.huawei.routerinspector.ui.theme.PurpleAccent
+import com.huawei.routerinspector.ui.theme.StatusError
+import com.huawei.routerinspector.ui.theme.StatusSuccess
+import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
-import com.huawei.routerinspector.ui.theme.TextTertiary
 
 @Composable
 fun MoreScreen(
@@ -40,88 +51,153 @@ fun MoreScreen(
     onOpenDiagnostics: () -> Unit,
     onOpenEventLog: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenResearch: () -> Unit,
+    onCopyReport: () -> Unit,
+    unreadSmsCount: Int = 0,
+    onOpenSms: (() -> Unit)? = null,
+    onOpenRouterTools: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val smsText = snapshot.deviceInfo.extraAttributes["SMS"]
+    val palette = LocalInspectorPalette.current
+    val passedSteps = snapshot.diagnosticSteps.count { it.status == DiagnosticStepStatus.PASS }
+    val diagSummary = if (snapshot.diagnosticSteps.isNotEmpty()) {
+        "$passedSteps/${snapshot.diagnosticSteps.size}"
+    } else null
 
-    Column(
+    val eventCount = snapshot.diagnosticErrors.size +
+        snapshot.sessionInfo.authTraceLogs.size +
+        snapshot.discoveredApis.count {
+            it.status == ApiAvailabilityStatus.AVAILABLE ||
+                it.status == ApiAvailabilityStatus.ERROR ||
+                it.status == ApiAvailabilityStatus.REDIRECT_307
+        }
+
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
             .testTag("more_screen_list"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(CardSpacing)
     ) {
-        ScreenHeader(
-            eyebrow = "Ещё",
-            title = "Дополнительно",
-            subtitle = "${snapshot.targetHost} · ${snapshot.connectionState.labelRu}"
-        )
-
-        SectionTitle(text = "Роутер")
-        Panel(contentPadding = 12) {
-            SettingsRow(
-                icon = Icons.Filled.Info,
-                title = "Информация об устройстве",
-                onClick = onOpenDevice,
-                tone = Tone.INFO
-            )
-            SettingsRow(
-                icon = Icons.Filled.BugReport,
-                title = "Диагностика",
-                onClick = onOpenDiagnostics,
-                tone = Tone.SUCCESS
-            )
-            SettingsRow(
-                icon = Icons.Filled.ListAlt,
-                title = "Журнал событий",
-                onClick = onOpenEventLog,
-                tone = Tone.WARNING
-            )
-            SettingsRow(
-                icon = Icons.Filled.Message,
-                title = "SMS",
-                value = smsText ?: "—",
-                onClick = onOpenEventLog,
-                tone = Tone.NEUTRAL,
-                showDivider = false
-            )
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Ещё",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Инструменты, отчёты и настройки",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+                NextGenIconBadge(
+                    icon = Icons.Filled.MoreHoriz,
+                    accentColor = CyanAccent,
+                    size = 42.dp,
+                    iconSize = 22.dp
+                )
+            }
         }
 
-        SectionTitle(text = "Приложение")
-        Panel(contentPadding = 12) {
-            SettingsRow(
-                icon = Icons.Filled.Settings,
-                title = "Настройки",
-                onClick = onOpenSettings,
-                tone = Tone.INFO
-            )
-            SettingsRow(
-                icon = Icons.Filled.WifiFind,
-                title = "WebUI-исследование",
-                onClick = onOpenResearch,
-                tone = Tone.MUTED,
-                showDivider = false
-            )
-        }
-
-        Panel(tone = Tone.MUTED, contentPadding = 14) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Только чтение и команды, которые вы подтверждаете. " +
-                        "Пустые ответы роутера показываются как «—».",
+                    text = "Роутер",
+                    style = MaterialTheme.typography.labelLarge,
                     color = TextSecondary,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                Spacer(Modifier.height(6.dp))
+                InspectorCard(contentPadding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.DeveloperBoard,
+                        title = "Информация об устройстве",
+                        value = snapshot.deviceInfo.model.value,
+                        iconTint = CyanAccent,
+                        onClick = onOpenDevice,
+                        testTag = "more_device_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.MonitorHeart,
+                        title = "Диагностика",
+                        value = diagSummary,
+                        iconTint = StatusSuccess,
+                        valueColor = if (diagSummary != null) CyanAccent else TextSecondary,
+                        onClick = onOpenDiagnostics,
+                        testTag = "more_diagnostics_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.History,
+                        title = "Журнал событий",
+                        value = if (eventCount > 0) eventCount.toString() else null,
+                        iconTint = if (snapshot.diagnosticErrors.isNotEmpty()) StatusError else PurpleAccent,
+                        valueColor = if (snapshot.diagnosticErrors.isNotEmpty()) StatusError else TextSecondary,
+                        onClick = onOpenEventLog,
+                        testTag = "more_event_log_row"
+                    )
+                    if (onOpenSms != null) {
+                        HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                        SettingsRow(
+                            icon = Icons.Filled.Email,
+                            title = "SMS-сообщения",
+                            value = if (unreadSmsCount > 0) "$unreadSmsCount нов." else "Открыть",
+                            iconTint = CyanAccent,
+                            valueColor = if (unreadSmsCount > 0) StatusSuccess else CyanAccent,
+                            onClick = onOpenSms,
+                            testTag = "more_sms_row"
+                        )
+                    }
+                    if (onOpenRouterTools != null) {
+                        HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                        SettingsRow(
+                            icon = Icons.Filled.Build,
+                            title = "Сетевые инструменты и защита",
+                            value = "Ping • DHCP • DMZ",
+                            iconTint = BlueAccent,
+                            valueColor = CyanAccent,
+                            onClick = onOpenRouterTools,
+                            testTag = "more_tools_row"
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(modifier = Modifier.height(2.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Версия приложения 0.1.0",
-                    color = TextTertiary,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace
+                    text = "Приложение",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
+                InspectorCard(contentPadding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.Settings,
+                        title = "Настройки",
+                        iconTint = BlueAccent,
+                        onClick = onOpenSettings,
+                        testTag = "more_settings_row"
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.ContentCopy,
+                        title = "Экспорт отчёта",
+                        value = if (snapshot.timestampMillis != null) "Копировать" else "Нет данных",
+                        iconTint = PurpleAccent,
+                        valueColor = if (snapshot.timestampMillis != null) CyanAccent else TextSecondary,
+                        onClick = onCopyReport,
+                        testTag = "more_export_report_row"
+                    )
+                }
             }
         }
     }

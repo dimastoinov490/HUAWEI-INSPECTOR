@@ -8,8 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +41,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -60,6 +69,7 @@ import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 import com.huawei.routerinspector.ui.theme.TextTertiary
+import com.huawei.routerinspector.utils.NetworkUtils
 
 @Composable
 fun HuaweiFanEmblem(
@@ -331,6 +341,59 @@ fun HuaweiRouterHeroCanvas(
     }
 }
 
+/**
+ * Displays `drawable/router_hero` when present in app resources, or falls back to
+ * the pure-Compose glowing router visual [HuaweiRouterHeroCanvas].
+ */
+@Composable
+fun RouterHeroVisual(
+    connectionState: ConnectionState,
+    isAuthenticated: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val routerHeroResId = remember(context) {
+        context.resources.getIdentifier("router_hero", "drawable", context.packageName)
+    }
+    if (routerHeroResId != 0) {
+        // The JPG has an opaque dark background: fade its edges so it melts into the neon backdrop.
+        Image(
+            painter = painterResource(id = routerHeroResId),
+            contentDescription = "Huawei Router",
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.18f to Color.Black,
+                            0.82f to Color.Black,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.16f to Color.Black,
+                            0.84f to Color.Black,
+                            1f to Color.Transparent
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+        )
+    } else {
+        HuaweiRouterHeroCanvas(
+            connectionState = connectionState,
+            isAuthenticated = isAuthenticated,
+            modifier = modifier
+        )
+    }
+}
+
 @Composable
 fun SignalBarsIndicator(
     activeBars: Int,
@@ -373,21 +436,22 @@ fun CircularSignalGauge(
     activeBars: Int,
     accentColor: Color,
     hasData: Boolean,
+    networkTypeBadge: String? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
     val animatedProgress by animateFloatAsState(
-        targetValue = if (hasData) progressFraction.coerceIn(0.06f, 1f) else 0f,
+        targetValue = if (hasData) progressFraction.coerceIn(0f, 1f) else 0f,
         animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
         label = "signalGaugeProgress"
     )
 
     Box(
-        modifier = modifier.size(214.dp),
+        modifier = modifier.size(168.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = 11.dp.toPx()
+            val strokePx = 10.dp.toPx()
             val inset = strokePx / 2f + 6.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
@@ -427,7 +491,7 @@ fun CircularSignalGauge(
                     useCenter = false,
                     topLeft = topLeft,
                     size = arcSize,
-                    style = Stroke(width = strokePx + 6.dp.toPx(), cap = StrokeCap.Round)
+                    style = Stroke(width = strokePx + 5.dp.toPx(), cap = StrokeCap.Round)
                 )
 
                 drawArc(
@@ -451,32 +515,40 @@ fun CircularSignalGauge(
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 16.dp)
         ) {
             SignalBarsIndicator(
                 activeBars = activeBars,
                 totalBars = 5,
                 activeColor = if (hasData) CyanAccent else TextTertiary,
                 inactiveColor = palette.borderSubtle,
-                barWidth = 6.dp,
-                maxHeight = 30.dp,
-                spacing = 4.dp
+                barWidth = 5.dp,
+                maxHeight = 24.dp,
+                spacing = 3.5.dp
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = primarySignalText,
                 style = MonoTextStyle.copy(
-                    fontSize = 25.sp,
-                    lineHeight = 29.sp,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold
                 ),
-                color = if (hasData) TextPrimary else TextSecondary
+                color = if (hasData) TextPrimary else TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = qualityText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (hasData) TextSecondary else TextTertiary
+                text = networkTypeBadge ?: qualityText,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = if (networkTypeBadge != null) 13.sp else 11.sp,
+                    fontWeight = if (networkTypeBadge != null) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = if (networkTypeBadge != null && hasData) CyanAccent else if (hasData) TextSecondary else TextTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -677,301 +749,150 @@ fun DailyTrafficBarChart(
     }
 }
 
-/** Six-bar gradient equalizer: blue on the left, violet on the right. */
 @Composable
-fun SignalEqualizer(
-    activeBars: Int,
-    totalBars: Int = 6,
-    modifier: Modifier = Modifier,
-    barWidth: Dp = 8.dp,
-    maxHeight: Dp = 46.dp,
-    spacing: Dp = 5.dp
-) {
-    val palette = LocalInspectorPalette.current
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(spacing),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        for (i in 1..totalBars) {
-            val fraction = (i.toFloat() / totalBars.toFloat()).coerceIn(0.3f, 1f)
-            val active = i <= activeBars
-            Box(
-                modifier = Modifier
-                    .width(barWidth)
-                    .height(maxHeight * fraction)
-                    .clip(RoundedCornerShape(barWidth / 2))
-                    .background(
-                        if (active) {
-                            Brush.verticalGradient(listOf(CyanAccent, BlueAccent, PurpleAccent))
-                        } else {
-                            Brush.verticalGradient(
-                                listOf(palette.borderSubtle, palette.borderSubtle.copy(alpha = 0.5f))
-                            )
-                        }
-                    )
-            )
-        }
-    }
-}
-
-/** Large neon Wi-Fi glyph with a soft cyan glow, used as the Wi-Fi screen hero. */
-@Composable
-fun NeonWifiGlyph(
-    modifier: Modifier = Modifier,
-    size: Dp = 88.dp,
-    enabled: Boolean = true
-) {
-    val glow = if (enabled) CyanAccent else TextTertiary
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val center = Offset(w * 0.5f, h * 0.78f)
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(glow.copy(alpha = 0.30f), Color.Transparent),
-                center = center,
-                radius = w * 0.62f
-            ),
-            radius = w * 0.62f,
-            center = center
-        )
-
-        for (i in 1..3) {
-            val radius = w * 0.18f * i
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    listOf(CyanAccent, BlueAccent, PurpleAccent, CyanAccent)
-                ),
-                radius = radius,
-                center = center,
-                style = Stroke(
-                    width = (5.dp.toPx() - i * 0.6.dp.toPx()).coerceAtLeast(2f),
-                    cap = StrokeCap.Round
-                )
-            )
-        }
-
-        drawCircle(color = glow, radius = w * 0.075f, center = center)
-    }
-}
-
-/** Ring chart with the total in the middle. */
-@Composable
-fun DonutTrafficChart(
-    downloadBytes: Long,
-    uploadBytes: Long,
-    centerValue: String,
-    centerLabel: String,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalInspectorPalette.current
-    val total = (downloadBytes + uploadBytes).coerceAtLeast(0L)
-    val downloadFraction = if (total > 0L) downloadBytes.toFloat() / total.toFloat() else 0f
-
-    Box(modifier = modifier.size(112.dp), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = 12.dp.toPx()
-            val inset = stroke / 2f + 2.dp.toPx()
-            val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
-            val topLeft = Offset(inset, inset)
-
-            drawArc(
-                color = palette.secondarySurface,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
-            if (total > 0L) {
-                drawArc(
-                    brush = Brush.sweepGradient(listOf(BlueAccent, CyanAccent, CyanAccent)),
-                    startAngle = -90f,
-                    sweepAngle = 360f * downloadFraction,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-                drawArc(
-                    brush = Brush.sweepGradient(listOf(PurpleAccent, PurpleAccent)),
-                    startAngle = -90f + 360f * downloadFraction + 3f,
-                    sweepAngle = (360f * (1f - downloadFraction) - 6f).coerceAtLeast(0f),
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = stroke, cap = StrokeCap.Round)
-                )
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = centerValue,
-                color = TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Text(text = centerLabel, color = TextTertiary, fontSize = 10.sp)
-        }
-    }
-}
-
-/** Speed chart: grid, glowing cyan line and real sample dots. No invented data. */
-@Composable
-fun NeonSpeedChart(
-    samples: List<SpeedSample>,
+fun TrafficDonutChart(
+    downloadBytes: Long?,
+    uploadBytes: Long?,
     hasData: Boolean,
+    missingLabel: String,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
-    Box(modifier = modifier) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val padTop = 8.dp.toPx()
-            val padBottom = 6.dp.toPx()
-            val usableH = (h - padTop - padBottom).coerceAtLeast(8f)
+    val dl = (downloadBytes ?: 0L).coerceAtLeast(0L)
+    val ul = (uploadBytes ?: 0L).coerceAtLeast(0L)
+    val total = dl + ul
+    val dlFraction = if (hasData && total > 0L) (dl.toFloat() / total.toFloat()).coerceIn(0.04f, 0.96f) else 0f
 
-            // Grid: four horizontal rules.
-            repeat(4) { index ->
-                val y = padTop + usableH * index / 3f
-                drawLine(
-                    color = palette.borderSubtle.copy(alpha = 0.45f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1.dp.toPx()
+    val animatedDl by animateFloatAsState(
+        targetValue = dlFraction,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "donutDl"
+    )
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(116.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeWidth = 13.dp.toPx()
+                val inset = strokeWidth / 2f + 4.dp.toPx()
+                val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                val topLeft = Offset(inset, inset)
+
+                drawArc(
+                    color = palette.secondarySurface,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth)
                 )
-            }
-            // Vertical rules.
-            repeat(4) { index ->
-                val x = w * index / 3f
-                drawLine(
-                    color = palette.borderSubtle.copy(alpha = 0.25f),
-                    start = Offset(x, padTop),
-                    end = Offset(x, h - padBottom),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
 
-            if (samples.size < 2) {
-                val y = h - padBottom - usableH * 0.12f
-                drawLine(
-                    color = CyanAccent.copy(alpha = 0.45f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1.8.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-                return@Canvas
-            }
+                if (hasData && total > 0L) {
+                    val dlSweep = 360f * animatedDl
+                    val ulSweep = 360f - dlSweep
 
-            val maxRate = samples.maxOf { maxOf(it.downloadBytesPerSec, it.uploadBytesPerSec) }
-                .coerceAtLeast(1024L)
-                .toFloat()
-            val points = samples.mapIndexed { index, sample ->
-                val x = w * index.toFloat() / (samples.size - 1).toFloat()
-                val norm = (sample.downloadBytesPerSec.toFloat() / maxRate).coerceIn(0.04f, 0.96f)
-                Offset(x, h - padBottom - usableH * norm)
-            }
-
-            val line = Path().apply {
-                moveTo(points.first().x, points.first().y)
-                for (i in 0 until points.lastIndex) {
-                    val p0 = points[i]
-                    val p1 = points[i + 1]
-                    val midX = (p0.x + p1.x) / 2f
-                    cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(BlueAccent, CyanAccent)),
+                        startAngle = -90f,
+                        sweepAngle = dlSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                    )
+                    drawArc(
+                        color = PurpleAccent,
+                        startAngle = -90f + dlSweep,
+                        sweepAngle = ulSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+                    )
                 }
             }
-            val area = Path().apply {
-                addPath(line)
-                lineTo(points.last().x, h - padBottom)
-                lineTo(points.first().x, h - padBottom)
-                close()
-            }
 
-            drawPath(
-                path = area,
-                brush = Brush.verticalGradient(
-                    listOf(CyanAccent.copy(alpha = 0.26f), Color.Transparent)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (hasData && (downloadBytes != null || uploadBytes != null)) {
+                        NetworkUtils.formatBytes(total)
+                    } else {
+                        "—"
+                    },
+                    style = MonoTextStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = if (hasData) TextPrimary else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            )
-            // Glow pass under the real stroke.
-            drawPath(
-                path = line,
-                color = CyanAccent.copy(alpha = 0.22f),
-                style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawPath(
-                path = line,
-                color = CyanAccent,
-                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            points.forEach { point ->
-                drawCircle(color = CyanAccent, radius = 2.6.dp.toPx(), center = point)
-                drawCircle(color = Color.White.copy(alpha = 0.9f), radius = 1.1.dp.toPx(), center = point)
+                Text(
+                    text = "Всего",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = TextSecondary
+                )
             }
         }
-        if (samples.size < 2) {
-            Text(
-                text = if (hasData) "Накопление динамики скорости…" else "Ожидание данных скорости",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 4.dp)
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TrafficDonutLegendItem(
+                color = BlueAccent,
+                label = "Загрузка",
+                value = if (hasData && downloadBytes != null) NetworkUtils.formatBytes(downloadBytes) else missingLabel,
+                hasValue = hasData && downloadBytes != null
+            )
+            TrafficDonutLegendItem(
+                color = PurpleAccent,
+                label = "Отдача",
+                value = if (hasData && uploadBytes != null) NetworkUtils.formatBytes(uploadBytes) else missingLabel,
+                hasValue = hasData && uploadBytes != null
             )
         }
     }
 }
 
-/** Large status circle with a check mark inside a green glow. */
 @Composable
-fun StatusCheckCircle(
-    passed: Boolean,
-    modifier: Modifier = Modifier,
-    size: Dp = 132.dp
+private fun TrafficDonutLegendItem(
+    color: Color,
+    label: String,
+    value: String,
+    hasValue: Boolean
 ) {
-    val accent = if (passed) StatusSuccess else StatusWarning
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = this.size.minDimension / 2f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.24f), Color.Transparent),
-                    radius = radius
-                ),
-                radius = radius
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(color)
             )
-            drawCircle(
-                color = accent.copy(alpha = 0.08f),
-                radius = radius * 0.82f
-            )
-            drawCircle(
-                color = accent,
-                radius = radius * 0.82f,
-                style = Stroke(width = 3.dp.toPx())
-            )
-            drawCircle(
-                color = accent.copy(alpha = 0.16f),
-                radius = radius * 0.70f
-            )
-
-            val check = Path().apply {
-                moveTo(this@Canvas.size.width * 0.34f, this@Canvas.size.height * 0.52f)
-                lineTo(this@Canvas.size.width * 0.45f, this@Canvas.size.height * 0.63f)
-                lineTo(this@Canvas.size.width * 0.67f, this@Canvas.size.height * 0.38f)
-            }
-            drawPath(
-                path = check,
-                color = accent,
-                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
             )
         }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MonoTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = if (hasValue) TextPrimary else TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

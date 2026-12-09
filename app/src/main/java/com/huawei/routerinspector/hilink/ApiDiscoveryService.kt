@@ -12,14 +12,8 @@ data class ApiDiscoverySpec(
     val requiresAuthByDefault: Boolean,
     val provenance: ProvenanceTag,
     val description: String,
-    /**
-     * `false` for endpoints that must not be polled automatically: `/api/net/plmn-list` starts a
-     * PLMN scan that blocks the router's single-threaded WebUI for tens of seconds.
-     */
-    val autoProbe: Boolean = true,
-    /** Optional probe: a timeout means "not provided by this firmware", not a transport error. */
-    val optionalProbe: Boolean = false,
-    val probeTimeoutMs: Long? = null
+    val manualOnly: Boolean = false,
+    val optionalTimeoutMs: Long? = null
 )
 
 data class ApiDiscoveryResult(
@@ -48,52 +42,45 @@ class ApiDiscoveryService(
         ApiDiscoverySpec("/api/net/current-plmn", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Текущий оператор (FullName, ShortName, Numeric)"),
         ApiDiscoverySpec("/api/net/net-mode", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Режим мобильной сети"),
         ApiDiscoverySpec("/api/net/network", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Настройки сети"),
-        ApiDiscoverySpec(
-            "/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX,
-            "Список операторов (PLMN)", autoProbe = false
-        ),
+        ApiDiscoverySpec("/api/net/plmn-list", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список операторов (PLMN) — только вручную", manualOnly = true),
 
         // SIM & Dialup & Module Switch (Section 9)
         ApiDiscoverySpec("/api/pin/status", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус PIN-кода SIM"),
         ApiDiscoverySpec("/api/pin/simlock", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статус SIM-lock"),
         ApiDiscoverySpec("/api/dialup/connection", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Параметры dialup-соединения"),
-        ApiDiscoverySpec("/api/dialup/mobile-dataswitch", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Переключатель мобильных данных"),
-        ApiDiscoverySpec("/api/dialup/profiles", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Профили APN"),
-        ApiDiscoverySpec("/api/net/net-mode-list", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Список режимов сети"),
+        ApiDiscoverySpec("/api/dialup/profiles", GROUP_MOBILE_NET, true, ProvenanceTag.CONFIRMED_IN_DEX, "Профили APN и активный профиль"),
         ApiDiscoverySpec("/api/global/module-switch", GROUP_DEVICE, false, ProvenanceTag.CONFIRMED_IN_DEX, "Переключатели модулей прошивки"),
+        ApiDiscoverySpec("/api/diagnosis/time_reboot", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Расписание автоперезагрузки роутера"),
 
         // Radio Signal (NOT ESTABLISHED in DEX; probed gently to verify router firmware support)
-        ApiDiscoverySpec(
-            "/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.CONFIRMED_ON_ROUTER,
-            "RSRP/RSRQ/SINR/PCI/CellID/Band (подтверждено на E5576-322, HTTP 200)"
-        ),
-        ApiDiscoverySpec(
-            "/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED,
-            "Расширенные радиопараметры (не подтверждено для E5576-322)",
-            optionalProbe = true, probeTimeoutMs = 3_000L
-        ),
+        ApiDiscoverySpec("/api/device/signal", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "RSRP/RSRQ/SINR/Cell ID (отсутствует в DEX APK; проверяется на роутере)"),
+        ApiDiscoverySpec("/api/net/signal-para", GROUP_SIGNAL, true, ProvenanceTag.NOT_ESTABLISHED, "Расширенные радиопараметры (не подтверждено в DEX)", optionalTimeoutMs = 1_500L),
 
         // Traffic (Section 9)
         ApiDiscoverySpec("/api/monitoring/traffic-statistics", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Объём трафика и время подключения"),
         ApiDiscoverySpec("/api/monitoring/month_statistics", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Помесячная статистика трафика"),
-        ApiDiscoverySpec("/api/monitoring/start_date", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Дата начала учётного периода трафика"),
+        ApiDiscoverySpec("/api/monitoring/start_date", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Дата начала учётного периода и лимит трафика"),
         ApiDiscoverySpec("/api/monitoring/statistics_3days", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статистика трафика за 3 дня"),
         ApiDiscoverySpec("/api/monitoring/get-statistic-by-day", GROUP_TRAFFIC, true, ProvenanceTag.CONFIRMED_IN_DEX, "Статистика трафика по дням"),
 
-        // Wi-Fi & Clients (Section 9)
-        ApiDiscoverySpec("/api/wlan/guesttime-setting", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки гостевого Wi-Fi (время действия)"),
-        ApiDiscoverySpec("/api/wlan/wps-switch", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Статус WPS"),
-        ApiDiscoverySpec("/api/wlan/multi-macfilter-settings-ex", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки MAC-фильтра"),
+        // Wi-Fi & Clients & Extender (Section 9)
         ApiDiscoverySpec("/api/wlan/basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Основные настройки Wi-Fi (SSID, канал)"),
-        ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Расширенные настройки SSID/диапазона"),
+        ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Расширенные настройки SSID, гостевой сети и пароля"),
+        ApiDiscoverySpec("/api/wlan/guesttime-setting", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Таймер работы гостевой сети Wi-Fi"),
+        ApiDiscoverySpec("/api/wlan/multi-macfilter-settings-ex", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "MAC-фильтрация клиентов (белый/чёрный список)"),
+        ApiDiscoverySpec("/api/wlan/wifiprofile", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Сохранённые профили Wi-Fi репитера"),
         ApiDiscoverySpec("/api/wlan/security-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки безопасности Wi-Fi"),
         ApiDiscoverySpec("/api/wlan/status-switch-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Состояние беспроводного интерфейса"),
         ApiDiscoverySpec("/api/wlan/host-list", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список подключённых клиентов Wi-Fi"),
-        ApiDiscoverySpec("/api/wlan/station-information", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Сведения о Wi-Fi станциях"),
-        ApiDiscoverySpec("/api/sms/sms-count", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Счётчик SMS"),
-        ApiDiscoverySpec("/api/diagnosis/time_reboot", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Расписание автоперезагрузки"),
+        ApiDiscoverySpec("/api/wlan/station-information", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Сведения о Wi-Fi станциях и статусе репитера"),
         ApiDiscoverySpec("/api/lan/HostInfo", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (HostInfo)"),
-        ApiDiscoverySpec("/api/ntwk/lan_host", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (lan_host)")
+        ApiDiscoverySpec("/api/ntwk/lan_host", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Клиенты локальной сети (lan_host)"),
+
+        // DHCP & Security
+        ApiDiscoverySpec("/api/dhcp/settings", GROUP_MOBILE_NET, true, ProvenanceTag.HYPOTHESIS, "Настройки DHCP-сервера LAN"),
+        ApiDiscoverySpec("/api/security/firewall-switch", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Состояние межсетевого экрана (Firewall)"),
+        ApiDiscoverySpec("/api/security/dmz", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Настройки DMZ"),
+        ApiDiscoverySpec("/api/security/upnp", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Состояние UPnP")
     )
 
     suspend fun discover(
@@ -106,6 +93,19 @@ class ApiDiscoveryService(
         val errors = mutableListOf<DiagnosticErrorEntry>()
 
         for (spec in endpointSpecs) {
+            if (spec.manualOnly) {
+                discovered.add(
+                    DiscoveredApiEndpoint(
+                        path = spec.path,
+                        groupName = spec.groupName,
+                        format = "—",
+                        status = ApiAvailabilityStatus.NOT_CHECKED,
+                        provenance = spec.provenance,
+                        note = "Только по ручному запуску (автоматический опрос отключён)"
+                    )
+                )
+                continue
+            }
             if (!isAuthenticated && spec.requiresAuthByDefault) {
                 discovered.add(
                     DiscoveredApiEndpoint(
@@ -120,27 +120,21 @@ class ApiDiscoveryService(
                 continue
             }
 
-            if (!spec.autoProbe) {
-                discovered.add(
-                    DiscoveredApiEndpoint(
-                        path = spec.path,
-                        groupName = spec.groupName,
-                        format = "—",
-                        status = ApiAvailabilityStatus.NOT_CHECKED,
-                        provenance = spec.provenance,
-                        note = "Не опрашивается автоматически: ${spec.description}. " +
-                            "Запрос запускает длительную операцию роутера и выполняется только вручную"
-                    )
+            val authRelogin = if (isAuthenticated) reloginProvider else null
+            val resp = if (spec.optionalTimeoutMs != null) {
+                client.authorizedGet(
+                    baseUrl = baseUrl,
+                    path = spec.path,
+                    reloginProvider = authRelogin,
+                    timeoutMs = spec.optionalTimeoutMs
                 )
-                continue
+            } else {
+                client.authorizedGet(
+                    baseUrl = baseUrl,
+                    path = spec.path,
+                    reloginProvider = authRelogin
+                )
             }
-
-            val resp = client.authorizedGet(
-                baseUrl = baseUrl,
-                path = spec.path,
-                reloginProvider = if (isAuthenticated) reloginProvider else null,
-                timeoutMs = spec.probeTimeoutMs
-            )
             responses[spec.path] = resp
 
             val formatLabel = when (HuaweiPayloadParser.detectFormat(resp.body)) {
@@ -151,10 +145,7 @@ class ApiDiscoveryService(
                 PayloadFormat.OTHER -> "Текст"
             }
 
-            var status = classifyResponse(resp)
-            if (spec.optionalProbe && !resp.reachable && resp.timedOut) {
-                status = ApiAvailabilityStatus.NOT_FOUND
-            }
+            val status = classifyResponse(spec, resp)
             val effectiveProvenance = if (status == ApiAvailabilityStatus.AVAILABLE) {
                 ProvenanceTag.CONFIRMED_ON_ROUTER
             } else {
@@ -206,8 +197,14 @@ class ApiDiscoveryService(
         )
     }
 
-    private fun classifyResponse(resp: HiLinkHttpResponse): ApiAvailabilityStatus {
-        if (!resp.reachable) return ApiAvailabilityStatus.ERROR
+    private fun classifyResponse(spec: ApiDiscoverySpec, resp: HiLinkHttpResponse): ApiAvailabilityStatus {
+        if (!resp.reachable) {
+            return if (spec.optionalTimeoutMs != null && resp.timedOut) {
+                ApiAvailabilityStatus.NOT_FOUND
+            } else {
+                ApiAvailabilityStatus.ERROR
+            }
+        }
         if (resp.statusCode in 300..399) return ApiAvailabilityStatus.REDIRECT_307
         if (resp.statusCode == 404) return ApiAvailabilityStatus.NOT_FOUND
         if (resp.statusCode == 401) return ApiAvailabilityStatus.AUTH_REQUIRED
@@ -246,12 +243,8 @@ class ApiDiscoveryService(
             ApiAvailabilityStatus.REDIRECT_307 -> resp.redirectDiagnosis
                 ?: "HTTP ${resp.statusCode ?: 307} -> ${resp.redirectLocation ?: "Location не указан"} (возможен редирект из-за отсутствия SessionID или маршрута WebUI)"
             ApiAvailabilityStatus.NOT_FOUND -> when {
-                resp.endpointUnsupported ->
-                    "Не поддерживается этой прошивкой: роутер ответил 100003 при подтверждённой " +
-                        "активной сессии, то есть путь не опубликован (альтернативы — в подтверждённых API)"
-                spec.optionalProbe && resp.timedOut ->
-                    "Не поддерживается: нет ответа за ${spec.probeTimeoutMs ?: 3_000} мс " +
-                        "(подтверждённая альтернатива — /api/monitoring/status)"
+                !resp.reachable && resp.timedOut -> "Не поддерживается прошивкой (тайм-аут необязательной проверки)"
+                resp.endpointUnsupported -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
                 else -> "Не поддерживается прошивкой (${resp.apiError?.code ?: "HTTP 404"})"
             }
             ApiAvailabilityStatus.FORBIDDEN -> "Доступ к интерфейсу запрещён (HTTP 403)"

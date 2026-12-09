@@ -4,6 +4,7 @@ import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.RSAPublicKeySpec
+import javax.crypto.Cipher
 
 sealed class ScramServerVerificationResult {
     data class Verified(
@@ -110,6 +111,17 @@ object HuaweiRsaVerifier {
             if (modulus.signum() <= 0 || exponent.signum() <= 0) return null
             val spec = RSAPublicKeySpec(modulus, exponent)
             KeyFactory.getInstance("RSA").generatePublic(spec) as? RSAPublicKey
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun encryptPkcs1Hex(publicKey: RSAPublicKey, plaintext: String): String? {
+        return try {
+            val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+            cipher.init(Cipher.ENCRYPT_MODE, publicKey)
+            val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+            HuaweiScramSha256.bytesToHex(encrypted)
         } catch (_: Exception) {
             null
         }

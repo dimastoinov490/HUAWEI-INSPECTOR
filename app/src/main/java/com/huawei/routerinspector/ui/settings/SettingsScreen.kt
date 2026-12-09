@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Autorenew
@@ -50,11 +49,13 @@ import com.huawei.routerinspector.models.DiagnosticSnapshot
 import com.huawei.routerinspector.models.ProtocolScheme
 import com.huawei.routerinspector.models.RefreshIntervalOption
 import com.huawei.routerinspector.models.ThemeStyleOption
+import com.huawei.routerinspector.ui.components.CardSpacing
 import com.huawei.routerinspector.ui.components.ConnectionStatusBadge
 import com.huawei.routerinspector.ui.components.InspectorCard
 import com.huawei.routerinspector.ui.components.KeyValueRow
 import com.huawei.routerinspector.ui.components.RouterLoginFormContent
 import com.huawei.routerinspector.ui.components.SectionHeader
+import com.huawei.routerinspector.ui.components.TileShape
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
@@ -102,7 +103,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .testTag("settings_screen_list"),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(CardSpacing)
     ) {
         // 1. Header with Back button
         item {
@@ -320,7 +321,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("settings_open_diagnostics_button"),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TileShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = BlueAccent,
                         contentColor = TextPrimary
@@ -337,7 +338,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TileShape,
                     border = BorderStroke(1.dp, palette.glassBorderStart)
                 ) {
                     Icon(
