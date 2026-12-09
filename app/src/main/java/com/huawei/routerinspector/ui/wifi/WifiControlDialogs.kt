@@ -239,6 +239,67 @@ fun WifiEditSettingsDialog(
     )
 }
 
+@Composable
+fun WpsPinDialog(
+    currentPin: String?,
+    isBusy: Boolean,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalInspectorPalette.current
+    var pin by remember(currentPin) { mutableStateOf(currentPin.orEmpty()) }
+    val valid = pin.length == 8 && pin.all(Char::isDigit)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardSurface,
+        title = {
+            Text(
+                text = "WPS PIN",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "PIN из 8 цифр для подключения по WPS. Текущий PIN: ${currentPin ?: "не загружен"}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { value -> pin = value.filter(Char::isDigit).take(8) },
+                    label = { Text("PIN (8 цифр)") },
+                    singleLine = true,
+                    supportingText = {
+                        if (pin.isNotEmpty() && !valid) Text("Нужно ровно 8 цифр", color = StatusError)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wps_pin_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(pin) },
+                enabled = valid && !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
+                modifier = Modifier.testTag("wps_pin_save_button")
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", color = CyanAccent)
+            }
+        },
+        modifier = Modifier.testTag("wps_pin_dialog")
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WifiChannelModeDialog(

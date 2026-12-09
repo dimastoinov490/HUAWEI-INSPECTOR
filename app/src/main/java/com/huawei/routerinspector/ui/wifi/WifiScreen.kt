@@ -100,6 +100,8 @@ fun WifiScreen(
     onUpdateMacFilter: (modeCode: String, macList: List<String>) -> Unit = { _, _ -> },
     onOpenRepeater: (() -> Unit)? = null,
     onLoadHiddenWifi: () -> Unit = {},
+    onSetWpsApPin: (String) -> Unit = {},
+    onSetHandover: (Boolean) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -114,6 +116,7 @@ fun WifiScreen(
     var showEditWifiDialog by remember { mutableStateOf(false) }
     var showGuestTimerDialog by remember { mutableStateOf(false) }
     var showChannelDialog by remember { mutableStateOf(false) }
+    var showWpsPinDialog by remember { mutableStateOf(false) }
 
     if (showWifiDisableWarning) {
         WifiDisableWarningDialog(
@@ -146,6 +149,18 @@ fun WifiScreen(
                 showEditWifiDialog = false
             },
             onDismiss = { showEditWifiDialog = false }
+        )
+    }
+
+    if (showWpsPinDialog) {
+        WpsPinDialog(
+            currentPin = controlState.wpsApPin,
+            isBusy = controlState.isBusy,
+            onSave = { pin ->
+                onSetWpsApPin(pin)
+                showWpsPinDialog = false
+            },
+            onDismiss = { showWpsPinDialog = false }
         )
     }
 
@@ -583,15 +598,32 @@ fun WifiScreen(
                         value = controlState.handoverEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
                         iconTint = CyanAccent,
                         onClick = if (isAuthenticated) onLoadHiddenWifi else null,
+                        trailing = if (isAuthenticated) {
+                            {
+                                Switch(
+                                    checked = controlState.handoverEnabled == true,
+                                    onCheckedChange = onSetHandover,
+                                    enabled = !controlState.isBusy && controlState.handoverEnabled != null,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = TextPrimary,
+                                        checkedTrackColor = CyanAccent,
+                                        uncheckedThumbColor = TextSecondary,
+                                        uncheckedTrackColor = palette.secondarySurface
+                                    ),
+                                    modifier = Modifier.testTag("wifi_handover_switch")
+                                )
+                            }
+                        } else null,
                         testTag = "wifi_handover_row"
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = "WPS AP-PIN",
-                        value = controlState.wpsApPin ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        value = controlState.wpsApPin ?: if (isAuthenticated) "Задать" else "Требуется вход",
                         iconTint = PurpleAccent,
-                        onClick = if (isAuthenticated) onLoadHiddenWifi else null,
+                        valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
+                        onClick = if (isAuthenticated) ({ showWpsPinDialog = true }) else null,
                         testTag = "wifi_wps_appin_row"
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))

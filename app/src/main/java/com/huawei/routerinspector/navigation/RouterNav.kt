@@ -461,7 +461,9 @@ fun RouterInspectorApp(
                                     onLoadHiddenWifi = {
                                         viewModel.loadHandoverSetting()
                                         viewModel.loadWpsApPin()
-                                    }
+                                    },
+                                    onSetWpsApPin = viewModel::setWpsApPin,
+                                    onSetHandover = { enabled -> viewModel.setHandoverSetting(enabled) }
                                 )
                             }
                             composable(ROUTE_WIFI_REPEATER) {
