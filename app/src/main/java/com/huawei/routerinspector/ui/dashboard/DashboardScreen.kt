@@ -282,6 +282,16 @@ fun DashboardScreen(
                         textAlign = TextAlign.Center,
                         maxLines = 1
                     )
+                    // Data age is visible: an old probe is never shown as a fresh one.
+                    Text(
+                        text = "Обновлено: " + com.huawei.routerinspector.utils.NetworkUtils
+                            .formatTimestamp(snapshot.timestampMillis),
+                        fontSize = 11.sp,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("overview_last_updated")
+                    )
                 }
 
                 IconButton(
