@@ -332,6 +332,26 @@ fun HuaweiRouterHeroCanvas(
                 end = pBottom
             )
         )
+
+        // Huawei petal emblem printed in the middle of the deck
+        run {
+            val pivot = Offset(cx, cy + halfH * 0.52f)
+            val petalH = halfH * 1.05f
+            listOf(-64f, -45f, -27f, -9f, 9f, 27f, 45f, 64f).forEach { deg ->
+                rotate(degrees = deg, pivot = pivot) {
+                    val petal = Path().apply {
+                        val topY = pivot.y - petalH * 0.86f
+                        val midY = pivot.y - petalH * 0.46f
+                        val halfWidth = petalH * 0.135f
+                        moveTo(pivot.x, pivot.y - petalH * 0.06f)
+                        quadraticTo(pivot.x - halfWidth * 1.5f, midY, pivot.x, topY)
+                        quadraticTo(pivot.x + halfWidth * 1.5f, midY, pivot.x, pivot.y - petalH * 0.06f)
+                        close()
+                    }
+                    drawPath(path = petal, color = Color(0xFF2B3A73).copy(alpha = 0.88f))
+                }
+            }
+        }
         drawPath(
             path = roundedPolygon(deckPoints, corner),
             color = Color.White.copy(alpha = 0.55f),
@@ -437,6 +457,11 @@ fun SignalBarsIndicator(
     barWidth: Dp = 4.dp,
     maxHeight: Dp = 18.dp,
     spacing: Dp = 3.dp,
+    gradientColors: List<Color> = listOf(
+        Color(0xFF22D3EE),
+        Color(0xFF3B82F6),
+        Color(0xFFA855F7)
+    ),
     modifier: Modifier = Modifier
 ) {
     val resolvedInactive = inactiveColor ?: LocalInspectorPalette.current.borderSubtle
@@ -455,13 +480,7 @@ fun SignalBarsIndicator(
             ) {
                 if (isActive) {
                     drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color(0xFF22D3EE),
-                                Color(0xFF3B82F6),
-                                Color(0xFFA855F7)
-                            )
-                        ),
+                        brush = Brush.verticalGradient(gradientColors),
                         cornerRadius = CornerRadius(size.width / 2f, size.width / 2f)
                     )
                 } else {

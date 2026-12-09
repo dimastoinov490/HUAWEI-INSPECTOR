@@ -91,7 +91,7 @@ fun NextGenBackdropBox(
                 Brush.verticalGradient(
                     colors = listOf(
                         Color(0xFF040817),
-                        Color(0xFF0A1336)
+                        Color(0xFF0C153B)
                     )
                 )
             )
@@ -159,7 +159,9 @@ fun InspectorCard(
         containerColor != null ->
             Brush.verticalGradient(listOf(containerColor.copy(alpha = 0.92f), containerColor.copy(alpha = 0.78f)))
         premiumSheen ->
-            Brush.linearGradient(listOf(Color(0xC7212E6B), Color(0xB8381E68)))
+            Brush.linearGradient(
+                listOf(Color(0xF0212E6B), Color(0xE63A1F6C))
+            )
         highlighted ->
             Brush.verticalGradient(
                 listOf(
@@ -172,7 +174,7 @@ fun InspectorCard(
     }
 
     val borderBrush = if (highlighted || premiumSheen) {
-        Brush.linearGradient(listOf(CyanAccent.copy(alpha = 0.55f), PurpleAccent.copy(alpha = 0.42f)))
+        Brush.linearGradient(listOf(Color(0x994C7DFF), Color(0x8C7C3AED)))
     } else {
         Brush.linearGradient(
             listOf(
@@ -470,17 +472,17 @@ fun HeroStatusPill(
             .clip(pillShape)
             .background(
                 Brush.horizontalGradient(
-                    listOf(containerColor, containerColor.copy(alpha = 0.55f))
+                    listOf(containerColor, containerColor.copy(alpha = 0.72f))
                 )
             )
             .border(1.dp, color.copy(alpha = 0.55f), pillShape)
             .heightIn(min = 50.dp)
-            .padding(horizontal = 14.dp, vertical = 6.dp),
+            .padding(start = 6.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(26.dp)
+                .size(30.dp)
                 .clip(CircleShape)
                 .background(color),
             contentAlignment = Alignment.Center
@@ -489,8 +491,8 @@ fun HeroStatusPill(
                 Icon(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
-                    tint = Color(0xFF06150E),
-                    modifier = Modifier.size(17.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
                 )
             } else {
                 Box(
@@ -501,20 +503,20 @@ fun HeroStatusPill(
                 )
             }
         }
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column {
             Text(
                 text = title,
                 color = color,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
-                color = TextSecondary,
-                fontSize = 12.sp,
+                color = color.copy(alpha = 0.86f),
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
