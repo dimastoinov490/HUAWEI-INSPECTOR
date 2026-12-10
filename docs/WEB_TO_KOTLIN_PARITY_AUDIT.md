@@ -289,3 +289,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Aligned Kotlin with the web rule that permitted non-hex ASCII letters are discarded before validating the 12 hexadecimal digits.
 - [x] Added a regression fixture for that edge case alongside existing separator and invalid-address tests.
 - [ ] Verify the client monitor tests in Android CI.
+
+
+## Migration progress — 2026-12-10 (traffic-rate arithmetic parity)
+
+- [x] Compared cumulative-counter rate derivation and found Kotlin's `Long * 1000` could overflow before division, unlike the web floating-point calculation.
+- [x] Switched the native rate calculation to bounded floating-point arithmetic with floor semantics; values above the configured cap remain null.
+- [x] Added a regression case where overflow previously could wrap a huge counter delta into a plausible low rate.
+- [x] Confirmed the Android ViewModel uses the persistent file-backed traffic history store, not the in-memory default.
+- [ ] Verify traffic monitor tests in CI.
