@@ -14,10 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +76,28 @@ fun ResearchScreen(
     val report = state.report
     val paused = report?.status == ResearchStatus.PAUSED_SESSION
     val progress = state.progress
+    var activeTab by remember { mutableStateOf("ENDPOINTS") }
+    var query by remember { mutableStateOf("") }
+    var endpointFilter by remember { mutableStateOf<ApiAvailabilityStatus?>(null) }
+    val filteredDocuments = report?.documents.orEmpty().filter { doc ->
+        query.isBlank() || listOf(doc.path, doc.kind, doc.title.orEmpty(), doc.contentType.orEmpty())
+            .any { it.contains(query, ignoreCase = true) }
+    }
+    val filteredEndpoints = report?.endpoints.orEmpty().filter { endpoint ->
+        (endpointFilter == null || endpoint.status == endpointFilter) &&
+            (query.isBlank() || listOf(
+                endpoint.path, endpoint.note, endpoint.apiErrorCode.orEmpty(), endpoint.format.orEmpty()
+            ).any { it.contains(query, ignoreCase = true) } ||
+                endpoint.responseFields.any { it.contains(query, ignoreCase = true) } ||
+                endpoint.declaredMethods.any { it.contains(query, ignoreCase = true) })
+    }
+    val filteredCatalog = report?.catalog.orEmpty().filter { entry ->
+        query.isBlank() || listOf(
+            entry.id, entry.title, entry.section, entry.page.orEmpty(), entry.purpose,
+            entry.api.orEmpty(), entry.note
+        ).any { it.contains(query, ignoreCase = true) } ||
+            entry.params.any { it.contains(query, ignoreCase = true) }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -328,16 +356,84 @@ fun ResearchScreen(
             }
 
             item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = activeTab == "ENDPOINTS",
+                            onClick = { activeTab = "ENDPOINTS" },
+                            label = { Text("API ${report.endpoints.size}") },
+                            modifier = Modifier.testTag("research_tab_endpoints")
+                        )
+                        FilterChip(
+                            selected = activeTab == "DOCUMENTS",
+                            onClick = { activeTab = "DOCUMENTS" },
+                            label = { Text("HTML/JS ${report.documents.size}") },
+                            modifier = Modifier.testTag("research_tab_documents")
+                        )
+                        FilterChip(
+                            selected = activeTab == "CATALOG",
+                            onClick = { activeTab = "CATALOG" },
+                            label = { Text("Каталог ${report.catalog.size}") },
+                            modifier = Modifier.testTag("research_tab_catalog")
+                        )
+                    }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth().testTag("research_search"),
+                        singleLine = true,
+                        placeholder = { Text("Поиск по пути, полям, источнику…") }
+                    )
+                    if (activeTab == "ENDPOINTS") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            FilterChip(
+                                selected = endpointFilter == null,
+                                onClick = { endpointFilter = null },
+                                label = { Text("Все") }
+                            )
+                            FilterChip(
+                                selected = endpointFilter == ApiAvailabilityStatus.AVAILABLE,
+                                onClick = { endpointFilter = ApiAvailabilityStatus.AVAILABLE },
+                                label = { Text("Доступно") }
+                            )
+                            FilterChip(
+                                selected = endpointFilter == ApiAvailabilityStatus.AUTH_REQUIRED,
+                                onClick = { endpointFilter = ApiAvailabilityStatus.AUTH_REQUIRED },
+                                label = { Text("Вход") }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            FilterChip(
+                                selected = endpointFilter == ApiAvailabilityStatus.REDIRECT_307,
+                                onClick = { endpointFilter = ApiAvailabilityStatus.REDIRECT_307 },
+                                label = { Text("Редирект") }
+                            )
+                            FilterChip(
+                                selected = endpointFilter == ApiAvailabilityStatus.ERROR,
+                                onClick = { endpointFilter = ApiAvailabilityStatus.ERROR },
+                                label = { Text("Ошибка") }
+                            )
+                            FilterChip(
+                                selected = endpointFilter == ApiAvailabilityStatus.NOT_FOUND,
+                                onClick = { endpointFilter = ApiAvailabilityStatus.NOT_FOUND },
+                                label = { Text("404") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeTab == "DOCUMENTS") item {
                 Panel(tone = Tone.MUTED) {
-                    SectionTitle(text = "Прочитанные страницы", index = report.documents.size.toString())
-                    if (report.documents.isEmpty()) {
+                    SectionTitle(text = "Прочитанные страницы", index = filteredDocuments.size.toString())
+                    if (filteredDocuments.isEmpty()) {
                         Text(
                             text = "Документы WebUI не прочитаны.",
                             color = TextTertiary,
                             fontSize = 12.sp
                         )
                     } else {
-                        report.documents.take(30).forEachIndexed { index, doc ->
+                        filteredDocuments.forEachIndexed { index, doc ->
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -363,30 +459,23 @@ fun ResearchScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (index != report.documents.take(30).lastIndex) DottedDivider()
-                        }
-                        if (report.documents.size > 30) {
-                            Text(
-                                text = "Показаны первые 30 из ${report.documents.size}. Полный список — в JSON.",
-                                color = TextTertiary,
-                                fontSize = 11.sp
-                            )
+                            if (index != filteredDocuments.lastIndex) DottedDivider()
                         }
                     }
                 }
             }
 
-            item {
+            if (activeTab == "ENDPOINTS") item {
                 Panel(tone = Tone.MUTED) {
-                    SectionTitle(text = "Найденные API (только GET)", index = report.endpoints.size.toString())
-                    if (report.endpoints.isEmpty()) {
+                    SectionTitle(text = "Найденные API (только GET)", index = filteredEndpoints.size.toString())
+                    if (filteredEndpoints.isEmpty()) {
                         Text(
                             text = "Пути /api/ или /config/ не найдены.",
                             color = TextTertiary,
                             fontSize = 12.sp
                         )
                     } else {
-                        report.endpoints.take(40).forEachIndexed { index, endpoint ->
+                        filteredEndpoints.forEachIndexed { index, endpoint ->
                             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
@@ -416,21 +505,30 @@ fun ResearchScreen(
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (endpoint.responseFields.isNotEmpty()) {
+                                    Text(
+                                        text = "Поля ответа: ${endpoint.responseFields.take(16).joinToString(", ")}",
+                                        color = TextTertiary,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (endpoint.declaredMethods.isNotEmpty()) {
+                                    Text(
+                                        text = "Методы, объявленные WebUI: ${endpoint.declaredMethods.joinToString(", ")} (не выполнялись)",
+                                        color = TextTertiary,
+                                        fontSize = 10.5.sp
+                                    )
+                                }
                             }
-                            if (index != report.endpoints.take(40).lastIndex) DottedDivider()
-                        }
-                        if (report.endpoints.size > 40) {
-                            Text(
-                                text = "Показаны первые 40 из ${report.endpoints.size}. Полный список — в JSON.",
-                                color = TextTertiary,
-                                fontSize = 11.sp
-                            )
+                            if (index != filteredEndpoints.lastIndex) DottedDivider()
                         }
                     }
                 }
             }
 
-            item {
+            if (activeTab == "CATALOG") item {
                 Panel(tone = Tone.MUTED) {
                     SectionTitle(text = "Структура WebUI", index = report.menuItems.size.toString())
                     Text(
@@ -471,9 +569,9 @@ fun ResearchScreen(
                 }
             }
 
-            item {
+            if (activeTab == "CATALOG") item {
                 Panel(tone = Tone.INFO) {
-                    SectionTitle(text = "Каталог функций", index = report.catalog.size.toString())
+                    SectionTitle(text = "Каталог функций", index = filteredCatalog.size.toString())
                     Text(
                         text = "Реестр для сверки переноса. Статус «проверена на роутере» здесь означает только " +
                             "доступность чтения (GET): изменение настроек сканер не выполняет.",
@@ -494,7 +592,7 @@ fun ResearchScreen(
                             }
                     }
                     Spacer(Modifier.height(8.dp))
-                    report.catalog.take(25).forEachIndexed { index, entry ->
+                    filteredCatalog.forEachIndexed { index, entry ->
                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -522,19 +620,12 @@ fun ResearchScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (index != report.catalog.take(25).lastIndex) DottedDivider()
-                    }
-                    if (report.catalog.size > 25) {
-                        Text(
-                            text = "Показаны первые 25 из ${report.catalog.size}. Полный реестр — в JSON и TXT.",
-                            color = TextTertiary,
-                            fontSize = 11.sp
-                        )
+                        if (index != filteredCatalog.lastIndex) DottedDivider()
                     }
                 }
             }
 
-            if (report.skippedPaths.isNotEmpty()) {
+            if (activeTab == "ENDPOINTS" && report.skippedPaths.isNotEmpty()) {
                 item {
                     Panel(tone = Tone.WARNING) {
                         SectionTitle(text = "Намеренно не опрашивалось")
@@ -545,7 +636,7 @@ fun ResearchScreen(
                             fontSize = 12.sp
                         )
                         Spacer(Modifier.height(8.dp))
-                        report.skippedPaths.take(20).forEach { path ->
+                        report.skippedPaths.forEach { path ->
                             Text(
                                 text = path,
                                 color = TextTertiary,
