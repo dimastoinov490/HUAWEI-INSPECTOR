@@ -1,0 +1,10 @@
+node_modules/
+dist/
+bun.lock
+.DS_Store
+.env
+.env.local
+.env.*.local
+*.log
+debug.keystore
+.android-keystore
