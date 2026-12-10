@@ -1226,7 +1226,17 @@ class WebUiResearchScanner(
             "/config/pc/config.xml",
             "/config/wifi/configure.xml",
             "/config/dialup/config.xml",
-            "/config/lan/config.xml"
+            "/config/lan/config.xml",
+            // Backup/restore pages and scripts are read-only documents. They are the first
+            // place to look for the stock nvram/configuration mechanism.
+            "/html/backup.html",
+            "/html/restore.html",
+            "/html/reset.html",
+            "/html/upgrade.html",
+            "/js/configuration.js",
+            "/js/backup.js",
+            "/js/restore.js",
+            "/js/reset.js"
         )
 
         private val DOCUMENT_EXTENSIONS = setOf(
@@ -1246,7 +1256,10 @@ class WebUiResearchScanner(
         private val BLOCKED_SEGMENT_PREFIXES = listOf(
             "reboot", "reset", "factory", "restore", "backup", "upgrade", "firmware",
             "logout", "plmn-list", "erase", "delete", "unlock",
-            "simlock", "pin-manage", "pin_enable", "disconnect"
+            "simlock", "pin-manage", "pin_enable", "disconnect",
+            // Configuration export/import and NVRAM files are read/restore operations.
+            // The scanner never fetches them; their handlers are only reported from HTML/JS.
+            "downloadcfg", "uploadconfigfile", "nvram"
         )
 
         /** Static WebUI documents are always safe to GET, whatever their file name says. */
