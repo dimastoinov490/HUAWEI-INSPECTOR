@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.PowerSettingsNew
@@ -130,6 +133,11 @@ fun DashboardScreen(
     onOpenTraffic: () -> Unit,
     onOpenDevice: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenLteMonitor: () -> Unit = {},
+    onOpenClients: () -> Unit = {},
+    onOpenSms: () -> Unit = {},
+    onOpenResearch: () -> Unit = {},
+    onOpenTools: () -> Unit = {},
     onToggleMobileData: (Boolean) -> Unit = {},
     onToggleWifi: (Boolean) -> Unit = {},
     onRebootRouter: () -> Unit = {},
@@ -595,6 +603,76 @@ fun DashboardScreen(
                     testTag = "quick_tile_settings",
                     modifier = Modifier.weight(1f)
                 )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            val unreadSmsCount = controlState.smsMessages.count { it.unread }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(96.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickTile(
+                    title = "LTE-Монитор",
+                    icon = Icons.Filled.CellTower,
+                    accentColor = CyanAccent,
+                    onClick = onOpenLteMonitor,
+                    testTag = "quick_tile_lte_monitor",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    title = "Клиенты",
+                    icon = Icons.Filled.Devices,
+                    accentColor = BlueAccent,
+                    onClick = onOpenClients,
+                    testTag = "quick_tile_clients",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    title = if (unreadSmsCount > 0) "SMS ($unreadSmsCount)" else "SMS",
+                    icon = Icons.Filled.Message,
+                    accentColor = StatusSuccess,
+                    onClick = onOpenSms,
+                    testTag = "quick_tile_sms",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    title = "WebUI",
+                    icon = Icons.Filled.Search,
+                    accentColor = PurpleAccent,
+                    onClick = onOpenResearch,
+                    testTag = "quick_tile_research",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(96.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickTile(
+                    title = "Сеть",
+                    icon = Icons.Filled.CellTower,
+                    accentColor = CyanAccent,
+                    onClick = onOpenNetworkMobile,
+                    testTag = "quick_tile_network",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    title = "Инструменты",
+                    icon = Icons.Filled.Build,
+                    accentColor = StatusWarning,
+                    onClick = onOpenTools,
+                    testTag = "quick_tile_tools",
+                    modifier = Modifier.weight(1f)
+                )
+                QuickTile(
+                    title = "Устройство",
+                    icon = Icons.Filled.Devices,
+                    accentColor = PurpleAccent,
+                    onClick = onOpenDevice,
+                    testTag = "quick_tile_device",
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
 
