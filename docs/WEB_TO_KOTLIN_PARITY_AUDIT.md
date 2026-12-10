@@ -113,3 +113,13 @@ This is a verified source-level parity correction, not evidence that LTE band lo
 - [ ] Runtime verification against the physical E5576-322 remains pending; tests validate pure logic only.
 
 No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode because the archived web UI does not confirm support for it on this device.
+
+
+## Migration progress — 2026-12-10 (firmware analyzer and CI regression corrections)
+
+- [x] Compared the Balong BIN parser's header layout, partition traversal, CRC-16 calculations, compression markers, signature-block size heuristics and extracted metadata. Kotlin already implements the same parsing rules; its stream-based analysis is an additional native capability.
+- [x] Found and corrected a real parity gap for files over the 128 MiB in-memory limit: Kotlin now marks `file.analyzedFully = false`, returns `INSUFFICIENT_DATA`, and explicitly reports that size metadata is known, matching the web analyzer.
+- [x] Added regression assertions for the oversized-file metadata/status behavior.
+- [x] Corrected two Wi-Fi parity test fixtures that contradicted the web source: unknown values are trimmed before writing, and a five-character WEP key is valid (the invalid fixture is now six characters). No production Wi-Fi behavior needed changing.
+- [ ] Re-run the Android workflow after these corrections and inspect all remaining failures. The previous run had five Robolectric class setup failures caused by Maven artifact download IOExceptions, separate from the two incorrect Wi-Fi assertions.
+- [ ] Continue full semantic audit of HiLink authentication/session handling, scanner/export, backup/NVRAM, firmware reporting and screen interactions.
