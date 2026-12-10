@@ -423,3 +423,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Updated the Android research callback to pass the same 2 MiB per-resource limit and 5-second timeout explicitly; ordinary router requests keep their smaller default cap.
 - [x] Added an HTTP integration test proving that an authorized research read can retain a 200 KiB response without truncation when the research limit is supplied.
 - [ ] Verify the batched Android unit suite and APK build at the next planned checkpoint; this correction is source-updated but not yet CI-verified.
+
+
+## Migration progress — 2026-12-11 (HiLink logout/session reset parity)
+
+- [x] Compared web and Kotlin session-manager logout transitions.
+- [x] Found that Android logout cleared cookies, tokens and credentials from memory, but retained the previous router base URL, detected authentication profile, and authentication timestamps in the observable `SessionInfo`.
+- [x] Updated Android logout to reset the full session snapshot while retaining the username, trace history and encrypted-vault preference; the credential vault is still cleared only when explicitly requested.
+- [x] Added a unit test covering stale profile/timestamp removal and preservation of username and remembered-credential preference.
+- [ ] Run the accumulated Android unit tests and APK build at the next planned checkpoint; this batch has not been CI-verified.
