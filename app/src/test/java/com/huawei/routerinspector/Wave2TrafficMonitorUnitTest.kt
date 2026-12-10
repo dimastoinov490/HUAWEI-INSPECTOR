@@ -106,6 +106,21 @@ class Wave2TrafficMonitorUnitTest {
     }
 
     @Test
+    fun `large counter delta cannot wrap into a falsely small rate`() {
+        val first = stored(
+            accumulator.next(null, 1_000L, TrafficCounters(downloadBytes = 0L, connected = true))
+        )
+        val second = stored(
+            accumulator.next(
+                first,
+                2_000L,
+                TrafficCounters(downloadBytes = 2_305_843_009_213_693_953L, connected = true)
+            )
+        )
+        assertNull(second.derivedDownloadRate)
+    }
+
+    @Test
     fun `impossible rate above the cap is dropped`() {
         val small = TrafficHistoryAccumulator(maxRateBytesPerSec = 1_000L)
         val first = stored(small.next(null, 1_000L, TrafficCounters(downloadBytes = 0, connected = true)))
