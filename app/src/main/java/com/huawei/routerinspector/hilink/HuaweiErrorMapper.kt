@@ -36,12 +36,12 @@ object HuaweiErrorMapper {
         val cleanCode = code.trim()
         val isCsrf = cleanCode in setOf("125001", "125003")
         val isSessionId = cleanCode in setOf("125002", "125004")
-        val isSessionExpired = cleanCode in setOf("125001", "125002", "125003", "125004")
+        val isSessionExpired = isSessionId
         val isWrongCreds = cleanCode in setOf("108001", "108002", "108006")
         // Only 108007 is a real lockout. HiLink returns `waitTime` (often 1s) as a throttle hint
         // together with 108006; treating that as a lockout hid the actual authentication error.
         val isLockedOut = cleanCode == "108007"
-        val isAuthRequired = cleanCode == "100003" || isSessionExpired
+        val isAuthRequired = cleanCode in setOf("100003", "108003")
         val isUnsupported = cleanCode in setOf("100002", "100006")
 
         val baseMessage = mapErrorCodeToRussian(cleanCode)
@@ -50,8 +50,9 @@ object HuaweiErrorMapper {
             if (remainingAttempts != null && remainingAttempts >= 0) {
                 append(" (осталось попыток: $remainingAttempts)")
             }
-            if (isLockedOut && waitTimeSeconds != null && waitTimeSeconds > 0) {
-                append(". Подождите $waitTimeSeconds сек.")
+            // waitTime is also a short throttle hint on some non-lockout errors (for example 108006).
+            if (waitTimeSeconds != null && waitTimeSeconds > 0) {
+                append(" (подождите $waitTimeSeconds сек.)")
             }
         }
 
@@ -84,8 +85,10 @@ object HuaweiErrorMapper {
             )
         }
         val errCode = fields["errorCode"]?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
-            ?: fields["errcode"]?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
+            ?: fields["errcode"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: fields["code"]?.trim()?.takeIf { it.isNotEmpty() }
             ?: return null
+        if (errCode == "0") return null
         val count = fields["count"]?.trim()?.toIntOrNull()
         val waitTime = fields["waitTime"]?.trim()?.toIntOrNull()
             ?: fields["waittime"]?.trim()?.toIntOrNull()
@@ -105,6 +108,12 @@ object HuaweiErrorMapper {
         "108007" -> "Вход временно заблокирован после нескольких неудачных попыток"
         "108009" -> "Ошибка входа: учётные данные или состояние сессии отклонены (108009)"
         "108010" -> "Учётная запись уже авторизована в другой активной сессии"
+        "110024" -> "Операция отклонена: неверная подпись или состояние батареи/сети"
+        "112001" -> "Ошибка параметров Wi-Fi (проверьте SSID, канал или шифрование)"
+        "113018" -> "Включён режим фильтрации MAC или ограничение Wi-Fi"
+        "114001", "114002", "114003" -> "SIM-карта отсутствует или заблокирована PIN/PUK"
+        "115001" -> "Служба SMS занята или переполнена память сообщений"
+        "117001" -> "Ошибка подключения репитера к внешней точке доступа"
         "100002" -> "Неподдерживаемый API (100002)"
         "100003" -> "Доступ запрещён: требуется авторизация (100003)"
         "100004" -> "Роутер занят, повторите запрос чуть позже"
