@@ -508,14 +508,15 @@ class RouterControlRepository(
         }
 
         var lastStatus: String? = null
-        repeat(3) { attempt ->
+        for (attempt in 0 until 3) {
             kotlinx.coroutines.delay(if (attempt == 0) 1_000L else 1_500L)
             lastStatus = fetchOnlineUpdateStatus(baseUrl, reloginProvider)
-            if (!lastStatus.isNullOrBlank() &&
-                !lastStatus!!.contains("checking", ignoreCase = true) &&
-                !Regex("""10\\b""").containsMatchIn(lastStatus!!)
+            val current = lastStatus
+            if (!current.isNullOrBlank() &&
+                !current.contains("checking", ignoreCase = true) &&
+                !Regex("""10\b""").containsMatchIn(current)
             ) {
-                return@repeat
+                break
             }
         }
         val message = lastStatus?.takeIf { it.isNotBlank() }
