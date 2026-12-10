@@ -59,8 +59,6 @@ import com.huawei.routerinspector.hilink.HiLinkAuthOutcome
 import com.huawei.routerinspector.hilink.HuaweiCryptoUtils
 import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
-import com.huawei.routerinspector.hilink.WebUiResearchScanner
-import com.huawei.routerinspector.hilink.WebUiScanReport
 import com.huawei.routerinspector.scanner.WebUiResearchScanner as FullWebUiResearchScanner
 import com.huawei.routerinspector.scanner.ResearchPackageExporter
 import com.huawei.routerinspector.scanner.ResearchReportStore
@@ -100,7 +98,6 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         authRepository = authRepository
     )
     private val controlRepository = RouterControlRepository(hiLinkClient)
-    private val webUiScanner = WebUiResearchScanner(hiLinkClient)
     private var fullResearchScanner: FullWebUiResearchScanner? = null
     private var fullResearchJob: Job? = null
     private val firmwareAnalyzer = FirmwareAnalyzer()
@@ -126,12 +123,6 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val _actionFeedback = MutableStateFlow<String?>(null)
     val actionFeedback: StateFlow<String?> = _actionFeedback.asStateFlow()
-
-    private val _webUiScanReport = MutableStateFlow<WebUiScanReport?>(null)
-    val webUiScanReport: StateFlow<WebUiScanReport?> = _webUiScanReport.asStateFlow()
-
-    private val _isScanningWebUi = MutableStateFlow(false)
-    val isScanningWebUi: StateFlow<Boolean> = _isScanningWebUi.asStateFlow()
 
     private val _researchRunState = MutableStateFlow(ResearchRunState())
     val researchRunState: StateFlow<ResearchRunState> = _researchRunState.asStateFlow()
@@ -1403,22 +1394,6 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                     _controlState.update { it.copy(securityAndDhcp = it.securityAndDhcp.copy(upnpEnabled = enabled)) }
                 }
             }
-    }
-
-    fun runWebUiScan() {
-        if (_isScanningWebUi.value) return
-        val baseUrl = resolveActiveBaseUrl()
-        viewModelScope.launch {
-            _isScanningWebUi.value = true
-            try {
-                val report = webUiScanner.scan(baseUrl) {
-                    authRepository.tryAutoRelogin()
-                }
-                _webUiScanReport.value = report
-            } finally {
-                _isScanningWebUi.value = false
-            }
-        }
     }
 
     /** Starts the full WebUI research workflow, including document/catalog extraction and ZIP evidence. */
