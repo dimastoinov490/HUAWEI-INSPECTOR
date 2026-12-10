@@ -66,8 +66,8 @@ object FirmwareComparison {
             ),
             fieldDiff(
                 "Блок подписи",
-                leftPackage?.signature?.sizeBytes?.toString() ?: "нет",
-                rightPackage?.signature?.sizeBytes?.toString() ?: "нет"
+                leftPackage?.let { it.signature.sizeBytes?.toString() ?: "нет" },
+                rightPackage?.let { it.signature.sizeBytes?.toString() ?: "нет" }
             ),
             fieldDiff("Итог проверки", left.verdict.label, right.verdict.label)
         )
