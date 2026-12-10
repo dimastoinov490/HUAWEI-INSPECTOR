@@ -79,7 +79,7 @@ class RouterControlRepository(
         val ssids = if (multiResp.isSuccessfulPayload) {
             HuaweiPayloadParser.parseXmlRepeatedBlocks(multiResp.body, "Ssid")
         } else emptyList()
-        val primaryBlock = ssids.firstOrNull { (it["Index"] ?: "0") == "0" } ?: ssids.firstOrNull()
+        val primaryBlock = ssids.firstOrNull { it["Index"].orEmpty().ifBlank { "0" } == "0" } ?: ssids.firstOrNull()
         val primaryHidden = primaryBlock?.let { blk ->
             HiLinkControlParsers.parseFlag(blk["WifiHide"] ?: blk["WifiBroadcast"])
         }
@@ -100,10 +100,10 @@ class RouterControlRepository(
         val wifiConfig = if (primaryBlock != null || securityFields.isNotEmpty()) {
             WifiConfigDetails(
                 ssid = primaryBlock?.get("WifiSsid")?.takeIf { it.isNotBlank() },
-                authMode = (securityFields["WifiAuthmode"] ?: primaryBlock?.get("WifiAuthmode"))
-                    ?.takeIf { it.isNotBlank() },
-                encryption = (securityFields["WifiWpaencryptionmodes"] ?: primaryBlock?.get("WifiWpaencryptionmodes"))
-                    ?.takeIf { it.isNotBlank() },
+                authMode = securityFields["WifiAuthmode"]?.takeIf { it.isNotBlank() }
+                    ?: primaryBlock?.get("WifiAuthmode")?.takeIf { it.isNotBlank() },
+                encryption = securityFields["WifiWpaencryptionmodes"]?.takeIf { it.isNotBlank() }
+                    ?: primaryBlock?.get("WifiWpaencryptionmodes")?.takeIf { it.isNotBlank() },
                 channel = securityFields["WifiChannel"]?.takeIf { it.isNotBlank() },
                 wifiMode = securityFields["WifiMode"]?.takeIf { it.isNotBlank() },
                 hidden = primaryHidden,
@@ -123,7 +123,9 @@ class RouterControlRepository(
         val autoReboot = if (timeRebootFields.isNotEmpty()) {
             AutoRebootSettings(
                 enabled = HiLinkControlParsers.parseFlag(timeRebootFields["TimeRebootSwitch"] ?: timeRebootFields["Enable"]) == true,
-                time = (timeRebootFields["RestartTime"] ?: timeRebootFields["Time"])?.trim()?.ifEmpty { "03:00" } ?: "03:00",
+                time = timeRebootFields["RestartTime"]?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: timeRebootFields["Time"]?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "03:00",
                 intervalDays = (timeRebootFields["Interval"] ?: timeRebootFields["Days"])
                     ?.trim()?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                 supported = true
