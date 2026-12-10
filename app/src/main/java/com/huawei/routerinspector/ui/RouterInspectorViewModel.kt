@@ -61,6 +61,11 @@ import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
 import com.huawei.routerinspector.hilink.HuaweiSessionManager
 import com.huawei.routerinspector.hilink.WebUiResearchScanner
 import com.huawei.routerinspector.hilink.WebUiScanReport
+import com.huawei.routerinspector.scanner.WebUiResearchScanner as FullWebUiResearchScanner
+import com.huawei.routerinspector.scanner.ResearchPackageExporter
+import com.huawei.routerinspector.scanner.ResearchReportStore
+import com.huawei.routerinspector.scanner.ResearchRunState
+import com.huawei.routerinspector.scanner.ResearchStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.ConnectionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
@@ -96,6 +101,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     )
     private val controlRepository = RouterControlRepository(hiLinkClient)
     private val webUiScanner = WebUiResearchScanner(hiLinkClient)
+    private var fullResearchScanner: FullWebUiResearchScanner? = null
+    private var fullResearchJob: Job? = null
     private val firmwareAnalyzer = FirmwareAnalyzer()
     private val firmwareRepository = FileFirmwareRepository(
         FileFirmwareHistoryStore(File(application.filesDir, "firmware_history.txt"))
@@ -125,6 +132,9 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     private val _isScanningWebUi = MutableStateFlow(false)
     val isScanningWebUi: StateFlow<Boolean> = _isScanningWebUi.asStateFlow()
+
+    private val _researchRunState = MutableStateFlow(ResearchRunState())
+    val researchRunState: StateFlow<ResearchRunState> = _researchRunState.asStateFlow()
 
     private val _firmwareAnalysis = MutableStateFlow<FirmwareAnalysisResult?>(null)
     val firmwareAnalysis: StateFlow<FirmwareAnalysisResult?> = _firmwareAnalysis.asStateFlow()
@@ -1410,6 +1420,143 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             }
         }
     }
+
+    /** Starts the full WebUI research workflow, including document/catalog extraction and ZIP evidence. */
+    fun startResearch() {
+        if (_researchRunState.value.running) return
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _researchRunState.update {
+                it.copy(running = false, requiresLogin = true, message = "Войдите в роутер перед запуском исследования.")
+            }
+            return
+        }
+        val baseUrl = resolveActiveBaseUrl()
+        val scanner = FullWebUiResearchScanner(
+            fetch = { path ->
+                hiLinkClient.authorizedGet(baseUrl, path) { authRepository.tryAutoRelogin() }
+            }
+        )
+        fullResearchScanner = scanner
+        _researchRunState.value = ResearchRunState(running = true)
+        fullResearchJob = viewModelScope.launch(Dispatchers.IO) {
+            val report = scanner.start(baseUrl) { progress ->
+                _researchRunState.update {
+                    it.copy(running = true, progress = progress, report = scanner.currentReport())
+                }
+            }
+            _researchRunState.update {
+                it.copy(
+                    running = false,
+                    progress = scanner.currentReport().let { current ->
+                        it.progress.copy(
+                            documentsRead = current.documents.size,
+                            endpointsProbed = current.endpoints.size,
+                            queued = 0
+                        )
+                    },
+                    report = report,
+                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION,
+                    message = report.note
+                )
+            }
+        }
+    }
+
+    /** Resumes the same scanner queue after the user restores the router session. */
+    fun resumeResearch() {
+        if (_researchRunState.value.running) return
+        if (snapshot.value.sessionInfo.state != AuthSessionState.AUTHENTICATED) {
+            _researchRunState.update {
+                it.copy(running = false, requiresLogin = true, message = "Сначала войдите в роутер, затем продолжите исследование.")
+            }
+            return
+        }
+        val scanner = fullResearchScanner
+        if (scanner == null || !scanner.hasResumableSession()) {
+            startResearch()
+            return
+        }
+        _researchRunState.update { it.copy(running = true, requiresLogin = false, message = null) }
+        fullResearchJob = viewModelScope.launch(Dispatchers.IO) {
+            val report = scanner.resume { progress ->
+                _researchRunState.update {
+                    it.copy(running = true, progress = progress, report = scanner.currentReport())
+                }
+            }
+            _researchRunState.update {
+                it.copy(
+                    running = false,
+                    progress = it.progress.copy(
+                        documentsRead = report.documents.size,
+                        endpointsProbed = report.endpoints.size,
+                        queued = 0
+                    ),
+                    report = report,
+                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION,
+                    message = report.note
+                )
+            }
+        }
+    }
+
+    fun saveResearchReport() {
+        val report = _researchRunState.value.report ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val files = ResearchReportStore(getApplication()).save(report)
+            _researchRunState.update {
+                it.copy(
+                    savedFiles = files,
+                    message = if (files.isNotEmpty()) "JSON и TXT отчёты сохранены." else "Не удалось сохранить отчёты."
+                )
+            }
+        }
+    }
+
+    fun exportResearchPackage() {
+        val report = _researchRunState.value.report ?: return
+        val scanner = fullResearchScanner
+        val device = snapshot.value.deviceInfo
+        val deviceInfo = linkedMapOf<String, String>().apply {
+            listOf(
+                "model" to device.model.value,
+                "hardwareVersion" to device.hardwareVersion.value,
+                "firmwareVersion" to device.firmwareVersion.value,
+                "webUiVersion" to device.webUiVersion.value,
+                "manufacturer" to device.manufacturer.value,
+                "imei" to device.imei.value,
+                "imsi" to device.imsi.value,
+                "iccid" to device.iccid.value,
+                "serialNumber" to device.serialNumber.value,
+                "platformInfo" to device.platformInfo.value
+            ).forEach { (key, value) -> value?.takeIf { it.isNotBlank() }?.let { put(key, it) } }
+            putAll(device.extraAttributes)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = ResearchPackageExporter(getApplication()).export(
+                ResearchPackageExporter.Input(
+                    report = report,
+                    rawResources = scanner?.collectedResources().orEmpty(),
+                    networkLog = scanner?.networkLog().orEmpty(),
+                    deviceInfo = deviceInfo,
+                    skippedResources = scanner?.skippedResources().orEmpty()
+                )
+            )
+            _researchRunState.update {
+                it.copy(
+                    exportedZipPath = result.zipPath.takeIf { result.succeeded },
+                    message = when {
+                        result.succeeded && result.complete -> "ZIP-пакет создан и проверен."
+                        result.succeeded -> "ZIP-пакет создан с ограничениями: ${result.incompleteReasons.joinToString("; ")}"
+                        else -> "Не удалось создать ZIP-пакет: ${result.errors.joinToString("; ")}"
+                    }
+                )
+            }
+        }
+    }
+
+    fun researchReportJson(): String = _researchRunState.value.report?.toJson().orEmpty()
+
+    fun researchReportText(): String = _researchRunState.value.report?.toText().orEmpty()
 
     fun setLteBandLock(networkMode: String, networkBand: String?, bands: List<String>) = runControlCommand { baseUrl ->
         val mask = LteBandMask.calculate(bands)
