@@ -10,8 +10,8 @@ promise.
 | Gap | Why it is not implemented | Evidence needed |
 |---|---|---|
 | Firmware upload | No confirmed transport, no signature check, no install path | WebUI update page source, a captured upload request, a router log around a stock update |
-| Restore of a configuration backup | Import handler and file format unknown | WebUI import handler, two real backups, the router reply |
-| Decryption of `nvram.bak` | Algorithm and key unknown | Export/import JavaScript, two backups with different admin passwords |
+| Restore of a configuration backup | Import handler and file format unknown; the trigger for export is known (`Control=3`), the trigger for import is not | WebUI import handler, two real backups, the router reply |
+| Decryption of `nvram.bak` | Algorithm and key unknown. Public clients document the file as a base64 NVRAM dump; the app now decodes the wrapper locally, but no source states the cipher | Export/import JavaScript, two backups with different admin passwords, the file itself |
 | Automatic update switch | Endpoint not confirmed | WebUI page and a captured request |
 | Virtual server / port forwarding | Field names and validation unknown; a wrong rule opens a port to the internet | Captured form and reply |
 | Firewall IP/MAC rules | Rule XML not confirmed | Captured form |
@@ -45,6 +45,15 @@ The provided screenshots were not available, so these are known from the code:
 - The device screen shows a long list; grouping by section is not confirmed against WebUI.
 - The backup screen is new and was tested by unit tests only.
 - Russian text is present in the new screens; the rest of the app already had Russian resources.
+
+## 3a. Closed in the final part of Wave 4
+
+| Gap | What closed it |
+|---|---|
+| Backup download path was `NOT_ESTABLISHED` | Open HiLink clients document `POST /api/device/control` with `Control=3` and `GET /nvram.bak`. Level is `PARTIALLY_CONFIRMED`; the app shows it and sends nothing. |
+| No way to see where two backups differ | `BackupByteDiff` reports the byte ranges that differ, with offset and both values. |
+| A base64 file looked like opaque text | The analyzer detects the wrapper and reads the decoded bytes. |
+| Container resemblance to other Huawei families was invisible | Container profiles (Balong, ONT, TLV, no magic) are listed as hypotheses. |
 
 ## 4. Evidence that unlocks the next step
 

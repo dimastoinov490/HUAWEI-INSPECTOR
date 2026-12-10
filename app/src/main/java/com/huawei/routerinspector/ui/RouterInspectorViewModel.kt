@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.huawei.routerinspector.backup.BackupByteDiff
 import com.huawei.routerinspector.backup.BackupComparison
 import com.huawei.routerinspector.backup.BackupComparisonResult
 import com.huawei.routerinspector.backup.BackupContainer
@@ -862,7 +863,23 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             try {
                 val second = withContext(Dispatchers.IO) { analyzeStored(entry) }
                 ensureActive()
-                _backupComparison.value = BackupComparison.compare(base, second)
+                val byteDiff = withContext(Dispatchers.IO) {
+                    val baseEntry = _backupEntries.value
+                        .firstOrNull { it.fileName == base.fileName }
+                    val baseFile = baseEntry?.let { backupLibrary.fileOf(it.id) }
+                    val otherFile = backupLibrary.fileOf(entry.id)
+                    if (baseFile != null && otherFile != null) {
+                        baseFile.inputStream().use { left ->
+                            otherFile.inputStream().use { right ->
+                                BackupByteDiff.compare(left, right)
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                }
+                ensureActive()
+                _backupComparison.value = BackupComparison.compare(base, second, byteDiff)
                 _actionFeedback.value = "Сравнение готово. Оно не доказывает пригодность копии."
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled

@@ -41,6 +41,20 @@ object BackupReportExporter {
         appendLine("  Шифрование (гипотеза): ${if (analysis.encryptedLikely) "возможно" else "не установлено"}")
         appendLine("  Сжатие (гипотеза): ${if (analysis.compressedLikely) "возможно" else "не установлено"}")
         appendLine("  Расшифровка: не выполнялась")
+        appendLine("  Обёртка base64: ${if (analysis.base64Wrapped) "есть" else "не найдена"}")
+        analysis.decodedSizeBytes?.let { size ->
+            appendLine("  Размер после декодирования: $size байт")
+            appendLine("  SHA-256 содержимого: ${analysis.decodedSha256?.ifBlank { "не посчитан" } ?: "не посчитан"}")
+        }
+        if (analysis.containerProfiles.isNotEmpty()) {
+            appendLine("  Похожие форматы: ${analysis.containerProfiles.joinToString("; ") { "${it.name} (${it.level.code})" }}")
+        }
+        appendLine()
+        appendLine("Как роутер отдаёт копию (приложение не вызывает)")
+        BackupAcquisition.steps.forEach { step ->
+            appendLine("  ${step.number}. ${step.title} [${step.level.code}]")
+        }
+        appendLine("  ${BackupAcquisition.NO_AUTOMATIC_DOWNLOAD}")
         appendLine()
         appendLine("Вывод")
         appendLine("  ${analysis.conclusion}")
@@ -70,6 +84,21 @@ object BackupReportExporter {
             appendLine("  A: ${diff.leftFileName}")
             appendLine("  B: ${diff.rightFileName}")
             appendLine("  ${diff.summary}")
+            if (diff.byteRanges.isNotEmpty()) {
+                appendLine("  Побайтовые различия: ${diff.byteRanges.size} областей, сравнено ${diff.comparedBytes} байт")
+                diff.byteRanges.take(16).forEach { range ->
+                    appendLine(
+                        String.format(
+                            Locale.US,
+                            "    0x%08X +%d A=%s B=%s",
+                            range.offset,
+                            range.length,
+                            range.leftHex,
+                            range.rightHex
+                        )
+                    )
+                }
+            }
             diff.fields.forEach { field ->
                 appendLine(
                     "  ${field.field}: ${SecretRedactor.redact(field.left ?: "—")} / " +
@@ -81,6 +110,7 @@ object BackupReportExporter {
         appendLine()
         appendLine("Ограничения")
         appendLine("  ${BackupResearchNotes.FORMAT_LEVEL_NOTE}")
+        BackupResearchNotes.base64Limits().forEach { appendLine("  $it") }
         appendLine("  ${BackupResearchNotes.restoreBlockReason()}")
         append("  ${BackupResearchNotes.passwordPolicy()}")
     }

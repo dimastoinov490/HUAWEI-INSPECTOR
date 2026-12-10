@@ -36,7 +36,7 @@ function to `CONFIRMED_ON_ROUTER`, and no scan of a real E5576-322 has been made
 | Extended diagnostics | "diag", "ping", "traceroute", "echo", "log" | HYPOTHESIS |
 | LTE settings | "band", "earfcn", "lte", "cell", "plmn", "apn" | HYPOTHESIS |
 | System functions | "system", "reboot", "factory", "time", "led", "log" | HYPOTHESIS |
-| Backup | "backup", "nvram", "config", "restore" | HYPOTHESIS |
+| Backup | "backup", "nvram", "config", "restore" | HYPOTHESIS; the trigger and the file path are documented in open clients (`PARTIALLY_CONFIRMED`) |
 | Update | "upgrade", "firmware", "online-update" | HYPOTHESIS |
 | Wi-Fi extras | "wps", "guest", "mac", "handover", "sleep" | HYPOTHESIS |
 | Network control | "dhcp", "nat", "dmz", "upnp", "sip", "firewall" | HYPOTHESIS |
@@ -52,6 +52,8 @@ function to `CONFIRMED_ON_ROUTER`, and no scan of a real E5576-322 has been made
 | `/api/device/uploadconfigfile` exists in other HiLink builds | HYPOTHESIS |
 | E5576-322 has hidden engineering pages | NOT_ESTABLISHED |
 | E5576-322 exposes a local firmware upload | NOT_ESTABLISHED |
+| The WebUI backup trigger is `POST /api/device/control` with `Control=3` | `PARTIALLY_CONFIRMED` — documented in two open HiLink clients, not captured on this model |
+| The backup file is served at `/nvram.bak` and is base64 text | `PARTIALLY_CONFIRMED` — same sources; no public parser exists |
 
 ## 5. How to use the scanner on the real device
 

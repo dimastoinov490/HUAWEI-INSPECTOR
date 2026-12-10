@@ -199,6 +199,31 @@ object ApiEvidenceBook {
         detail = "Документ с адресом сервера обновлений в других сборках HiLink. На E5576-322 не снят."
     )
 
+    // ---- Configuration backup (wave 4 final) ------------------------------------------------
+
+    /**
+     * Documented backup trigger. Control 3 means "backup configuration" in the open HiLink
+     * clients; Control 2 is a settings reset. The app never sends this write.
+     */
+    val deviceControlBackup = EndpointEvidence(
+        path = "/api/device/control",
+        method = "POST (Control=3)",
+        level = EvidenceLevel.PARTIALLY_CONFIRMED,
+        detail = "Открытые клиенты HiLink (Salamek/huawei-lte-api, pearlxcore/Huawei-Router-Tool) " +
+            "называют Control 3 резервной копией конфигурации, а Control 2 — сбросом. " +
+            "Ответ E5576-322 не снят, поэтому приложение этот запрос не отправляет."
+    )
+
+    /** The file that the router serves after the trigger. */
+    val nvramBackupDownload = EndpointEvidence(
+        path = "/nvram.bak",
+        method = "GET",
+        level = EvidenceLevel.PARTIALLY_CONFIRMED,
+        detail = "Адрес файла копии после запуска, нужна сессия администратора. Те же источники " +
+            "описывают содержимое как base64-дамп NVRAM. Ни один открытый проект его не разбирает. " +
+            "На E5576-322 не снято."
+    )
+
     // ---- Monitoring (wave 2) ---------------------------------------------------------------
 
     /** Radio measurements. The app reads them; E5576-322 answers only partly (bars on status). */
@@ -279,6 +304,8 @@ object ApiEvidenceBook {
         onlineUpdateCancelDownload,
         deviceUploadConfigFile,
         updateConfigDocument,
+        deviceControlBackup,
+        nvramBackupDownload,
         deviceSignal,
         signalPara,
         trafficStatistics,
@@ -298,6 +325,14 @@ object ApiEvidenceBook {
         appendLine("Подтверждение версии: ${onlineUpdateAckNewVersion.level.code}.")
         appendLine("Загрузка файла конфигурации: ${deviceUploadConfigFile.level.code}.")
         append("Локальная загрузка BIN: NOT ESTABLISHED.")
+    }
+
+    /** Text for the backup screen: what is documented about the backup flow. */
+    fun backupSummary(): String = buildString {
+        appendLine("Запуск копии: ${deviceControlBackup.level.code} (POST Control=3, не отправляется).")
+        appendLine("Файл копии: ${nvramBackupDownload.level.code}.")
+        appendLine("Загрузка конфигурации: ${deviceUploadConfigFile.level.code}.")
+        append("Расшифровка nvram.bak: NOT ESTABLISHED.")
     }
 
     /** Text for the monitor screens: which read calls feed the history. */

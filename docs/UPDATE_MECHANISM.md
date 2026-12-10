@@ -88,6 +88,22 @@ All of these must be captured by the user on the real device. The app does not s
 - Therefore the transport, the checks and the install command are unknown, and the app shows them
   as unknown.
 
+## Wave 4 note: `nvram.bak` is not an update package
+
+The final part of Wave 4 closed the backup path and kept it away from the update path:
+
+- The backup flow is `POST /api/device/control` with `<Control>3</Control>`, then `GET /nvram.bak`
+  (`PARTIALLY_CONFIRMED`, open HiLink clients). This is a configuration dump, not firmware.
+- `Control` value 2 is a **settings reset** in the same enumeration. It is not a restore of a file
+  and not an update.
+- No update endpoint answered for this model, and no E5576-322 update page source is available.
+- An extracted HiLink WebUI tree of another build ships `configuration.js`, `restore.js` and the
+  update pages **gzip-compressed**. They were not decompressed in this wave, so no client-side
+  crypto or upload sequence is claimed from them. This is a concrete next artifact to read.
+
+Therefore the 13-step chain above is unchanged: no step of the install path rises above
+`NOT_ESTABLISHED` except the generic reboot and version read.
+
 ## Wave 4 note: local transfer from the phone
 
 - No local firmware upload endpoint is confirmed for E5576-322. The app does not start a local

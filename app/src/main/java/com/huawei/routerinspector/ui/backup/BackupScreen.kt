@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.huawei.routerinspector.backup.BackupAcquisition
 import com.huawei.routerinspector.backup.BackupComparisonResult
 import com.huawei.routerinspector.backup.BackupEntry
 import com.huawei.routerinspector.backup.BackupResearchNotes
@@ -174,6 +175,47 @@ fun BackupScreen(
         }
 
         item {
+            InspectorCard {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SectionHeader(
+                        title = "Как роутер отдаёт копию",
+                        icon = Icons.Filled.Security,
+                        subtitle = "Документировано, но приложение не вызывает"
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    BackupAcquisition.steps.forEach { step ->
+                        Text(
+                            text = "${step.number}. ${step.title}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = step.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = step.level.code,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (step.level) {
+                                com.huawei.routerinspector.hilink.EvidenceLevel.CONFIRMED_IN_SOURCE -> StatusSuccess
+                                com.huawei.routerinspector.hilink.EvidenceLevel.NOT_ESTABLISHED -> TextSecondary
+                                else -> StatusWarning
+                            }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
+                    Text(
+                        text = BackupAcquisition.NO_AUTOMATIC_DOWNLOAD,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning
+                    )
+                }
+            }
+        }
+
+        item {
             InspectorCard(highlighted = true) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(
@@ -255,6 +297,18 @@ fun BackupScreen(
                             if (result.compressedLikely) "возможно (гипотеза)" else "не установлено"
                         )
                         KeyValueRow("Расшифровка", "не выполнялась")
+                        if (result.base64Wrapped) {
+                            KeyValueRow("Обёртка base64", "есть, декодирована локально")
+                            KeyValueRow(
+                                "Размер после декодирования",
+                                "${result.decodedSizeBytes ?: 0} байт"
+                            )
+                            KeyValueRow(
+                                "SHA-256 содержимого",
+                                result.decodedSha256?.take(32)?.plus("…") ?: "не посчитан",
+                                monospaceValue = true
+                            )
+                        }
                         HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
                         Text(
                             text = result.conclusion,
@@ -363,12 +417,39 @@ fun BackupScreen(
                 }
             }
 
-            if (result.entropyBits > 0 && result.entropyBlocks.isNotEmpty()) {
+            if (result.containerProfiles.isNotEmpty()) {
                 item {
-                    InspectorCard {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            SectionHeader(
-                                title = "Энтропия по блокам",
+                        InspectorCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SectionHeader(
+                                    title = "Похожие форматы Huawei",
+                                    icon = Icons.Filled.Security,
+                                    subtitle = "Совпадение по байтам, не по документации"
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                result.containerProfiles.forEach { profile ->
+                                    Text(
+                                        text = "${profile.name} · ${profile.level.code}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = profile.detail,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (result.entropyBits > 0 && result.entropyBlocks.isNotEmpty()) {
+                    item {
+                        InspectorCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SectionHeader(
+                                    title = "Энтропия по блокам",
                                 icon = Icons.Filled.Security,
                                 subtitle = "Показано ${result.entropyBlocks.size} из ${result.totalBlocks} блоков"
                             )
@@ -436,6 +517,40 @@ fun BackupScreen(
                                 "${field.left ?: "—"} / ${field.right ?: "—"}",
                                 valueColor = if (field.same) TextPrimary else StatusWarning
                             )
+                        }
+                        if (diff.byteRanges.isNotEmpty()) {
+                            HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
+                            Text(
+                                text = "Различия по байтам",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = "Сравнено ${diff.comparedBytes} байт. Областей: ${diff.byteRanges.size}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            diff.byteRanges.take(12).forEach { range ->
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "%08X +%d  A: %s  B: %s",
+                                        range.offset,
+                                        range.length,
+                                        range.leftHex,
+                                        range.rightHex
+                                    ),
+                                    style = MonoTextStyle.copy(fontSize = 10.sp),
+                                    color = StatusWarning
+                                )
+                            }
+                            if (diff.byteRanges.size > 12) {
+                                Text(
+                                    text = "Показано 12 из ${diff.byteRanges.size}.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
                         }
                         if (diff.onlyInLeft.isNotEmpty()) {
                             HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.6f))
@@ -544,6 +659,12 @@ fun BackupScreen(
             InspectorCard {
                 Text(
                     text = BackupResearchNotes.FORMAT_LEVEL_NOTE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = com.huawei.routerinspector.hilink.ApiEvidenceBook.backupSummary(),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

@@ -4,7 +4,10 @@ Device: Huawei E5576-322, firmware `10.0.5.1(H695SP3C983)`, WebUI `10.0.5.1(W11S
 
 **Important:** the 47 WebUI screenshots (`scrin.zip`) were not provided in this workspace. No
 screenshot was read. The column "Screenshot" therefore says `не предоставлен` for every row, and
-no visual comparison was made. The matrix reflects the app code and the Wave 1–3 research only.
+no visual comparison was made. The matrix reflects the app code and the Wave 1–4 research only.
+
+Searched again on 10.12.2026 for the final completion of Wave 4: no `scrin.zip`, no image file and
+no `nvram.bak` exists anywhere in the workspace. Nothing was invented to fill the gap.
 
 State values in the last column:
 
@@ -24,7 +27,9 @@ State values in the last column:
 | Update check | `RouterToolsScreen` | Частично | `GET /api/online-update/check-new-version` = `HYPOTHESIS` |
 | Automatic update | — | Нет | No confirmed switch path |
 | Update status and package | `RouterToolsScreen`, `FirmwareManagerScreen` | Частично | Status polling exists; no install |
-| Backup of configuration | `BackupScreen` | Частично | Local analysis of a file the user saves; no download through the app |
+| Backup of configuration | `BackupScreen` | Частично | Local analysis of a file the user saves. The stock flow is documented in the app: `POST /api/device/control` `Control=3`, then `GET /nvram.bak`. The app sends neither. |
+| Base64 wrapper of the backup | `BackupScreen` | Реализовано | Detected and decoded locally; the decoded bytes are analysed. Decoding is not decryption. |
+| Backup comparison | `BackupScreen` | Реализовано | Field comparison plus byte ranges that differ; `compatibilityProven` stays false |
 | Backup upload / restore | — | Нет | Handler not confirmed; blocked with a reason |
 | Reboot | `DeviceScreen`, `DashboardScreen` | Реализовано | Explicit confirmation dialog |
 | Scheduled reboot | `DeviceScreen` | Частично | `setTimeReboot` exists; the WebUI field names are not confirmed |

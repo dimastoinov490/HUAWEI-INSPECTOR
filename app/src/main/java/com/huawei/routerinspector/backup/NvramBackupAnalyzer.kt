@@ -1,6 +1,5 @@
 package com.huawei.routerinspector.backup
 
-import com.huawei.routerinspector.firmware.FirmwareHexDump
 import com.huawei.routerinspector.hilink.EvidenceLevel
 import com.huawei.routerinspector.scanner.SecretRedactor
 import java.io.ByteArrayInputStream
@@ -46,8 +45,8 @@ object NvramBackupAnalyzer {
         analyze(name, ByteArrayInputStream(bytes), bytes.size.toLong(), truncated)
 
     /**
-     * Reads [input] once. Memory stays at the head buffer plus small counters, so a large file
-     * does not grow the heap.
+     * Reads [input] once and, when the whole file is base64 text, reads the decoded bytes once
+     * more. Memory stays at the head buffer plus small counters.
      */
     fun analyze(
         name: String,
@@ -55,6 +54,22 @@ object NvramBackupAnalyzer {
         knownSizeBytes: Long? = null,
         knownTruncated: Boolean = false
     ): NvramAnalysis {
+        val reading = readStream(name, input, knownSizeBytes, knownTruncated)
+        val analysis = reading.analysis
+        if (analysis.error != null) return analysis
+        if (analysis.truncated) return analysis
+        if (analysis.container != BackupContainer.PLAIN_TEXT) return analysis
+        return unwrapBase64(analysis, reading.textPrefix) ?: analysis
+    }
+
+    private class StreamReading(val analysis: NvramAnalysis, val textPrefix: ByteArray)
+
+    private fun readStream(
+        name: String,
+        input: InputStream,
+        knownSizeBytes: Long? = null,
+        knownTruncated: Boolean = false
+    ): StreamReading {
         val digest = MessageDigest.getInstance("SHA-256")
         val crcAll = CRC32()
         val crcBody = CRC32()
@@ -132,7 +147,10 @@ object NvramBackupAnalyzer {
                 }
             }
         } catch (error: Exception) {
-            return failed(name, knownSizeBytes ?: total, error.message ?: "ошибка чтения")
+            return StreamReading(
+                failed(name, knownSizeBytes ?: total, error.message ?: "ошибка чтения"),
+                ByteArray(0)
+            )
         }
 
         val headBytes = head.toByteArray()
@@ -167,7 +185,8 @@ object NvramBackupAnalyzer {
         )
         val conclusion = conclusion(container, kind, entropy, strings.size, encryptedLikely, compressedLikely)
 
-        return NvramAnalysis(
+        return StreamReading(
+            NvramAnalysis(
             fileName = name,
             sizeBytes = realSize,
             sha256 = hex(digest.digest()),
@@ -177,7 +196,7 @@ object NvramBackupAnalyzer {
             entropyBlocks = blockEntropies.toList(),
             totalBlocks = totalBlocks,
             printableRatio = printableRatio,
-            headHex = FirmwareHexDump.format(headBytes, 256),
+            headHex = hexOnly(headBytes, 256),
             fields = probes(headBytes),
             strings = strings,
             stringsLimitedToHead = truncated,
@@ -187,9 +206,87 @@ object NvramBackupAnalyzer {
             compressedLikely = compressedLikely,
             findings = findings,
             conclusion = conclusion,
-            truncated = truncated
+            truncated = truncated,
+            containerProfiles = BackupAcquisition.matchProfiles(headBytes, realSize)
+        ),
+            textBytes
         )
     }
+
+    /**
+     * Decodes a base64 wrapper and analyses the decoded bytes. The outer size and SHA-256 stay
+     * the facts of the file on disk. Returns null when the text is not valid base64.
+     */
+    private fun unwrapBase64(analysis: NvramAnalysis, textPrefix: ByteArray): NvramAnalysis? {
+        if (textPrefix.size < 64) return null
+        val cleaned = StringBuilder(textPrefix.size)
+        for (byte in textPrefix) {
+            val char = (byte.toInt() and 0xFF).toChar()
+            if (char.isWhitespace()) continue
+            cleaned.append(char)
+        }
+        val text = cleaned.toString()
+        if (text.length < 64 || text.length % 4 != 0) return null
+        if (!text.all { isBase64Char(it) }) return null
+        val padding = text.takeLastWhile { it == '=' }
+        if (padding.length > 2) return null
+        if (text.dropLast(padding.length).any { it == '=' }) return null
+        val decoded = runCatching { java.util.Base64.getDecoder().decode(text) }.getOrNull()
+            ?: return null
+        if (decoded.size < 8) return null
+
+        val inner = readStream(
+            analysis.fileName,
+            ByteArrayInputStream(decoded),
+            decoded.size.toLong(),
+            false
+        ).analysis
+        val wrapper = NvramFinding(
+            title = "Обёртка base64",
+            detail = "Файл — текст base64. Локально декодировано ${decoded.size} байт. " +
+                BackupResearchNotes.BASE64_NOTE,
+            level = EvidenceLevel.PARTIALLY_CONFIRMED
+        )
+        return inner.copy(
+            fileName = analysis.fileName,
+            sizeBytes = analysis.sizeBytes,
+            sha256 = analysis.sha256,
+            base64Wrapped = true,
+            decodedSizeBytes = decoded.size.toLong(),
+            decodedSha256 = inner.sha256,
+            truncated = analysis.truncated,
+            findings = listOf(wrapper) + inner.findings,
+            conclusion = "Файл — base64-обёртка (${decoded.size} байт после декодирования). " +
+                inner.conclusion
+        )
+    }
+
+    /**
+     * Hex dump without the ASCII column.
+     *
+     * A backup can contain a Wi-Fi password, an admin password or an IMEI in clear text, so the
+     * readable side bar of the firmware dump is not used here: only byte values are shown.
+     */
+    private fun hexOnly(bytes: ByteArray, limit: Int): String {
+        val shown = minOf(bytes.size, limit)
+        if (shown == 0) return "Файл пуст."
+        val builder = StringBuilder()
+        var offset = 0
+        while (offset < shown) {
+            val end = minOf(offset + 16, shown)
+            builder.append(String.format(Locale.US, "%08X  ", offset))
+            for (index in offset until end) {
+                builder.append(String.format(Locale.US, "%02X ", bytes[index].toInt() and 0xFF))
+            }
+            builder.append('\n')
+            offset = end
+        }
+        if (bytes.size > shown) builder.append("… показано $shown из ${bytes.size} байт\n")
+        return builder.toString().trimEnd()
+    }
+
+    private fun isBase64Char(char: Char): Boolean =
+        char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '+' || char == '/' || char == '='
 
     private fun failed(name: String, size: Long, message: String) = NvramAnalysis(
         fileName = name,

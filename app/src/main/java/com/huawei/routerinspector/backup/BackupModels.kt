@@ -64,6 +64,13 @@ data class NvramFieldProbe(
     val interpretation: String
 )
 
+/** A known Huawei container layout that the head bytes resemble. A match is a hypothesis. */
+data class ContainerProfileMatch(
+    val name: String,
+    val level: EvidenceLevel,
+    val detail: String
+)
+
 data class NvramAnalysis(
     val fileName: String,
     val sizeBytes: Long,
@@ -88,7 +95,13 @@ data class NvramAnalysis(
     val decryptAttempted: Boolean = false,
     /** True when only the first part of a large file was kept for strings and probes. */
     val truncated: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** True when the file is base64 text and the decoded bytes were analysed instead. */
+    val base64Wrapped: Boolean = false,
+    val decodedSizeBytes: Long? = null,
+    val decodedSha256: String? = null,
+    /** Known container layouts that the head bytes resemble; each one is a hypothesis. */
+    val containerProfiles: List<ContainerProfileMatch> = emptyList()
 )
 
 data class BackupEntry(
@@ -107,6 +120,22 @@ data class BackupFieldDiff(
     val same: Boolean
 )
 
+/** One range where two files differ. Offsets are measured from the start of each file. */
+data class BackupByteRange(
+    val offset: Long,
+    val length: Int,
+    val leftHex: String,
+    val rightHex: String
+)
+
+data class BackupByteDiffResult(
+    val comparedBytes: Long,
+    val ranges: List<BackupByteRange>,
+    val identicalPrefix: Boolean,
+    val truncated: Boolean,
+    val equalFiles: Boolean
+)
+
 data class BackupComparisonResult(
     val leftFileName: String,
     val rightFileName: String,
@@ -118,7 +147,11 @@ data class BackupComparisonResult(
     val summary: String,
     val warnings: List<String>,
     /** Always false: an equal shape does not prove an equal device or a valid backup. */
-    val compatibilityProven: Boolean = false
+    val compatibilityProven: Boolean = false,
+    /** Byte-level ranges, when both files were read. Empty when the files were not read. */
+    val byteRanges: List<BackupByteRange> = emptyList(),
+    val comparedBytes: Long = 0L,
+    val byteScanTruncated: Boolean = false
 )
 
 /**
@@ -130,6 +163,12 @@ object BackupResearchNotes {
     const val FORMAT_LEVEL_NOTE =
         "Формат nvram.bak: зашифрованный контейнер заявлен пользователем. " +
             "Алгоритм, ключ и проверка целостности в исходниках WebUI E5576-322 не подтверждены."
+
+    /** What public client libraries say about the file. No router of this model answered. */
+    const val BASE64_NOTE =
+        "По комментариям трёх открытых клиентов HiLink файл nvram.bak — это NVRAM-дамп в base64. " +
+            "Приложение проверяет обёртку локально и, если она есть, разбирает байты после декодирования. " +
+            "Уровень: PARTIALLY CONFIRMED, на E5576-322 не проверено."
 
     val decryptLevel: EvidenceLevel = EvidenceLevel.NOT_ESTABLISHED
 
@@ -147,5 +186,12 @@ object BackupResearchNotes {
         "Ответ роутера на скачивание копии: заголовки, имя файла, размер.",
         "Повторная копия с другим паролем администратора: сравнение покажет, входит ли пароль в ключ.",
         "Две копии с разными настройками: сравнение покажет, какие блоки меняются."
+    )
+
+    /** Honest list of what a base64 unwrap does and does not prove. */
+    fun base64Limits(): List<String> = listOf(
+        "Base64 — это кодирование, а не шифрование. Декодирование не даёт ключ.",
+        "После декодирования байты могут быть снова зашифрованы или сжаты.",
+        "Совпадение размера с 27 КБ не доказывает тот же формат."
     )
 }
