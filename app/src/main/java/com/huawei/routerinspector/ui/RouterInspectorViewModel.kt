@@ -612,18 +612,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     fun checkForUpdates() = runControlCommand { baseUrl ->
         val res = controlRepository.checkForUpdates(baseUrl) { authRepository.tryAutoRelogin() }
-        var status: String? = null
-        for (attempt in 0 until 3) {
-            kotlinx.coroutines.delay(1500L)
-            val polled = controlRepository.fetchOnlineUpdateStatus(baseUrl) { authRepository.tryAutoRelogin() }
-            if (!polled.isNullOrBlank()) {
-                status = polled
-                break
-            }
-        }
-        val message = if (status.isNullOrBlank()) res.message else "${res.message}\n$status"
-        _controlState.update { it.copy(updateCheckMessage = message) }
-        RouterActionResult(res.success, message)
+        _controlState.update { it.copy(updateCheckMessage = res.message) }
+        res
     }
 
     /**
