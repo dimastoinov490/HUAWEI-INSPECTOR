@@ -247,3 +247,10 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected a missed web exception: `/api/device/information` is now passively probed while unauthenticated, matching the web service; other authenticated endpoints remain unqueried until login.
 - [x] Kept the native-only `manualOnly` safety classification for endpoints whose request semantics are not established.
 - [ ] Verify the API discovery suite in CI.
+
+
+## Migration progress — 2026-12-10 (router refresh edge-case parity)
+
+- [x] Corrected guest Wi-Fi refresh fallback: when the guest SSID block exists but omits `WifiEnable`, Kotlin now queries `/api/wlan/guestwifi` just like web.
+- [x] Corrected traffic accounting defaults: explicit zero values for `StartDay` and `MonthThreshold` now fall back to 1 and 90 respectively, matching JavaScript's `Number(value) || default` behavior.
+- [ ] Verify these edge cases in Android CI.
