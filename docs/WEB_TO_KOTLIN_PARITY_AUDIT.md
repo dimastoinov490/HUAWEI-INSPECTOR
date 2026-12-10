@@ -189,3 +189,10 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected Kotlin decoding to trim text fields exactly as the web codec does.
 - [x] Added a regression fixture containing whitespace around network type, band and connection status.
 - [ ] Verify monitor tests in the latest Android workflow.
+
+
+## Migration progress — 2026-12-10 (Wi-Fi dialog password parity)
+
+- [x] Corrected the native Wi-Fi edit dialog to preserve any non-empty password string, including whitespace-only input that passes the same length validation as the web dialog.
+- [x] Added a regression test for the web-equivalent eight-space WPA2 password edge case.
+- [ ] Verify the latest Android UI/unit build in CI.
