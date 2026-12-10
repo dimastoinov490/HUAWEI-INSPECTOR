@@ -346,3 +346,11 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Research explorer now also shows scanner errors, probe-budget omissions, and ZIP omission reasons in the appropriate tabs; the UI exposes the same evidence categories retained by the report and archive.
+
+
+## Migration progress — 2026-12-10 (Settings screen parity)
+
+- [x] Added the missing `192.168.1.1` router host preset alongside HiLink and detected-gateway presets.
+- [x] Restored the web screen's `Повторить диагностику` action and wired it to the existing native diagnostics ViewModel method.
+- [x] Kept protocol selection, telemetry refresh interval, theme selection, saved-credential management, API diagnostics navigation and report copy actions.
+- [ ] Verify Settings UI and navigation tests in the latest Android workflow.
