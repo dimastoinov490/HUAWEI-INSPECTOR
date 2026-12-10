@@ -124,9 +124,9 @@ class HuaweiRouterDetector(
             val deviceFields = HuaweiPayloadParser.parseJsonFlatFields(deviceInfoResp.body)
             val merged = deviceFields + switchFields
             val scramFlagRaw = merged.entries.firstOrNull { (k, _) ->
-                k.equals("supportScarmLoginSwitch", ignoreCase = true) ||
-                    k.equals("supportScramLoginSwitch", ignoreCase = true) ||
-                    k.equals("scram_login_switch", ignoreCase = true)
+                k.contains("supportscarmloginswitch", ignoreCase = true) ||
+                    k.contains("supportscramloginswitch", ignoreCase = true) ||
+                    k.contains("scram_login_switch", ignoreCase = true)
             }?.value
 
             val scramSupported = scramFlagRaw == "1" || scramFlagRaw.equals("true", ignoreCase = true)
@@ -152,6 +152,8 @@ class HuaweiRouterDetector(
                         "/api/system/user_login"
                     },
                     logoutEndpoint = "/api/system/user_logout",
+                    cookieBasedSession = true,
+                    usernameRequired = false,
                     notes = notes
                 ),
                 provenanceNotes = notes
