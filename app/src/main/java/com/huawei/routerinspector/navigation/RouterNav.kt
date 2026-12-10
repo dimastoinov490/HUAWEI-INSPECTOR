@@ -608,6 +608,9 @@ fun RouterInspectorApp(
                                     onCopyText = {
                                         copyToClipboard("Huawei WebUI research TXT", viewModel.researchReportText())
                                     },
+                                    onCopyPath = { path ->
+                                        copyToClipboard("Huawei API path", path)
+                                    },
                                     onOpenLogin = viewModel::openLoginDialog,
                                     onBack = { navController.popBackStack() }
                                 )
