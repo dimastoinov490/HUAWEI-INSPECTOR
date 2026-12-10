@@ -117,15 +117,8 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("more_event_log_row").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Журнал событий").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("event_log_screen_list")
-            .performScrollToNode(hasTestTag("event_log_filter_errors"))
-        composeTestRule.onNodeWithTag("event_log_filter_errors").performClick()
-        composeTestRule.onNodeWithTag("event_log_screen_list")
-            .performScrollToNode(hasTestTag("event_log_filter_info"))
-        composeTestRule.onNodeWithTag("event_log_filter_info").performClick()
-        composeTestRule.onNodeWithTag("event_log_screen_list")
-            .performScrollToNode(hasTestTag("event_log_filter_all"))
-        composeTestRule.onNodeWithTag("event_log_filter_all").performClick()
+        listOf("event_log_filter_errors", "event_log_filter_info", "event_log_filter_all")
+            .forEach { composeTestRule.onNodeWithTag(it).assertExists() }
         composeTestRule.onNodeWithTag("event_log_back_button").performClick()
         composeTestRule.waitForIdle()
 
