@@ -432,3 +432,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Updated Android logout to reset the full session snapshot while retaining the username, trace history and encrypted-vault preference; the credential vault is still cleared only when explicitly requested.
 - [x] Added a unit test covering stale profile/timestamp removal and preservation of username and remembered-credential preference.
 - [ ] Run the accumulated Android unit tests and APK build at the next planned checkpoint; this batch has not been CI-verified.
+
+
+## Migration progress — 2026-12-11 (HiLink CSRF refresh fallback parity)
+
+- [x] Compared web and Kotlin token-refresh fallback behavior.
+- [x] Found a mismatch in the final fallback: web reports success whenever a CSRF token remains queued after refresh endpoints fail; Android additionally required a non-null profile token-source label, so it could incorrectly report failure despite retaining a usable token.
+- [x] Removed the extra profile-label condition; Android now returns success based on the remaining token, matching web behavior.
+- [x] Added an HTTP integration test where all refresh endpoints return 404 while an already-issued CSRF token remains available.
+- [ ] Run the accumulated Android unit tests and APK build at the next planned checkpoint; this batch has not been CI-verified.
