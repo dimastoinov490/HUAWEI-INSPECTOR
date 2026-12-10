@@ -225,3 +225,8 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Ported the web Network screen's LTE Band Lock selector and Dial-Up auto-connect/idle-timeout controls into the native Compose Network screen.
 - [x] Wired both controls to the existing native repository/ViewModel write paths; successful writes now update the corresponding UI state. The actions are explicit button presses, not automatic writes.
 - [ ] Compare remaining Network screen sections and the other 16 screens for visual/interaction parity; this is not a claim that the whole UI migration is finished.
+
+
+- [x] Matched the web LTE selector's initial `ALL` selection and all-bands toggle behavior.
+- [x] Added confirmation dialogs before changing network mode, applying LTE Band Lock, and saving Dial-Up settings. No network write occurs until the user confirms the dialog.
+- [ ] Verify the new Compose controls and confirmation dialogs with the Android CI build and tests.
