@@ -304,3 +304,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Refresh-state follow-up: WPS state is now retained independently from the optional Wi-Fi configuration object. This matches web when the WPS endpoint responds but the primary SSID/security endpoints return no usable fields.
+
+
+- Refresh-state edge cases: primary SSID selection now treats an empty `Index` as the web default `0`; Wi-Fi auth/encryption fields fall back to the primary SSID when the separate security response is blank; reboot time falls back from blank `RestartTime` to `Time` before using 03:00.
