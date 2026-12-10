@@ -405,3 +405,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [ ] Run the manually dispatched Android workflow after this batch and resolve any further compiler/test failures before treating these corrections as verified.
 - [ ] Restore pull-request Android CI only for the final migration verification stage; do not leave required checks disabled when the PR is ready to merge.
 
+
+
+## Migration progress — 2026-12-11 (HiLink login-state field alias parity)
+
+- [x] Compared web and Kotlin `state-login` response mapping.
+- [x] Found two case/alias gaps: the web client accepts both `firstLogin` and `FirstLogin`, and both `rsapadingtype` and `rsaPaddingType`; Kotlin previously accepted only the first spelling in each pair.
+- [x] Updated the native parser to preserve the same fallback order as the web client.
+- [x] Added a local HTTP integration fixture returning the alternate spellings and asserting both parsed values.
+- [ ] Run the batched Android unit suite and APK build at the next planned checkpoint; this correction is source-updated but not yet CI-verified.
