@@ -13,8 +13,13 @@ import java.security.MessageDigest
  */
 class BackupLibraryStore(
     private val root: File,
-    private val maxFileBytes: Long = 64L * 1024 * 1024
+    private val maxFileBytes: Long = 64L * 1024 * 1024,
+    private val maxEntries: Int = 30
 ) {
+    init {
+        require(maxFileBytes > 0L) { "maxFileBytes must be positive" }
+        require(maxEntries > 0) { "maxEntries must be positive" }
+    }
 
     fun entries(): List<BackupEntry> {
         if (!root.isDirectory) return emptyList()
@@ -87,6 +92,8 @@ class BackupLibraryStore(
                 appendLine("note=${note.orEmpty().replace('\n', ' ')}")
             }
         )
+        // Keep the same bounded library size as the web implementation (newest 30 entries).
+        entries().drop(maxEntries).forEach { oldEntry -> delete(oldEntry.id) }
         return entry
     }
 
