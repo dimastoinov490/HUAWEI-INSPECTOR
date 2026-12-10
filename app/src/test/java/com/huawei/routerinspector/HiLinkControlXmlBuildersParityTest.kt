@@ -149,9 +149,10 @@ class HiLinkControlXmlBuildersParityTest {
             prefix + "<Host>example.com</Host><MaxHopCount>30</MaxHopCount><Timeout>4000</Timeout>" + suffix,
             HiLinkControlXmlBuilders.buildTracerouteXml(" example.com ")
         )
-        assertTrue(
+        assertEquals(
+            prefix + "<Index>-1</Index><Phones><Phone>+37360000000</Phone></Phones><Sca></Sca>" +
+                "<Content>тест</Content><Length>4</Length><Reserved>1</Reserved><Date>2026-12-10 20:00</Date></request>",
             HiLinkControlXmlBuilders.buildSendSmsXml("+37360000000", "тест", "2026-12-10 20:00")
-                .contains("<Length>4</Length>")
         )
     }
 
