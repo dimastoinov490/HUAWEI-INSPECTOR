@@ -134,3 +134,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Added `HiLinkControlXmlBuildersParityTest.kt` with exact XML assertions for alias selection and value escaping/trimming.
 - [ ] CI for the latest builder/test changes is running; verify the Android unit suite and APK build before marking this group complete.
 - [ ] Continue auditing response parsers and screen-level state/confirmation flows. No live router write was issued.
+
+
+## Migration progress — 2026-12-10 (HiLink HOME authentication detection)
+
+- [x] Compared the MBB/HOME detector against the web client's `detectRouterAuth` logic.
+- [x] Corrected HOME SCRAM capability-key matching to use the same case-insensitive substring variants as the web implementation.
+- [x] Corrected HOME profile metadata to mark cookie-based sessions, matching the web profile.
+- [x] Added an HTTP fixture test that serves an unsupported MBB state-login endpoint and a HOME JSON module-switch response, then verifies SCRAM mode, family, protocol and session metadata.
+- [ ] Verify the new integration fixture in CI. Physical HOME-family router validation is not claimed.
