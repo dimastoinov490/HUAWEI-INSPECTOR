@@ -67,6 +67,7 @@ fun ResearchScreen(
     onExportPackage: () -> Unit,
     onCopyJson: () -> Unit,
     onCopyText: () -> Unit,
+    onCopyPath: (String) -> Unit,
     onOpenLogin: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -489,6 +490,10 @@ fun ResearchScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    TextButton(
+                                        onClick = { onCopyPath(endpoint.path) },
+                                        modifier = Modifier.testTag("research_copy_endpoint_path")
+                                    ) { Text("Копировать", fontSize = 10.sp) }
                                     Chip(
                                         text = endpoint.status.labelRu,
                                         tone = endpointTone(endpoint.status)
