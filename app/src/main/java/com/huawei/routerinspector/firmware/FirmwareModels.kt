@@ -174,7 +174,7 @@ object FirmwareResearchNotes {
     val TRANSFER_LEVEL = EvidenceLevel.NOT_ESTABLISHED
 
     fun onlineUpdateSummary(): String = buildString {
-        appendLine("Проверка новой версии: GET /api/online-update/check-new-version — ${ONLINE_CHECK_LEVEL.code}.")
+        appendLine("Проверка новой версии: POST/GET /api/online-update/check-new-version — ${ONLINE_CHECK_LEVEL.code}.")
         appendLine("Статус обновления: GET /api/online-update/status — ${ONLINE_CHECK_LEVEL.code}.")
         appendLine("Список компонентов: GET /api/online-update/url-list — ${ONLINE_CHECK_LEVEL.code}.")
         appendLine("Локальная передача BIN через WebUI: ${TRANSFER_LEVEL.code}.")
