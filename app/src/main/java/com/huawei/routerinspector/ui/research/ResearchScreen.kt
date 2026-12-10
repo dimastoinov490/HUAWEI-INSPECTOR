@@ -743,6 +743,44 @@ fun ResearchScreen(
                 }
             }
 
+            if (activeTab == "ENDPOINTS" && report.probeLimitPaths.isNotEmpty()) {
+                item {
+                    Panel(tone = Tone.WARNING) {
+                        SectionTitle(text = "Не проверено из-за лимита", index = report.probeLimitPaths.size.toString())
+                        report.probeLimitPaths.forEach { path ->
+                            Text(
+                                text = path,
+                                color = TextTertiary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeTab == "DOCUMENTS" && report.skippedResources.isNotEmpty()) {
+                item {
+                    Panel(tone = Tone.WARNING) {
+                        SectionTitle(text = "Ресурсы, не включённые в ZIP", index = report.skippedResources.size.toString())
+                        report.skippedResources.forEachIndexed { index, skipped ->
+                            Text(
+                                text = skipped.path,
+                                color = TextPrimary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = skipped.reason + (skipped.sizeBytes?.let { " · $it Б" } ?: ""),
+                                color = TextTertiary,
+                                fontSize = 10.5.sp
+                            )
+                            if (index != report.skippedResources.lastIndex) DottedDivider()
+                        }
+                    }
+                }
+            }
+
             if (activeTab == "ENDPOINTS" && report.skippedPaths.isNotEmpty()) {
                 item {
                     Panel(tone = Tone.WARNING) {
