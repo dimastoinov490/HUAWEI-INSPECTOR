@@ -185,6 +185,34 @@ class ResearchPackageExporterTest {
     }
 
     @Test
+    fun unsafe_source_paths_are_skipped_and_never_written_to_zip() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val report = ResearchReport("http://router.invalid", ResearchStatus.COMPLETED, 1000L)
+        val unsafe = linkedMapOf(
+            "../outside.txt" to collected("../outside.txt", "outside"),
+            "/absolute.txt" to collected("/absolute.txt", "absolute"),
+            "%2e%2e/encoded.txt" to collected("%2e%2e/encoded.txt", "encoded")
+        )
+        val result = ResearchPackageExporter(context).export(
+            ResearchPackageExporter.Input(report = report, rawResources = unsafe)
+        )
+
+        assertTrue(result.succeeded)
+        ZipFile(result.zipPath).use { zip ->
+            val names = zip.entries().asSequence().map { it.name }.toList()
+            assertFalse(names.any { it.contains("outside.txt") || it.contains("absolute.txt") || it.contains("encoded.txt") })
+            val skipped = zip.getInputStream(zip.getEntry("research-package/skipped/skipped-resources.json"))
+                .bufferedReader().readText()
+            assertTrue(skipped.contains("unsafe source path"))
+            assertTrue(skipped.contains("../outside.txt"))
+            assertTrue(skipped.contains("/absolute.txt"))
+            assertTrue(skipped.contains("%2e%2e/encoded.txt"))
+            assertTrue(names.all { !it.startsWith('/') && ".." !in it.split('/') })
+        }
+        File(result.zipPath).delete()
+    }
+
+    @Test
     fun oversizeResourceIsRecordedAsSkipped() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val huge = "x".repeat(2 * 1024 * 1024 + 1)
