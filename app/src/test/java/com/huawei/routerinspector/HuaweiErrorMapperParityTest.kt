@@ -34,6 +34,15 @@ class HuaweiErrorMapperParityTest {
     }
 
     @Test
+    fun explicit_success_error_code_takes_precedence_over_lower_priority_fields_like_web() {
+        val error = HuaweiErrorMapper.fromXmlOrJsonResponse(
+            xmlError = null,
+            fields = mapOf("errorCode" to "0", "errcode" to "100003")
+        )
+        assertEquals(null, error)
+    }
+
+    @Test
     fun generic_json_code_field_is_recognized() {
         val error = HuaweiErrorMapper.fromXmlOrJsonResponse(
             xmlError = null,
