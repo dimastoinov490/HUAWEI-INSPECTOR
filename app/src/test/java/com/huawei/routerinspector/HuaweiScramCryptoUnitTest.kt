@@ -267,7 +267,8 @@ class HuaweiScramCryptoUnitTest {
         assertTrue(err108007.userMessage.contains("45"))
 
         assertTrue(HuaweiErrorMapper.fromCode("125001").isCsrfError)
-        assertTrue(HuaweiErrorMapper.fromCode("125003").isSessionExpired)
+        assertTrue(HuaweiErrorMapper.fromCode("125003").isCsrfError)
+        assertFalse(HuaweiErrorMapper.fromCode("125003").isSessionExpired)
         assertTrue(HuaweiErrorMapper.fromCode("100002").isUnsupportedApi)
         assertTrue(HuaweiErrorMapper.fromCode("100003").isAuthRequired)
         assertFalse(HuaweiErrorMapper.fromCode("108006").isLockedOut)
