@@ -181,3 +181,11 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Added fallback handling for a generic JSON `code` field and ported the web mappings for Wi-Fi, SIM, SMS, repeater and related errors.
 - [x] Added regression tests for CSRF/session separation, 108003, throttle hints and generic JSON code fields.
 - [ ] Verify the expanded error/parser suite in CI.
+
+
+## Migration progress — 2026-12-10 (signal history codec parity)
+
+- [x] Compared the 16-field signal history format and recorder behavior.
+- [x] Corrected Kotlin decoding to trim text fields exactly as the web codec does.
+- [x] Added a regression fixture containing whitespace around network type, band and connection status.
+- [ ] Verify monitor tests in the latest Android workflow.
