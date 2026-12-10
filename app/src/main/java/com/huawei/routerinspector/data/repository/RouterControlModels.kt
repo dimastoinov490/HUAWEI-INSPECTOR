@@ -126,6 +126,12 @@ data class AdvancedNetworkEntry(
 data class RouterControlState(
     val mobileDataEnabled: Boolean? = null,
     val networkModeCode: String? = null,
+    // Direct counterparts of the archived web RouterControlState fields.
+    val networkBandHex: String? = null,
+    val lteBandHex: String? = null,
+    val networkModeList: List<Pair<String, String>> = emptyList(),
+    val connectModeAuto: Boolean? = null,
+    val connectModeIdleMinutes: Int? = null,
     val guestWifiEnabled: Boolean? = null,
     val guestWifiDurationHours: Int? = null,
     val wifiPrimaryHidden: Boolean? = null,
