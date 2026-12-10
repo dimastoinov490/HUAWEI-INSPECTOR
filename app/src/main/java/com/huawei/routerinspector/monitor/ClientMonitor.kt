@@ -112,8 +112,14 @@ object MacAddress {
     fun normalize(raw: String?): String? {
         val text = raw?.trim() ?: return null
         if (text.isEmpty()) return null
-        if (!text.all { it.isLetterOrDigit() || it == ':' || it == '-' || it == '.' }) return null
-        val hex = text.filter { it.isLetterOrDigit() }.lowercase()
+        if (!text.all {
+                it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' ||
+                    it == ':' || it == '-' || it == '.'
+            }) return null
+        // The web codec removes every allowed non-hex letter before validating the 12 digits.
+        val hex = text.filter {
+            it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f'
+        }.lowercase()
         if (!HEX.matches(hex)) return null
         if (hex.all { it == '0' }) return null
         return hex.chunked(2).joinToString(":")
