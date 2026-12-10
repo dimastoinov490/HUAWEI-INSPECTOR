@@ -202,3 +202,11 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Firmware research note parity: the native summary now preserves the web source's uncertainty for `/api/online-update/check-new-version` as `POST/GET`; it no longer states GET as established.
+
+
+## Migration progress — 2026-12-10 (network-mode XML defaults)
+
+- [x] Compared the full set of 65 web `RouterControlRepository` operations with Kotlin: all web operation names have native counterparts; no web operation is missing by name.
+- [x] Compared the request-builder API inventory; added the missing default LTE band mask to the native `buildNetModeXml` signature so two-argument callers produce the same request as web.
+- [x] Added an exact XML regression test for the default `7fffffffffffffff` LTE mask.
+- [ ] Continue semantic comparison of operation implementations, response parsing, and screen-level interactions; matching method names alone does not establish full parity.
