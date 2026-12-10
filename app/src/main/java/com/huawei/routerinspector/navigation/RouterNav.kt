@@ -82,6 +82,7 @@ import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.diagnostics.ResearchScreen
 import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
+import com.huawei.routerinspector.ui.backup.BackupScreen
 import com.huawei.routerinspector.ui.firmware.FirmwareManagerScreen
 import com.huawei.routerinspector.ui.more.EventLogScreen
 import com.huawei.routerinspector.ui.more.MoreScreen
@@ -112,6 +113,7 @@ const val ROUTE_DEVICE = "device"
 const val ROUTE_DIAGNOSTICS = "diagnostics"
 const val ROUTE_RESEARCH = "research"
 const val ROUTE_FIRMWARE = "firmware"
+const val ROUTE_BACKUP = "backup"
 const val ROUTE_ROUTER_TOOLS = "router_tools"
 const val ROUTE_SMS = "sms"
 const val ROUTE_EVENT_LOG = "event_log"
@@ -215,6 +217,10 @@ fun RouterInspectorApp(
     val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
     val clientUpdate by viewModel.clientUpdate.collectAsStateWithLifecycle()
     val clientEvents by viewModel.clientEvents.collectAsStateWithLifecycle()
+    val backupEntries by viewModel.backupEntries.collectAsStateWithLifecycle()
+    val nvramAnalysis by viewModel.nvramAnalysis.collectAsStateWithLifecycle()
+    val backupComparison by viewModel.backupComparison.collectAsStateWithLifecycle()
+    val isAnalyzingBackup by viewModel.isAnalyzingBackup.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -607,6 +613,23 @@ fun RouterInspectorApp(
                                     onClearComparison = viewModel::clearFirmwareComparison,
                                     onCancelAnalysis = viewModel::cancelFirmwareAnalysis,
                                     onClearHistory = viewModel::clearFirmwareHistory,
+                                    onOpenBackup = { navController.navigate(ROUTE_BACKUP) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_BACKUP) {
+                                BackupScreen(
+                                    snapshot = snapshot,
+                                    entries = backupEntries,
+                                    analysis = nvramAnalysis,
+                                    comparison = backupComparison,
+                                    isAnalyzing = isAnalyzingBackup,
+                                    onImport = viewModel::importBackup,
+                                    onAnalyzeStored = viewModel::analyzeStoredBackup,
+                                    onCompareStored = viewModel::compareStoredBackup,
+                                    onDeleteStored = viewModel::deleteBackupEntry,
+                                    onClearComparison = viewModel::clearBackupComparison,
+                                    onExportReport = viewModel::backupReportText,
                                     onBack = { navController.popBackStack() }
                                 )
                             }

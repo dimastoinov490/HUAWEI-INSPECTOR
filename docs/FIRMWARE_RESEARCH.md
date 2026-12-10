@@ -109,3 +109,14 @@ E5576-322 and a sandbox for untrusted data.
 3. A second BIN of a different E5576-322 version, for comparison.
 4. `head -c 64K` and `tail -c 4K` dumps of both files (safe, small).
 5. Firmware and WebUI version strings as the router reports them.
+
+## 7. Wave 4 additions
+
+- `EvidenceLevel.PARTIALLY_CONFIRMED` now exists and is used where a claim rests on measured bytes
+  but not on a router answer.
+- The backup reader (`backup/NvramBackupAnalyzer.kt`) is separate from the BIN reader. A
+  configuration backup is never parsed as a firmware package, and a BIN is never parsed as NVRAM.
+- The Firmware Manager links to the backup screen. The transfer button stays disabled.
+
+Evidence table for the BIN work did not change: header and CRC checks are confirmed by the parser
+on synthetic files, the signature content is `NOT_ESTABLISHED`, and no E5576-322 BIN was read.

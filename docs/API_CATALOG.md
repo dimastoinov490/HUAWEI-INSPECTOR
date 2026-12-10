@@ -4,7 +4,8 @@ Source of the table: `app/src/main/java/com/huawei/routerinspector/hilink/ApiEvi
 records of Wave 3. The table lists what is proven about each call and what is not.
 
 Levels: `CONFIRMED_IN_SOURCE`, `CONFIRMED_IN_WEBUI`, `CONFIRMED_ON_ROUTER`,
-`CONFIRMED_IN_FIRMWARE_PACKAGE`, `HYPOTHESIS`, `NOT_ESTABLISHED`, `UNSUPPORTED`.
+`CONFIRMED_IN_FIRMWARE_PACKAGE`, `PARTIALLY_CONFIRMED`, `HYPOTHESIS`, `NOT_ESTABLISHED`,
+`UNSUPPORTED`. `PARTIALLY_CONFIRMED` was added in Wave 4.
 
 ## 1. Read calls used by the app
 
@@ -50,6 +51,17 @@ Levels: `CONFIRMED_IN_SOURCE`, `CONFIRMED_IN_WEBUI`, `CONFIRMED_ON_ROUTER`,
 | `/config/update/config.xml` | GET | `HYPOTHESIS` | Update server document in other builds |
 
 No local firmware upload endpoint is confirmed for E5576-322.
+
+## 3a. Configuration backup and NVRAM
+
+| Path | Method | Level | Note |
+|---|---|---|---|
+| `/api/device/uploadconfigfile` | POST multipart | `HYPOTHESIS` | Configuration upload, field `configurefilename` |
+| `/api/device/uploadconfigfileresult` | GET | `HYPOTHESIS` | Result of the upload, seen in other builds |
+| Backup download path of E5576-322 | GET | `NOT_ESTABLISHED` | Not found in the app or in a captured WebUI |
+
+The Wave 4 backup screen does not call any of these. It reads a file that the user saves in the
+WebUI, keeps a private local copy and analyses it. No restore call exists.
 
 ## 4. Calls the app does not use
 

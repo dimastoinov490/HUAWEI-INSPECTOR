@@ -7,6 +7,16 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.huawei.routerinspector.backup.BackupComparison
+import com.huawei.routerinspector.backup.BackupComparisonResult
+import com.huawei.routerinspector.backup.BackupContainer
+import com.huawei.routerinspector.backup.BackupEntry
+import com.huawei.routerinspector.backup.BackupKind
+import com.huawei.routerinspector.backup.BackupLibraryStore
+import com.huawei.routerinspector.backup.BackupReportExporter
+import com.huawei.routerinspector.backup.IntegrityVerdict
+import com.huawei.routerinspector.backup.NvramAnalysis
+import com.huawei.routerinspector.backup.NvramBackupAnalyzer
 import com.huawei.routerinspector.data.repository.HiLinkControlParsers
 import com.huawei.routerinspector.data.repository.HuaweiAuthRepository
 import com.huawei.routerinspector.data.repository.RouterActionResult
@@ -747,6 +757,178 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
     fun clearFirmwareHistory() {
         firmwareRepository.clear()
         _firmwareHistory.value = emptyList()
+    }
+
+    // ---- local backup research -------------------------------------------------------------
+
+    private val backupLibrary = BackupLibraryStore(File(application.filesDir, "backups"))
+    private var backupJob: Job? = null
+
+    private val _backupEntries = MutableStateFlow<List<BackupEntry>>(emptyList())
+    val backupEntries: StateFlow<List<BackupEntry>> = _backupEntries.asStateFlow()
+
+    private val _nvramAnalysis = MutableStateFlow<NvramAnalysis?>(null)
+    val nvramAnalysis: StateFlow<NvramAnalysis?> = _nvramAnalysis.asStateFlow()
+
+    private val _backupComparison = MutableStateFlow<BackupComparisonResult?>(null)
+    val backupComparison: StateFlow<BackupComparisonResult?> = _backupComparison.asStateFlow()
+
+    private val _isAnalyzingBackup = MutableStateFlow(false)
+    val isAnalyzingBackup: StateFlow<Boolean> = _isAnalyzingBackup.asStateFlow()
+
+    private fun deviceContext() = FirmwareDeviceContext(
+        model = snapshot.value.deviceInfo.model.value,
+        firmwareVersion = snapshot.value.deviceInfo.firmwareVersion.value,
+        webUiVersion = snapshot.value.deviceInfo.webUiVersion.value
+    )
+
+    /**
+     * Copies a local backup file into the app library and reads it.
+     * Nothing is sent to the router and nothing is restored.
+     */
+    fun importBackup(uri: Uri) {
+        if (_isAnalyzingBackup.value) return
+        backupJob?.cancel()
+        backupJob = viewModelScope.launch {
+            _isAnalyzingBackup.value = true
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                val document = describeDocument(resolver, uri)
+                val entry = withContext(Dispatchers.IO) {
+                    resolver.openInputStream(uri)?.use { stream ->
+                        backupLibrary.import(document.first, stream, System.currentTimeMillis())
+                    } ?: throw IllegalStateException("Не удалось открыть файл.")
+                }
+                if (entry == null) {
+                    _actionFeedback.value = "Файл пуст или больше 64 МиБ. Копия не сохранена."
+                    return@launch
+                }
+                ensureActive()
+                _backupEntries.value = backupLibrary.entries()
+                val analysis = withContext(Dispatchers.IO) { analyzeStored(entry) }
+                ensureActive()
+                _nvramAnalysis.value = analysis
+                _backupComparison.value = null
+                _actionFeedback.value = "Копия сохранена на телефоне. Расшифровка не выполнялась."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _actionFeedback.value = "Ошибка чтения копии: ${error.message ?: "неизвестная ошибка"}"
+            } finally {
+                _isAnalyzingBackup.value = false
+            }
+        }
+    }
+
+    /** Reads one file from the library again. */
+    fun analyzeStoredBackup(id: String) {
+        if (_isAnalyzingBackup.value) return
+        val entry = _backupEntries.value.firstOrNull { it.id == id }
+            ?: backupLibrary.entries().firstOrNull { it.id == id }
+            ?: return
+        backupJob?.cancel()
+        backupJob = viewModelScope.launch {
+            _isAnalyzingBackup.value = true
+            try {
+                val analysis = withContext(Dispatchers.IO) { analyzeStored(entry) }
+                ensureActive()
+                _nvramAnalysis.value = analysis
+                _backupComparison.value = null
+                _actionFeedback.value = "Файл прочитан. Расшифровка не выполнялась."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _actionFeedback.value = "Ошибка чтения: ${error.message ?: "неизвестная ошибка"}"
+            } finally {
+                _isAnalyzingBackup.value = false
+            }
+        }
+    }
+
+    /** Compares the current analysis with another stored file. */
+    fun compareStoredBackup(id: String) {
+        val base = _nvramAnalysis.value
+        if (base == null) {
+            _actionFeedback.value = "Сначала откройте первый файл."
+            return
+        }
+        if (_isAnalyzingBackup.value) return
+        val entry = _backupEntries.value.firstOrNull { it.id == id }
+            ?: backupLibrary.entries().firstOrNull { it.id == id }
+            ?: return
+        backupJob?.cancel()
+        backupJob = viewModelScope.launch {
+            _isAnalyzingBackup.value = true
+            try {
+                val second = withContext(Dispatchers.IO) { analyzeStored(entry) }
+                ensureActive()
+                _backupComparison.value = BackupComparison.compare(base, second)
+                _actionFeedback.value = "Сравнение готово. Оно не доказывает пригодность копии."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _actionFeedback.value = "Ошибка сравнения: ${error.message ?: "неизвестная ошибка"}"
+            } finally {
+                _isAnalyzingBackup.value = false
+            }
+        }
+    }
+
+    fun deleteBackupEntry(id: String) {
+        val current = _nvramAnalysis.value
+        val wasCurrent = current != null && _backupEntries.value
+            .firstOrNull { it.id == id }
+            ?.let { it.fileName == current.fileName } == true
+        backupLibrary.delete(id)
+        if (wasCurrent) {
+            _nvramAnalysis.value = null
+            _backupComparison.value = null
+        }
+        _backupEntries.value = backupLibrary.entries()
+        _actionFeedback.value = "Копия удалена с телефона."
+    }
+
+    fun clearBackupComparison() {
+        _backupComparison.value = null
+    }
+
+    fun refreshBackupLibrary() {
+        _backupEntries.value = backupLibrary.entries()
+    }
+
+    /** Text report of the current analysis. Secrets are already masked. */
+    fun backupReportText(): String? {
+        val current = _nvramAnalysis.value ?: return null
+        return BackupReportExporter.text(current, deviceContext(), _backupComparison.value)
+    }
+
+    private fun analyzeStored(entry: BackupEntry): NvramAnalysis {
+        val file = backupLibrary.fileOf(entry.id)
+            ?: return NvramAnalysis(
+                fileName = entry.fileName,
+                sizeBytes = entry.sizeBytes,
+                sha256 = entry.sha256,
+                container = BackupContainer.UNKNOWN,
+                kind = BackupKind.UNKNOWN,
+                entropyBits = 0.0,
+                entropyBlocks = emptyList(),
+                totalBlocks = 0,
+                printableRatio = 0.0,
+                headHex = "",
+                fields = emptyList(),
+                strings = emptyList(),
+                stringsLimitedToHead = false,
+                deviceHints = emptyList(),
+                integrity = IntegrityVerdict.NOT_EVALUATED,
+                encryptedLikely = false,
+                compressedLikely = false,
+                findings = emptyList(),
+                conclusion = "Файл не найден.",
+                error = "Файл не найден в локальной библиотеке."
+            )
+        return file.inputStream().use { stream ->
+            NvramBackupAnalyzer.analyze(entry.fileName, stream, entry.sizeBytes)
+        }
     }
 
     fun setMonitorInterval(option: MonitorInterval) {

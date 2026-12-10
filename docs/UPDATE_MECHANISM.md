@@ -87,3 +87,13 @@ All of these must be captured by the user on the real device. The app does not s
 - No answer of this model to any `/api/online-update/*` call is available.
 - Therefore the transport, the checks and the install command are unknown, and the app shows them
   as unknown.
+
+## Wave 4 note: local transfer from the phone
+
+- No local firmware upload endpoint is confirmed for E5576-322. The app does not start a local
+  HTTP server for the router and does not send a file.
+- `POST /api/device/uploadconfigfile` remains `HYPOTHESIS` and is about a configuration file.
+- The update check path is unchanged: `GET /api/online-update/check-new-version` is a hypothesis,
+  and the reply of this build is not captured.
+- The new backup screen does not download a backup from the router. The user saves the file in the
+  WebUI and imports it into the app.

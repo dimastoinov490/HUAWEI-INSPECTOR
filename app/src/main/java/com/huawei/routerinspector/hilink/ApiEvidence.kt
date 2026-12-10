@@ -12,6 +12,7 @@ enum class EvidenceLevel(val code: String, val labelRu: String) {
     CONFIRMED_IN_WEBUI("CONFIRMED IN WEBUI", "Подтверждено WebUI"),
     CONFIRMED_ON_ROUTER("CONFIRMED ON ROUTER", "Подтверждено на роутере"),
     CONFIRMED_IN_FIRMWARE_PACKAGE("CONFIRMED IN FIRMWARE PACKAGE", "Подтверждено в пакете прошивки"),
+    PARTIALLY_CONFIRMED("PARTIALLY CONFIRMED", "Подтверждено частично"),
     HYPOTHESIS("HYPOTHESIS", "Гипотеза"),
     NOT_ESTABLISHED("NOT ESTABLISHED", "Не установлено"),
     UNSUPPORTED("UNSUPPORTED", "Не поддерживается")

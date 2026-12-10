@@ -96,6 +96,7 @@ fun FirmwareManagerScreen(
     onClearComparison: () -> Unit = {},
     onCancelAnalysis: () -> Unit = {},
     onClearHistory: () -> Unit,
+    onOpenBackup: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -182,6 +183,30 @@ fun FirmwareManagerScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
+                }
+            }
+        }
+
+        item {
+            InspectorCard {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(
+                        title = "Резервные копии и NVRAM",
+                        icon = Icons.Filled.Security,
+                        subtitle = "Локальный разбор копии конфигурации"
+                    )
+                    Text(
+                        text = "Отдельный раздел читает файл резервной копии WebUI (например nvram.bak): " +
+                            "заголовок, строки, энтропию и контрольную сумму. Восстановление отключено.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = onOpenBackup,
+                        modifier = Modifier.testTag("firmware_open_backup_button")
+                    ) {
+                        Text("Открыть резервные копии")
+                    }
                 }
             }
         }

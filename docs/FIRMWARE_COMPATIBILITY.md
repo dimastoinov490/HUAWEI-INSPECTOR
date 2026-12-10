@@ -75,3 +75,11 @@ intent extra that enables it.
 | `CONFIRMED` | Signature algorithm, key, verified signature of a real package, and a confirmed install path |
 | A safe transfer | Captured WebUI upload page, method, fields, CSRF rule and reply |
 | Recovery proof | Confirmed recovery mode or an official service procedure |
+
+## Wave 4 note
+
+- `PARTIALLY_CONFIRMED` was added to `EvidenceLevel` so the app can label a measured-but-unverified
+  claim without calling it a hypothesis. The compatibility status enum is unchanged.
+- `installAllowed` remains `false` with a fixed reason.
+- A configuration backup is not checked by this evaluator. The backup screen reports its own
+  findings and never says that a file is compatible.
