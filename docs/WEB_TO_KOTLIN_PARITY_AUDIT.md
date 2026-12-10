@@ -307,3 +307,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Refresh-state edge cases: primary SSID selection now treats an empty `Index` as the web default `0`; Wi-Fi auth/encryption fields fall back to the primary SSID when the separate security response is blank; reboot time falls back from blank `RestartTime` to `Time` before using 03:00.
+
+
+- Security/DHCP refresh now also fetches DHCP, firewall, DMZ and UPnP concurrently, matching the web `Promise.all` call; returned DHCP/DMZ IP fields are trimmed before entering state.
