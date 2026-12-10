@@ -382,3 +382,13 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Added a Robolectric UI regression test for the log action and output.
 - [ ] Confirm this and the other current migration commits pass Android CI.
 - [ ] Physical endpoint support remains firmware-dependent and still needs a real E5576-322 session.
+
+
+## Migration progress — 2026-12-10 (Router Tools: NAT/SIP/HTTPS writes)
+
+- [x] Replaced read-only NAT/SIP/remote-HTTPS summary rows with the web-equivalent native controls.
+- [x] Added the two supported NAT choices from the web UI (Symmetric NAT 0 and Cone NAT 1).
+- [x] Added SIP ALG and remote HTTPS switches; they remain disabled until the corresponding setting has been read, avoiding an accidental write based on a guessed default.
+- [x] Wired all three controls to existing authenticated ViewModel/repository write operations.
+- [x] Added Robolectric UI tests for NAT selection, SIP ALG toggle, remote HTTPS toggle, and system-log display/action.
+- [ ] Confirm latest Android CI result.
