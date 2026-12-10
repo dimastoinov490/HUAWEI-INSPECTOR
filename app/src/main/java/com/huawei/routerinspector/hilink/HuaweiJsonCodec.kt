@@ -56,41 +56,39 @@ object HuaweiJsonCodec {
     }
 
     fun parseFlatFields(json: String?): Map<String, String> {
-        val parsed = when (val res = parseObjectStrict(json)) {
-            is JsonParseResult.Success -> res.value
-            is JsonParseResult.Malformed -> return emptyMap()
-        }
+        if (json.isNullOrBlank()) return emptyMap()
+        val parsed = SimpleJsonParser.parseOrNull(json) ?: return emptyMap()
         val result = linkedMapOf<String, String>()
-        fun flatten(node: Any?, prefix: String?) {
-            if (node is Map<*, *>) {
-                val targetMap = if (prefix == null && node.size == 1 && node["response"] is Map<*, *>) {
-                    node["response"] as Map<*, *>
-                } else {
-                    node
-                }
-                targetMap.forEach { (k, v) ->
-                    val key = k?.toString()?.trim().orEmpty()
-                    if (key.isEmpty()) return@forEach
-                    when (v) {
-                        is Map<*, *> -> flatten(v, key)
-                        is List<*> -> Unit
-                        null -> Unit
-                        else -> {
-                            val str = formatScalar(v)
-                            if (!result.containsKey(key)) {
-                                result[key] = str
-                            }
-                            if (prefix != null) {
-                                result["$prefix.$key"] = str
-                            }
-                        }
+        flattenJson(parsed, result)
+        return result
+    }
+
+    /**
+     * Mirrors the web HuaweiJsonCodec.flattenJson behavior, including scalar values in arrays.
+     * The first value for a repeated key wins, matching JavaScript object assignment checks.
+     */
+    private fun flattenJson(node: Any?, out: MutableMap<String, String>, prefix: String? = null) {
+        when (node) {
+            null -> Unit
+            is Map<*, *> -> node.forEach { (rawKey, value) ->
+                val key = rawKey?.toString().orEmpty()
+                if (key.isNotEmpty()) {
+                    if (value is Map<*, *> || value is List<*>) {
+                        flattenJson(value, out, key)
+                    } else if (value != null && !out.containsKey(key)) {
+                        out[key] = formatScalar(value)
                     }
                 }
             }
+            is List<*> -> node.forEach { item -> flattenJson(item, out, prefix) }
+            else -> if (prefix != null && !out.containsKey(prefix)) {
+                out[prefix] = formatScalar(node)
+            }
         }
-        flatten(parsed, null)
-        return result
     }
+
+    private fun flattenJsonObject(item: Any?): Map<String, String> =
+        linkedMapOf<String, String>().also { flattenJson(item, it) }
 
     fun parseObjectArray(json: String?, arrayKeyCandidates: List<String>): List<Map<String, String>> {
         if (json.isNullOrBlank()) return emptyList()
@@ -119,13 +117,7 @@ object HuaweiJsonCodec {
 
         return listNode?.mapNotNull { item ->
             if (item is Map<*, *>) {
-                val map = linkedMapOf<String, String>()
-                item.forEach { (k, v) ->
-                    val key = k?.toString()?.trim().orEmpty()
-                    if (key.isNotEmpty() && v != null && v !is Map<*, *> && v !is List<*>) {
-                        map[key] = formatScalar(v)
-                    }
-                }
+                val map = flattenJsonObject(item)
                 map.takeIf { it.isNotEmpty() }
             } else null
         }.orEmpty()
