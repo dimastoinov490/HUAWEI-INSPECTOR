@@ -143,3 +143,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected HOME profile metadata to mark cookie-based sessions, matching the web profile.
 - [x] Added an HTTP fixture test that serves an unsupported MBB state-login endpoint and a HOME JSON module-switch response, then verifies SCRAM mode, family, protocol and session metadata.
 - [ ] Verify the new integration fixture in CI. Physical HOME-family router validation is not claimed.
+
+
+## Migration progress — 2026-12-10 (saved credential relogin parity)
+
+- [x] Compared web and Android session-manager credential lookup.
+- [x] Found that Kotlin auto-relogin used only the in-memory password, while the web client also falls back to saved credentials.
+- [x] Restored the fallback using the Android encrypted credential vault (Android Keystore), while keeping the active in-memory password first.
+- [x] Added tests for saved-vault fallback, active-password precedence and the no-credentials case.
+- [ ] Verify the expanded Android unit suite in CI.
