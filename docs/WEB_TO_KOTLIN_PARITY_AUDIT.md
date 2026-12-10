@@ -271,3 +271,10 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected the equality verdict so a truncated comparison can never claim that the full files are equal, even when the scanned prefixes match.
 - [x] Updated the regression test and added a same-prefix/different-unread-tail fixture.
 - [ ] Verify the backup comparison suite in Android CI.
+
+
+## Migration progress — 2026-12-10 (firmware comparison unknown-state parity)
+
+- [x] Corrected a three-state comparison mismatch: when one firmware analysis has no parsed package, its signature-block field now remains unknown rather than being rendered as an established absence.
+- [x] Added a regression fixture comparing an unparsed file with a parsed package that has no detected signature block.
+- [ ] Verify firmware comparison tests in Android CI.
