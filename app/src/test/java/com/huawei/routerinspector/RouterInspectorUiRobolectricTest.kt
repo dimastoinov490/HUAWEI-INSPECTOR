@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticFailureCategory
@@ -62,8 +63,8 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
         composeTestRule.onNodeWithTag("wifi_screen_list")
-            .performScrollToNode(hasText("Параметры Wi-Fi"))
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
+            .performScrollToNode(hasText("Основные настройки"))
+        composeTestRule.onNodeWithText("Основные настройки").assertIsDisplayed()
 
         // Switch to Traffic
         composeTestRule.onNodeWithTag("nav_traffic").performClick()
@@ -85,6 +86,8 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("more_settings_row").assertIsDisplayed()
 
         // Open Device from More -> back
+        composeTestRule.onNodeWithTag("more_screen_list")
+            .performScrollToIndex(0)
         composeTestRule.onNodeWithTag("more_screen_list")
             .performScrollToNode(hasTestTag("more_device_row"))
         composeTestRule.onNodeWithTag("more_device_row").performClick()
@@ -219,8 +222,8 @@ class RouterInspectorUiRobolectricTest {
 
         composeTestRule.onNodeWithText("Wi-Fi сеть").assertIsDisplayed()
         composeTestRule.onNodeWithTag("wifi_screen_list")
-            .performScrollToNode(hasText("Параметры Wi-Fi"))
-        composeTestRule.onNodeWithText("Параметры Wi-Fi").assertIsDisplayed()
+            .performScrollToNode(hasText("Основные настройки"))
+        composeTestRule.onNodeWithText("Основные настройки").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("nav_overview").performClick()
         composeTestRule.waitForIdle()

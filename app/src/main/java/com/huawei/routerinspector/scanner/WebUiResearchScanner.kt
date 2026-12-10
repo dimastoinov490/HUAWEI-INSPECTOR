@@ -1193,6 +1193,9 @@ class WebUiResearchScanner(
         val segments = lower.split('/').filter { it.isNotBlank() }
         if (segments.any { it == "update" }) return true
         if (lower.contains("online-update/update")) return true
+        // Starting or cancelling an update can reboot the modem, and an ack changes its state.
+        if (lower.contains("online-update/ack-")) return true
+        if (lower.contains("online-update/cancel")) return true
         if (lower.contains("dialup/connect")) return true
         return segments.any { segment ->
             BLOCKED_SEGMENT_PREFIXES.any { prefix ->

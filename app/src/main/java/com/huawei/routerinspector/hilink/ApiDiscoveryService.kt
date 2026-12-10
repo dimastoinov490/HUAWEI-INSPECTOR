@@ -65,10 +65,16 @@ class ApiDiscoveryService(
 
         // Wi-Fi & Clients & Extender (Section 9)
         ApiDiscoverySpec("/api/wlan/basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Основные настройки Wi-Fi (SSID, канал)"),
-        ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Расширенные настройки SSID, гостевой сети и пароля"),
+        ApiDiscoverySpec("/api/wlan/multi-basic-settings", GROUP_WIFI, true, ProvenanceTag.CONFIRMED_IN_DEX, "Чтение SSID и гостевой сети. Запись через ;enp не подтверждена (NOT ESTABLISHED)"),
         ApiDiscoverySpec("/api/wlan/guesttime-setting", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Таймер работы гостевой сети Wi-Fi"),
         ApiDiscoverySpec("/api/wlan/multi-macfilter-settings-ex", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "MAC-фильтрация клиентов (белый/чёрный список)"),
-        ApiDiscoverySpec("/api/wlan/wifiprofile", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Сохранённые профили Wi-Fi репитера"),
+        ApiDiscoverySpec("/api/wlan/wifiprofile", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Сохранённые профили Wi-Fi репитера (HYPOTHESIS)"),
+        ApiDiscoverySpec("/api/wlan/wifiscan", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Запуск сканирования сетей репитера (NOT ESTABLISHED: метод и тело не проверены)", manualOnly = true),
+        ApiDiscoverySpec("/api/wlan/wifiscanresult", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Результат сканирования сетей репитера (NOT ESTABLISHED)", manualOnly = true),
+        ApiDiscoverySpec("/api/wlan/wifiaddprofile", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Добавление профиля репитера (NOT ESTABLISHED)", manualOnly = true),
+        ApiDiscoverySpec("/api/wlan/wifidial", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Подключение профиля репитера (NOT ESTABLISHED)", manualOnly = true),
+        ApiDiscoverySpec("/api/online-update/status", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Статус онлайн-обновления (HYPOTHESIS: нет в APK)"),
+        ApiDiscoverySpec("/api/online-update/url-list", GROUP_DEVICE, true, ProvenanceTag.HYPOTHESIS, "Список компонентов обновления (HYPOTHESIS: путь из JS других сборок HiLink)"),
         ApiDiscoverySpec("/api/wlan/security-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Настройки безопасности Wi-Fi"),
         ApiDiscoverySpec("/api/wlan/status-switch-settings", GROUP_WIFI, true, ProvenanceTag.HYPOTHESIS, "Состояние беспроводного интерфейса"),
         ApiDiscoverySpec("/api/wlan/host-list", GROUP_CLIENTS, true, ProvenanceTag.CONFIRMED_IN_DEX, "Список подключённых клиентов Wi-Fi"),

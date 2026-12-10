@@ -48,12 +48,14 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.RouterControlState
+import com.huawei.routerinspector.data.repository.WifiSecurity
 import com.huawei.routerinspector.ui.theme.BlueAccent
 import com.huawei.routerinspector.ui.theme.BlueMuted
 import com.huawei.routerinspector.ui.theme.CyanAccent
 import com.huawei.routerinspector.ui.theme.LocalInspectorPalette
 import com.huawei.routerinspector.ui.theme.MonoTextStyle
 import com.huawei.routerinspector.ui.theme.StatusError
+import com.huawei.routerinspector.ui.theme.StatusWarning
 import com.huawei.routerinspector.ui.theme.TextPrimary
 import com.huawei.routerinspector.ui.theme.TextSecondary
 
@@ -73,30 +75,26 @@ fun WifiEditSettingsDialog(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var hidden by remember(initialHidden) { mutableStateOf(initialHidden) }
+    // Known router values get the confirmed spelling; an unknown value is kept and shown as-is.
     var authMode by remember(initialAuthMode) {
         mutableStateOf(
-            when {
-                initialAuthMode == null -> "WPA2-PSK"
-                initialAuthMode.contains("WPA/WPA2", ignoreCase = true) -> "WPA/WPA2-PSK"
-                initialAuthMode.contains("OPEN", ignoreCase = true) -> "OPEN"
-                else -> "WPA2-PSK"
-            }
+            WifiSecurity.canonicalAuth(initialAuthMode)
+                ?: initialAuthMode?.trim()?.takeIf { it.isNotEmpty() }
+                ?: WifiSecurity.WPA2_PSK
         )
     }
     var encryption by remember(initialEncryption) {
         mutableStateOf(
-            when (initialEncryption?.uppercase()) {
-                "TKIP" -> "TKIP"
-                "MIX", "TKIP/AES" -> "MIX"
-                else -> "AES"
-            }
+            WifiSecurity.canonicalEncryption(initialEncryption)
+                ?: initialEncryption?.trim()?.takeIf { it.isNotEmpty() }
+                ?: WifiSecurity.AES
         )
     }
-    val authOptions = listOf("OPEN", "WPA2-PSK", "WPA/WPA2-PSK")
-    val encOptions = listOf("AES", "TKIP", "MIX")
+    val authOptions = WifiSecurity.authChoices(authMode)
+    val encOptions = WifiSecurity.encryptionChoices(encryption)
+    val passwordError = WifiSecurity.passwordError(authMode, password)
 
-    val valid = ssid.isNotBlank() &&
-        (authMode == "OPEN" || password.isEmpty() || password.length >= 8)
+    val valid = ssid.isNotBlank() && passwordError == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -134,8 +132,10 @@ fun WifiEditSettingsDialog(
                         }
                     },
                     supportingText = {
-                        if (password.isNotEmpty() && password.length < 8) {
-                            Text("Минимум 8 символов", color = StatusError)
+                        when {
+                            passwordError != null -> Text(passwordError, color = StatusError)
+                            authMode == WifiSecurity.WEP -> Text("WEP: 5/13 символов или 10/26 hex")
+                            else -> Text("Пустое поле сохранит текущий пароль")
                         }
                     },
                     modifier = Modifier
@@ -165,7 +165,7 @@ fun WifiEditSettingsDialog(
                         )
                     }
                 }
-                if (authMode != "OPEN") {
+                if (WifiSecurity.supportsCipher(authMode)) {
                     Text(
                         text = "Шифрование",
                         style = MaterialTheme.typography.labelLarge,
@@ -190,6 +190,19 @@ fun WifiEditSettingsDialog(
                         }
                     }
                 }
+                Text(
+                    text = "После сохранения роутер перезапустит Wi-Fi. Телефон потеряет связь и подключится заново.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusWarning
+                )
+                Text(
+                    text = "Метод записи: ${com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.display}. " +
+                        com.huawei.routerinspector.hilink.ApiEvidenceBook.multiBasicSettingsWrite.detail + "\n" +
+                        com.huawei.routerinspector.hilink.ApiEvidenceBook.wifiSettingsSummary(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    modifier = Modifier.testTag("wifi_edit_evidence_text")
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -214,7 +227,10 @@ fun WifiEditSettingsDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(ssid.trim(), password.takeIf { it.isNotBlank() }, hidden, authMode, encryption) },
+                onClick = {
+                    val cipher = if (WifiSecurity.supportsCipher(authMode)) encryption else null
+                    onSave(ssid.trim(), password.takeIf { it.isNotBlank() }, hidden, authMode, cipher.orEmpty())
+                },
                 enabled = valid && !isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
                 modifier = Modifier.testTag("wifi_edit_save_button")
@@ -228,6 +244,67 @@ fun WifiEditSettingsDialog(
             }
         },
         modifier = Modifier.testTag("wifi_edit_dialog")
+    )
+}
+
+@Composable
+fun WpsPinDialog(
+    currentPin: String?,
+    isBusy: Boolean,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalInspectorPalette.current
+    var pin by remember(currentPin) { mutableStateOf(currentPin.orEmpty()) }
+    val valid = pin.length == 8 && pin.all(Char::isDigit)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.cardSurface,
+        title = {
+            Text(
+                text = "WPS PIN",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "PIN из 8 цифр для подключения по WPS. Текущий PIN: ${currentPin ?: "не загружен"}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { value -> pin = value.filter(Char::isDigit).take(8) },
+                    label = { Text("PIN (8 цифр)") },
+                    singleLine = true,
+                    supportingText = {
+                        if (pin.isNotEmpty() && !valid) Text("Нужно ровно 8 цифр", color = StatusError)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wps_pin_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(pin) },
+                enabled = valid && !isBusy,
+                colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
+                modifier = Modifier.testTag("wps_pin_save_button")
+            ) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена", color = CyanAccent)
+            }
+        },
+        modifier = Modifier.testTag("wps_pin_dialog")
     )
 }
 
@@ -247,8 +324,10 @@ fun WifiChannelModeDialog(
     var selectedMode by remember(currentMode) {
         mutableStateOf(currentMode?.trim()?.takeIf { it.isNotEmpty() } ?: "802.11b/g/n")
     }
-    val channels = listOf("0" to "Авто") + (1..13).map { it.toString() to it.toString() }
-    val modes = listOf("802.11b/g/n", "802.11b/g", "802.11n")
+    // A channel or mode that the router reported but the confirmed list does not hold stays
+    // selectable, so a save never replaces it with a default.
+    val channels = WifiSecurity.channelChoices(selectedChannel)
+    val modes = WifiSecurity.wifiModeChoices(selectedMode)
 
     AlertDialog(
         onDismissRequest = onDismiss,

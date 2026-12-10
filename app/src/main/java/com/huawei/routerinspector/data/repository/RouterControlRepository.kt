@@ -244,10 +244,24 @@ class RouterControlRepository(
         encryption: String? = null,
         reloginProvider: (suspend () -> Boolean)? = null
     ): RouterActionResult {
+        if (ssid.isBlank()) {
+            return RouterActionResult(false, "Имя сети (SSID) не может быть пустым")
+        }
+
         val currentResp = client.authorizedGet(baseUrl, "/api/wlan/multi-basic-settings", reloginProvider)
         val existingBlocks = if (currentResp.isSuccessfulPayload) {
             HuaweiPayloadParser.parseXmlRepeatedBlocks(currentResp.body, "Ssid")
         } else emptyList()
+        val primaryExisting = existingBlocks.firstOrNull { it["Index"] == "0" } ?: existingBlocks.firstOrNull()
+
+        // Keep the confirmed spelling of known values. Unknown values go back unchanged, so a save
+        // never silently downgrades the security level. A blank argument keeps the router value.
+        val authToWrite = WifiSecurity.normalizeAuthForWrite(authMode)
+        val encryptionToWrite = WifiSecurity.normalizeEncryptionForWrite(encryption)
+        val effectiveAuth = authToWrite ?: primaryExisting?.get("WifiAuthmode")
+        WifiSecurity.passwordError(effectiveAuth, password)?.let { error ->
+            return RouterActionResult(false, error)
+        }
 
         val updatedBlocks = if (existingBlocks.isNotEmpty()) {
             existingBlocks.mapIndexed { idx, block ->
@@ -256,8 +270,11 @@ class RouterControlRepository(
                 if (blockIdx == "0" || idx == 0) {
                     map["WifiSsid"] = ssid.trim()
                     if (!password.isNullOrBlank()) map["WifiWpapsk"] = password
-                    map["WifiAuthmode"] = authMode?.trim().orEmpty().ifEmpty { "WPA2-PSK" }
-                    map["WifiWpaencryptionmodes"] = encryption?.trim().orEmpty().ifEmpty { "AES" }
+                    if (!authToWrite.isNullOrBlank()) map["WifiAuthmode"] = authToWrite
+                    if (!encryptionToWrite.isNullOrBlank()) map["WifiWpaencryptionmodes"] = encryptionToWrite
+                    if (authToWrite.isNullOrBlank() && map["WifiAuthmode"].isNullOrBlank()) {
+                        map["WifiAuthmode"] = WifiSecurity.WPA2_PSK
+                    }
                     map["WifiBroadcast"] = if (hiddenBroadcast) "1" else "0"
                     map.remove("WifiHide")
                 }
@@ -268,15 +285,21 @@ class RouterControlRepository(
                 put("Index", "0")
                 put("WifiSsid", ssid.trim())
                 if (!password.isNullOrBlank()) put("WifiWpapsk", password)
-                put("WifiAuthmode", authMode?.trim().orEmpty().ifEmpty { "WPA2-PSK" })
-                put("WifiWpaencryptionmodes", encryption?.trim().orEmpty().ifEmpty { "AES" })
+                put("WifiAuthmode", authToWrite ?: WifiSecurity.WPA2_PSK)
+                if (WifiSecurity.supportsCipher(authToWrite)) {
+                    put("WifiWpaencryptionmodes", encryptionToWrite ?: WifiSecurity.AES)
+                } else if (!encryptionToWrite.isNullOrBlank()) {
+                    put("WifiWpaencryptionmodes", encryptionToWrite)
+                }
                 put("WifiBroadcast", if (hiddenBroadcast) "1" else "0")
                 put("WifiEnable", "1")
             })
         }
 
         val xml = HiLinkControlXmlBuilders.buildMultiBasicSettingsXml(updatedBlocks)
-        // /api/wlan/multi-basic-settings needs the `;enp` encrypted body on E5576 firmware.
+        // NOT ESTABLISHED. The APK proves the path and the `;enp` Content-Type suffix only.
+        // It does not prove this body, the field list or the reply. Keep the /api/webserver/publickey
+        // path as the source of the key. A missing key falls back to a plain XML POST.
         val resp = client.authorizedPostEncryptedXml(baseUrl, "/api/wlan/multi-basic-settings", xml, reloginProvider)
         return HiLinkControlParsers.evaluateWriteResponse(resp, "Настройки Wi-Fi ($ssid) сохранены")
     }
@@ -566,6 +589,10 @@ class RouterControlRepository(
         return networks to if (networks.isEmpty()) "Доступные сети Wi-Fi не найдены" else null
     }
 
+    /**
+     * NOT ESTABLISHED: `wifiaddprofile` and `wifidial` are not in the APK and were never captured
+     * from the WebUI. The UI shows this status and asks for an explicit confirmation before it sends.
+     */
     suspend fun connectRepeaterNetwork(
         baseUrl: String,
         ssid: String,

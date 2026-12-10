@@ -82,8 +82,12 @@ import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.diagnostics.ResearchScreen
 import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
+import com.huawei.routerinspector.ui.backup.BackupScreen
+import com.huawei.routerinspector.ui.firmware.FirmwareManagerScreen
 import com.huawei.routerinspector.ui.more.EventLogScreen
 import com.huawei.routerinspector.ui.more.MoreScreen
+import com.huawei.routerinspector.ui.monitor.ConnectedDevicesScreen
+import com.huawei.routerinspector.ui.monitor.LteMonitorScreen
 import com.huawei.routerinspector.ui.more.SmsScreen
 import com.huawei.routerinspector.ui.network.NetworkScreen
 import com.huawei.routerinspector.ui.settings.SettingsScreen
@@ -108,10 +112,14 @@ const val ROUTE_MORE = "more"
 const val ROUTE_DEVICE = "device"
 const val ROUTE_DIAGNOSTICS = "diagnostics"
 const val ROUTE_RESEARCH = "research"
+const val ROUTE_FIRMWARE = "firmware"
+const val ROUTE_BACKUP = "backup"
 const val ROUTE_ROUTER_TOOLS = "router_tools"
 const val ROUTE_SMS = "sms"
 const val ROUTE_EVENT_LOG = "event_log"
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_LTE_MONITOR = "lte_monitor"
+const val ROUTE_DEVICES = "devices"
 
 private data class NavDestinationItem(
     val route: String,
@@ -164,10 +172,13 @@ private val moreSectionRoutes = setOf(
     ROUTE_DEVICE,
     ROUTE_DIAGNOSTICS,
     ROUTE_RESEARCH,
+    ROUTE_FIRMWARE,
     ROUTE_ROUTER_TOOLS,
     ROUTE_SMS,
     ROUTE_EVENT_LOG,
-    ROUTE_SETTINGS
+    ROUTE_SETTINGS,
+    ROUTE_LTE_MONITOR,
+    ROUTE_DEVICES
 )
 
 @Composable
@@ -195,6 +206,21 @@ fun RouterInspectorApp(
     val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val webUiScanReport by viewModel.webUiScanReport.collectAsStateWithLifecycle()
     val isScanningWebUi by viewModel.isScanningWebUi.collectAsStateWithLifecycle()
+    val firmwareAnalysis by viewModel.firmwareAnalysis.collectAsStateWithLifecycle()
+    val firmwareHistory by viewModel.firmwareHistory.collectAsStateWithLifecycle()
+    val isAnalyzingFirmware by viewModel.isAnalyzingFirmware.collectAsStateWithLifecycle()
+    val firmwareComparison by viewModel.firmwareComparison.collectAsStateWithLifecycle()
+    val signalSamples by viewModel.signalSamples.collectAsStateWithLifecycle()
+    val signalEvents by viewModel.signalEvents.collectAsStateWithLifecycle()
+    val signalLastSampleAt by viewModel.signalLastSampleAt.collectAsStateWithLifecycle()
+    val monitorInterval by viewModel.monitorInterval.collectAsStateWithLifecycle()
+    val trafficHistory by viewModel.trafficHistory.collectAsStateWithLifecycle()
+    val clientUpdate by viewModel.clientUpdate.collectAsStateWithLifecycle()
+    val clientEvents by viewModel.clientEvents.collectAsStateWithLifecycle()
+    val backupEntries by viewModel.backupEntries.collectAsStateWithLifecycle()
+    val nvramAnalysis by viewModel.nvramAnalysis.collectAsStateWithLifecycle()
+    val backupComparison by viewModel.backupComparison.collectAsStateWithLifecycle()
+    val isAnalyzingBackup by viewModel.isAnalyzingBackup.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -461,7 +487,9 @@ fun RouterInspectorApp(
                                     onLoadHiddenWifi = {
                                         viewModel.loadHandoverSetting()
                                         viewModel.loadWpsApPin()
-                                    }
+                                    },
+                                    onSetWpsApPin = viewModel::setWpsApPin,
+                                    onSetHandover = { enabled -> viewModel.setHandoverSetting(enabled) }
                                 )
                             }
                             composable(ROUTE_WIFI_REPEATER) {
@@ -480,7 +508,9 @@ fun RouterInspectorApp(
                                     isControlBusy = controlState.isBusy,
                                     trafficSettings = controlState.trafficSettings,
                                     onUpdateTrafficSettings = viewModel::updateTrafficSettings,
-                                    onClearTrafficStats = viewModel::clearTrafficStats
+                                    onClearTrafficStats = viewModel::clearTrafficStats,
+                                    localHistory = trafficHistory,
+                                    onResetLocalHistory = viewModel::resetLocalTrafficHistory
                                 )
                             }
                             composable(ROUTE_MORE) {
@@ -496,7 +526,13 @@ fun RouterInspectorApp(
                                     unreadSmsCount = controlState.smsMessages.count { it.unread },
                                     onOpenSms = { navController.navigate(ROUTE_SMS) },
                                     onOpenRouterTools = { navController.navigate(ROUTE_ROUTER_TOOLS) },
-                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) }
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
+                                    onOpenFirmware = { navController.navigate(ROUTE_FIRMWARE) },
+                                    onOpenWifi = { navigateToTopLevel(ROUTE_WIFI) },
+                                    onOpenRepeater = { navController.navigate(ROUTE_WIFI_REPEATER) },
+                                    onOpenNetwork = { navigateToTopLevel(ROUTE_NETWORK) },
+                                    onOpenLteMonitor = { navController.navigate(ROUTE_LTE_MONITOR) },
+                                    onOpenDevices = { navController.navigate(ROUTE_DEVICES) }
                                 )
                             }
                             composable(ROUTE_DEVICE) {
@@ -562,6 +598,61 @@ fun RouterInspectorApp(
                                     report = webUiScanReport,
                                     isScanning = isScanningWebUi,
                                     onRunScan = viewModel::runWebUiScan,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_FIRMWARE) {
+                                FirmwareManagerScreen(
+                                    snapshot = snapshot,
+                                    analysis = firmwareAnalysis,
+                                    isAnalyzing = isAnalyzingFirmware,
+                                    history = firmwareHistory,
+                                    comparison = firmwareComparison,
+                                    onAnalyzeDocument = viewModel::analyzeFirmwareDocument,
+                                    onCompareDocument = viewModel::compareFirmwareDocument,
+                                    onClearComparison = viewModel::clearFirmwareComparison,
+                                    onCancelAnalysis = viewModel::cancelFirmwareAnalysis,
+                                    onClearHistory = viewModel::clearFirmwareHistory,
+                                    onOpenBackup = { navController.navigate(ROUTE_BACKUP) },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_BACKUP) {
+                                BackupScreen(
+                                    snapshot = snapshot,
+                                    entries = backupEntries,
+                                    analysis = nvramAnalysis,
+                                    comparison = backupComparison,
+                                    isAnalyzing = isAnalyzingBackup,
+                                    onImport = viewModel::importBackup,
+                                    onAnalyzeStored = viewModel::analyzeStoredBackup,
+                                    onCompareStored = viewModel::compareStoredBackup,
+                                    onDeleteStored = viewModel::deleteBackupEntry,
+                                    onClearComparison = viewModel::clearBackupComparison,
+                                    onExportReport = viewModel::backupReportText,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_LTE_MONITOR) {
+                                LteMonitorScreen(
+                                    snapshot = snapshot,
+                                    samples = signalSamples,
+                                    events = signalEvents,
+                                    interval = monitorInterval,
+                                    refreshIntervalLabel = refreshInterval.labelRu,
+                                    lastSampleAtMillis = signalLastSampleAt,
+                                    onIntervalSelected = viewModel::setMonitorInterval,
+                                    onClearHistory = viewModel::clearSignalHistory,
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+                            composable(ROUTE_DEVICES) {
+                                ConnectedDevicesScreen(
+                                    snapshot = snapshot,
+                                    update = clientUpdate,
+                                    events = clientEvents,
+                                    onRefresh = viewModel::runDiagnostics,
+                                    onClearEvents = viewModel::clearClientEvents,
                                     onBack = { navController.popBackStack() }
                                 )
                             }

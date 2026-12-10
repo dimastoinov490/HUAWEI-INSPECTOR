@@ -27,7 +27,15 @@ internal object HiLinkControlParsers {
             return RouterActionResult(false, resp.errorMessage ?: "Роутер недоступен")
         }
         if (resp.apiError != null) {
-            val detail = resp.apiError.userMessage
+            // Codes are read in context. 100003 can mean "no rights" or "this method is not
+            // accepted here", and 125003 can mean a stale CSRF token or a session error. The
+            // text says both options instead of declaring one meaning.
+            val contextNote = when (resp.apiError.code) {
+                "100003" -> ". Код 100003: нет прав или прошивка не принимает этот метод записи"
+                "125003" -> ". Код 125003: устаревший CSRF-токен или сессия; повторите после входа"
+                else -> ""
+            }
+            val detail = resp.apiError.userMessage + contextNote
             val codeSuffix = resp.apiError.code.takeIf { it.isNotBlank() }?.let { " (код $it)" }.orEmpty()
             return RouterActionResult(false, "$detail$codeSuffix")
         }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.RouterControlState
+import com.huawei.routerinspector.data.repository.WifiSecurity
 import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
@@ -98,6 +100,8 @@ fun WifiScreen(
     onUpdateMacFilter: (modeCode: String, macList: List<String>) -> Unit = { _, _ -> },
     onOpenRepeater: (() -> Unit)? = null,
     onLoadHiddenWifi: () -> Unit = {},
+    onSetWpsApPin: (String) -> Unit = {},
+    onSetHandover: (Boolean) -> Unit = {},
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -112,6 +116,7 @@ fun WifiScreen(
     var showEditWifiDialog by remember { mutableStateOf(false) }
     var showGuestTimerDialog by remember { mutableStateOf(false) }
     var showChannelDialog by remember { mutableStateOf(false) }
+    var showWpsPinDialog by remember { mutableStateOf(false) }
 
     if (showWifiDisableWarning) {
         WifiDisableWarningDialog(
@@ -144,6 +149,18 @@ fun WifiScreen(
                 showEditWifiDialog = false
             },
             onDismiss = { showEditWifiDialog = false }
+        )
+    }
+
+    if (showWpsPinDialog) {
+        WpsPinDialog(
+            currentPin = controlState.wpsApPin,
+            isBusy = controlState.isBusy,
+            onSave = { pin ->
+                onSetWpsApPin(pin)
+                showWpsPinDialog = false
+            },
+            onDismiss = { showWpsPinDialog = false }
         )
     }
 
@@ -378,7 +395,7 @@ fun WifiScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Параметры Wi-Fi",
+                    text = "Основные настройки",
                     style = MaterialTheme.typography.labelLarge,
                     color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -386,10 +403,25 @@ fun WifiScreen(
                 InspectorCard(contentPadding = 0.dp) {
                     SettingsRow(
                         icon = Icons.Filled.Lock,
-                        title = "Безопасность",
-                        value = wifi.securityMode ?: fallbackText,
+                        title = "Режим защиты",
+                        value = controlState.wifiConfig?.authMode
+                            ?: wifi.securityMode?.takeIf { WifiSecurity.isKnownAuth(it) }
+                            ?: wifi.securityMode
+                            ?: fallbackText,
                         iconTint = PurpleAccent,
                         valueColor = if (wifi.securityMode != null) TextPrimary else TextSecondary
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.Lock,
+                        title = "Шифрование",
+                        value = when {
+                            controlState.wifiConfig?.authMode == WifiSecurity.WEP -> "Не применяется (WEP)"
+                            controlState.wifiConfig?.encryption != null -> controlState.wifiConfig?.encryption
+                            else -> fallbackText
+                        },
+                        iconTint = PurpleAccent,
+                        valueColor = if (controlState.wifiConfig?.encryption != null) TextPrimary else TextSecondary
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                     SettingsRow(
@@ -398,6 +430,25 @@ fun WifiScreen(
                         value = wifi.channel ?: "—",
                         iconTint = CyanAccent,
                         monospaceValue = wifi.channel != null
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.NetworkWifi,
+                        title = "Режим Wi-Fi",
+                        value = controlState.wifiConfig?.wifiMode ?: fallbackText,
+                        iconTint = BlueAccent,
+                        valueColor = if (controlState.wifiConfig?.wifiMode != null) CyanAccent else TextSecondary
+                    )
+                    HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
+                    SettingsRow(
+                        icon = Icons.Filled.VisibilityOff,
+                        title = "SSID видимость",
+                        value = when (controlState.wifiPrimaryHidden) {
+                            true -> "Скрыт"
+                            false -> "Виден"
+                            null -> fallbackText
+                        },
+                        iconTint = CyanAccent
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                     SettingsRow(
@@ -422,7 +473,7 @@ fun WifiScreen(
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Управление Wi-Fi",
+                    text = "Дополнительные функции",
                     style = MaterialTheme.typography.labelLarge,
                     color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 4.dp)
@@ -547,15 +598,32 @@ fun WifiScreen(
                         value = controlState.handoverEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
                         iconTint = CyanAccent,
                         onClick = if (isAuthenticated) onLoadHiddenWifi else null,
+                        trailing = if (isAuthenticated) {
+                            {
+                                Switch(
+                                    checked = controlState.handoverEnabled == true,
+                                    onCheckedChange = onSetHandover,
+                                    enabled = !controlState.isBusy && controlState.handoverEnabled != null,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = TextPrimary,
+                                        checkedTrackColor = CyanAccent,
+                                        uncheckedThumbColor = TextSecondary,
+                                        uncheckedTrackColor = palette.secondarySurface
+                                    ),
+                                    modifier = Modifier.testTag("wifi_handover_switch")
+                                )
+                            }
+                        } else null,
                         testTag = "wifi_handover_row"
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                     SettingsRow(
                         icon = Icons.Filled.Lock,
                         title = "WPS AP-PIN",
-                        value = controlState.wpsApPin ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
+                        value = controlState.wpsApPin ?: if (isAuthenticated) "Задать" else "Требуется вход",
                         iconTint = PurpleAccent,
-                        onClick = if (isAuthenticated) onLoadHiddenWifi else null,
+                        valueColor = if (isAuthenticated) CyanAccent else TextSecondary,
+                        onClick = if (isAuthenticated) ({ showWpsPinDialog = true }) else null,
                         testTag = "wifi_wps_appin_row"
                     )
                     HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
