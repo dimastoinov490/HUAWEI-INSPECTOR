@@ -109,7 +109,8 @@ class DomainRepositoriesUnitTest {
     @Test
     fun `huawei api error codes map accurately`() {
         assertTrue(HuaweiPayloadParser.buildError("108002").isWrongCredentials)
-        assertTrue(HuaweiPayloadParser.buildError("125003").isSessionExpired)
+        assertTrue(HuaweiPayloadParser.buildError("125003").isCsrfError)
+        assertFalse(HuaweiPayloadParser.buildError("125003").isSessionExpired)
         assertTrue(HuaweiPayloadParser.buildError("100002").isUnsupportedApi)
         assertTrue(HuaweiPayloadParser.buildError("100003").isAuthRequired)
     }
