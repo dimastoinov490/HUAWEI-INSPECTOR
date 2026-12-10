@@ -1,0 +1,111 @@
+name: Cleanup old failed and cancelled runs
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Report only, or delete old failed/cancelled runs"
+        required: true
+        type: choice
+        options:
+          - report
+          - delete
+        default: report
+      keep_latest_per_workflow:
+        description: "Keep this many newest failed/cancelled runs per workflow (0 = keep none)"
+        required: true
+        type: number
+        default: 2
+      confirm_delete:
+        description: 'For deletion only, enter exactly DELETE'
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: List workflow runs and select old failed/cancelled runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          KEEP_LATEST: ${{ inputs.keep_latest_per_workflow }}
+          CONFIRM_DELETE: ${{ inputs.confirm_delete }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! [[ "$KEEP_LATEST" =~ ^[0-9]+$ ]]; then
+            echo "::error::keep_latest_per_workflow must be a non-negative integer."
+            exit 1
+          fi
+
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" \
+            --jq '.workflow_runs[] | [.id, .name, .status, (.conclusion // ""), .created_at] | @tsv' \
+            > all-runs.tsv
+
+          python3 - "$KEEP_LATEST" all-runs.tsv candidates.tsv <<'PY'
+          import sys
+          from collections import defaultdict
+
+          keep = int(sys.argv[1])
+          source, destination = sys.argv[2], sys.argv[3]
+          groups = defaultdict(list)
+
+          with open(source, encoding="utf-8") as f:
+              for line in f:
+                  fields = line.rstrip("\n").split("\t")
+                  if len(fields) != 5:
+                      continue
+                  run_id, name, status, conclusion, created = fields
+                  if status == "completed" and conclusion in {"failure", "cancelled"}:
+                      groups[name].append((created, int(run_id), conclusion))
+
+          candidates = []
+          for workflow, runs in groups.items():
+              runs.sort(reverse=True)
+              candidates.extend((workflow, run_id, conclusion, created)
+                                for created, run_id, conclusion in runs[keep:])
+
+          candidates.sort(key=lambda item: (item[0], item[3]), reverse=False)
+          with open(destination, "w", encoding="utf-8") as f:
+              for workflow, run_id, conclusion, created in candidates:
+                  f.write(f"{run_id}\t{workflow}\t{conclusion}\t{created}\n")
+
+          print(f"Found {sum(map(len, groups.values()))} completed failed/cancelled runs.")
+          print(f"Preserving the newest {keep} per workflow.")
+          print(f"Selected {len(candidates)} older runs.")
+          PY
+
+          echo "### Cleanup preview" >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s candidates.tsv ]; then
+            echo "No eligible runs found." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '| Run ID | Workflow | Conclusion | Created |\n|---:|---|---|---|\n' | tee -a "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r id workflow conclusion created; do
+            printf '| %s | %s | %s | %s |\n' "$id" "$workflow" "$conclusion" "$created" | tee -a "$GITHUB_STEP_SUMMARY"
+          done < candidates.tsv
+
+          if [ "$MODE" != "delete" ]; then
+            echo "Report mode: nothing was deleted."
+            exit 0
+          fi
+
+          if [ "$CONFIRM_DELETE" != "DELETE" ]; then
+            echo "::error::Deletion blocked. Re-run manually and enter DELETE in confirm_delete."
+            exit 1
+          fi
+
+          echo "Deleting selected failed/cancelled workflow runs..."
+          while IFS=$'\t' read -r id workflow conclusion created; do
+            echo "Deleting run $id ($workflow, $conclusion)"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id"
+          done < candidates.tsv
+
+          echo "Cleanup completed. Source files, branches and commits were not changed."
