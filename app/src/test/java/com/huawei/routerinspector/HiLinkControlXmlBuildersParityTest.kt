@@ -49,6 +49,14 @@ class HiLinkControlXmlBuildersParityTest {
     }
 
     @Test
+    fun network_mode_builder_uses_the_same_default_lte_mask_as_web() {
+        assertEquals(
+            prefix + "<NetworkMode>03</NetworkMode><NetworkBand>3FFFFFFF</NetworkBand><LTEBand>7fffffffffffffff</LTEBand>" + suffix,
+            HiLinkControlXmlBuilders.buildNetModeXml("03", null)
+        )
+    }
+
+    @Test
     fun network_and_handover_builders_trim_values_like_web() {
         assertEquals(
             prefix + "<NetworkMode>03</NetworkMode><NetworkBand>7</NetworkBand><LTEBand>800</LTEBand>" + suffix,
