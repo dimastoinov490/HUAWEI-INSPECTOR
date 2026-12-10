@@ -444,6 +444,11 @@ fun RouterInspectorApp(
                                     onOpenTraffic = { navigateToTopLevel(ROUTE_TRAFFIC) },
                                     onOpenDevice = { navController.navigate(ROUTE_DEVICE) },
                                     onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
+                                    onOpenLteMonitor = { navController.navigate(ROUTE_LTE_MONITOR) },
+                                    onOpenClients = { navController.navigate(ROUTE_CLIENTS) },
+                                    onOpenSms = { navController.navigate(ROUTE_SMS) },
+                                    onOpenResearch = { navController.navigate(ROUTE_RESEARCH) },
+                                    onOpenTools = { navController.navigate(ROUTE_TOOLS) },
                                     onToggleMobileData = viewModel::toggleMobileData,
                                     onToggleWifi = viewModel::toggleWifi,
                                     onRebootRouter = viewModel::rebootRouter
