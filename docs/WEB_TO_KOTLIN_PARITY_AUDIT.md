@@ -324,3 +324,13 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Expanded exact XML-body regression coverage across APN, PLMN, guest Wi-Fi duration, scheduled reboot, traffic limits, device control, MAC filtering, SMS, ping/traceroute, DHCP, DMZ, UPnP, Wi-Fi security, admin password, SIM PIN/PUK and WPS AP PIN.
 - [x] Existing tests also cover network mode defaults, connect mode aliases, firewall/WPS/NAT/SIP/HTTPS/LED aliases, handover, repeater credentials and dynamic XML tag sanitization.
 - [ ] Verify the expanded golden suite in the latest Android workflow.
+
+
+## Migration progress — 2026-12-10 (full research workflow wired into Android)
+
+- [x] Replaced the active route's older lightweight scanner with the full native `scanner.WebUiResearchScanner` engine; the old lightweight `hilink.WebUiResearchScanner` state and ViewModel path are no longer used.
+- [x] Wired live progress, session-expiry pause/resume, manual stop/resume, JSON/TXT report saving, JSON/TXT clipboard export, and ZIP package export through the ViewModel.
+- [x] Wired the full Research screen to the route, including document, endpoint, WebUI structure and function-catalog sections, login dialog, save/export/share actions.
+- [x] ZIP export now receives the scanner's captured resources, network log, skipped-resource reasons and device identity metadata; authentication redaction and archive verification remain in the exporter.
+- [x] Added a scanner test proving that a manual stop leaves the remaining queue resumable.
+- [ ] Verify the full research route and stop/export path in Android CI; live router execution remains untested.
