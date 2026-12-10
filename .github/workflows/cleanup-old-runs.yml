@@ -30,7 +30,7 @@ jobs:
   cleanup:
     runs-on: ubuntu-latest
     steps:
-      - name: List workflow runs and select old failed/cancelled runs
+      - name: List workflow runs and select old Web App runs plus old failed/cancelled runs
         env:
           GH_TOKEN: ${{ github.token }}
           MODE: ${{ inputs.mode }}
@@ -53,33 +53,49 @@ jobs:
           import sys
           from collections import defaultdict
 
-          keep = int(sys.argv[1])
+          keep_non_web = int(sys.argv[1])
           source, destination = sys.argv[2], sys.argv[3]
-          groups = defaultdict(list)
+          non_web_failures = defaultdict(list)
+          completed_web_runs = []
 
           with open(source, encoding="utf-8") as f:
               for line in f:
-                  fields = line.rstrip("\n").split("\t")
+                  fields = line.rstrip("\\n").split("\\t")
                   if len(fields) != 5:
                       continue
                   run_id, name, status, conclusion, created = fields
-                  if status == "completed" and conclusion in {"failure", "cancelled"}:
-                      groups[name].append((created, int(run_id), conclusion))
+                  if status != "completed":
+                      continue
+                  record = (created, int(run_id), name, conclusion)
+
+                  # Keep only the five newest completed runs across ALL Web App workflows,
+                  # regardless of success, failure, or cancellation.
+                  if "web app" in name.lower():
+                      completed_web_runs.append(record)
+                  elif conclusion in {"failure", "cancelled"}:
+                      non_web_failures[name].append(record)
 
           candidates = []
-          for workflow, runs in groups.items():
+          completed_web_runs.sort(reverse=True)
+          web_to_delete = completed_web_runs[5:]
+          candidates.extend((name, run_id, conclusion, created)
+                            for created, run_id, name, conclusion in web_to_delete)
+
+          for workflow, runs in non_web_failures.items():
               runs.sort(reverse=True)
               candidates.extend((workflow, run_id, conclusion, created)
-                                for created, run_id, conclusion in runs[keep:])
+                                for created, run_id, _, conclusion in runs[keep_non_web:])
 
-          candidates.sort(key=lambda item: (item[0], item[3]), reverse=False)
+          candidates.sort(key=lambda item: (item[0].lower(), item[3]))
           with open(destination, "w", encoding="utf-8") as f:
               for workflow, run_id, conclusion, created in candidates:
-                  f.write(f"{run_id}\t{workflow}\t{conclusion}\t{created}\n")
+                  f.write(f"{run_id}\\t{workflow}\\t{conclusion}\\t{created}\\n")
 
-          print(f"Found {sum(map(len, groups.values()))} completed failed/cancelled runs.")
-          print(f"Preserving the newest {keep} per workflow.")
-          print(f"Selected {len(candidates)} older runs.")
+          print(f"Completed Web App runs found: {len(completed_web_runs)}")
+          print(f"Keeping the newest 5 Web App runs total (all conclusions).")
+          print(f"Older Web App runs selected: {len(web_to_delete)}")
+          print(f"Other workflows: preserving the newest {keep_non_web} failed/cancelled runs per workflow.")
+          print(f"Total selected for cleanup: {len(candidates)}")
           PY
 
           echo "### Cleanup preview" >> "$GITHUB_STEP_SUMMARY"
@@ -102,7 +118,7 @@ jobs:
             exit 1
           fi
 
-          echo "Deleting selected failed/cancelled workflow runs..."
+          echo "Deleting selected old Web App runs and old failed/cancelled runs..."
           while IFS=$'\t' read -r id workflow conclusion created; do
             echo "Deleting run $id ($workflow, $conclusion)"
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id"
