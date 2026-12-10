@@ -340,3 +340,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Research catalog follow-up: the Catalog tab now displays searchable full lists of menu items, interactive UI controls and their options, JavaScript files/functions, and API calls declared by scripts (clearly labeled as not executed), in addition to the function catalog.
+
+
+- Research evidence follow-up: the native explorer now exposes paths not probed because of the scan budget and every resource omitted from the ZIP with its skip reason and size, rather than leaving this evidence only inside the archive.
