@@ -49,6 +49,12 @@ object BackupReportExporter {
         if (analysis.containerProfiles.isNotEmpty()) {
             appendLine("  Похожие форматы: ${analysis.containerProfiles.joinToString("; ") { "${it.name} (${it.level.code})" }}")
         }
+        if (analysis.possibleTlvRecords.isNotEmpty()) {
+            appendLine("  Возможные TLV-записи: ${analysis.possibleTlvRecords.size}")
+            analysis.possibleTlvRecords.take(12).forEach { record ->
+                appendLine(String.format(Locale.US, "    0x%08X  тип %d  длина %d", record.offset, record.type, record.length))
+            }
+        }
         appendLine()
         appendLine("Как роутер отдаёт копию (приложение не вызывает)")
         BackupAcquisition.steps.forEach { step ->

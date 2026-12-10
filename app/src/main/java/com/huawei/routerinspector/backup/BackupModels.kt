@@ -64,6 +64,13 @@ data class NvramFieldProbe(
     val interpretation: String
 )
 
+/** One record of a possible TLV layout. The layout is a hypothesis, not a confirmed format. */
+data class BackupTlvRecord(
+    val offset: Long,
+    val type: Int,
+    val length: Int
+)
+
 /** A known Huawei container layout that the head bytes resemble. A match is a hypothesis. */
 data class ContainerProfileMatch(
     val name: String,
@@ -101,7 +108,9 @@ data class NvramAnalysis(
     val decodedSizeBytes: Long? = null,
     val decodedSha256: String? = null,
     /** Known container layouts that the head bytes resemble; each one is a hypothesis. */
-    val containerProfiles: List<ContainerProfileMatch> = emptyList()
+    val containerProfiles: List<ContainerProfileMatch> = emptyList(),
+    /** Possible TLV records found in the head. Empty when no plausible sequence was found. */
+    val possibleTlvRecords: List<BackupTlvRecord> = emptyList()
 )
 
 data class BackupEntry(

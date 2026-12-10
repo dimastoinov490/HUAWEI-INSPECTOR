@@ -170,6 +170,7 @@ object NvramBackupAnalyzer {
             (container == BackupContainer.HUAWEI_BINARY_CANDIDATE && entropy >= 7.5 && !textLike)
         val encryptedLikely = container == BackupContainer.UNKNOWN && entropy >= 7.85 && !textLike
 
+        val possibleTlvRecords = findPossibleTlvRecords(headBytes)
         val findings = buildFindings(
             sizeBytes = realSize,
             container = container,
@@ -182,7 +183,16 @@ object NvramBackupAnalyzer {
             encryptedLikely = encryptedLikely,
             textLike = textLike,
             truncated = truncated
-        )
+        ).toMutableList()
+        if (possibleTlvRecords.isNotEmpty()) {
+            findings += NvramFinding(
+                title = "Возможная TLV-структура",
+                detail = "Найдено ${possibleTlvRecords.size} записей: " +
+                    possibleTlvRecords.take(8).joinToString(", ") { "тип ${it.type}, длина ${it.length}" } +
+                    ". Структура не подтверждена.",
+                level = EvidenceLevel.HYPOTHESIS
+            )
+        }
         val conclusion = conclusion(container, kind, entropy, strings.size, encryptedLikely, compressedLikely)
 
         return StreamReading(
@@ -207,7 +217,8 @@ object NvramBackupAnalyzer {
             findings = findings,
             conclusion = conclusion,
             truncated = truncated,
-            containerProfiles = BackupAcquisition.matchProfiles(headBytes, realSize)
+            containerProfiles = BackupAcquisition.matchProfiles(headBytes, realSize),
+            possibleTlvRecords = possibleTlvRecords
         ),
             textBytes
         )
@@ -287,6 +298,48 @@ object NvramBackupAnalyzer {
 
     private fun isBase64Char(char: Char): Boolean =
         char in 'A'..'Z' || char in 'a'..'z' || char in '0'..'9' || char == '+' || char == '/' || char == '='
+
+    /**
+     * Searches the head for a plausible sequence of big-endian (type, length) records.
+     *
+     * The search is a hypothesis tool. A sequence is accepted only when it has at least two
+     * consecutive records and every length stays inside the buffer. Nothing here is a confirmed
+     * field layout of nvram.bak.
+     */
+    fun findPossibleTlvRecords(bytes: ByteArray): List<BackupTlvRecord> {
+        if (bytes.size < 16) return emptyList()
+        val searchLimit = minOf(bytes.size, 256)
+        var best = emptyList<BackupTlvRecord>()
+        for (start in 0 until searchLimit) {
+            val records = parsePossibleTlvAt(bytes, start)
+            if (records.size > best.size) best = records
+        }
+        return if (best.size >= 2) best else emptyList()
+    }
+
+    private fun parsePossibleTlvAt(bytes: ByteArray, start: Int): List<BackupTlvRecord> {
+        val records = mutableListOf<BackupTlvRecord>()
+        var offset = start
+        while (offset + 8 <= bytes.size && records.size < 64) {
+            val type = beInt(bytes, offset)
+            val length = beInt(bytes, offset + 4)
+            if (type !in 1..16) break
+            if (length < 0 || offset + 8 + length > bytes.size) break
+            records += BackupTlvRecord(
+                offset = offset.toLong(),
+                type = type,
+                length = length
+            )
+            offset += 8 + length
+        }
+        return records
+    }
+
+    private fun beInt(bytes: ByteArray, offset: Int): Int =
+        ((bytes[offset].toInt() and 0xFF) shl 24) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
+            (bytes[offset + 3].toInt() and 0xFF)
 
     private fun failed(name: String, size: Long, message: String) = NvramAnalysis(
         fileName = name,

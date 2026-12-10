@@ -444,7 +444,35 @@ fun BackupScreen(
                     }
                 }
 
-                if (result.entropyBits > 0 && result.entropyBlocks.isNotEmpty()) {
+                if (result.possibleTlvRecords.isNotEmpty()) {
+                item {
+                    InspectorCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SectionHeader(
+                                title = "Возможные TLV-записи",
+                                icon = Icons.Filled.Security,
+                                subtitle = "Гипотеза, не подтверждённый формат"
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            result.possibleTlvRecords.take(16).forEach { record ->
+                                Text(
+                                    text = String.format(
+                                        Locale.US,
+                                        "0x%08X  тип %d  длина %d",
+                                        record.offset,
+                                        record.type,
+                                        record.length
+                                    ),
+                                    style = MonoTextStyle.copy(fontSize = 10.sp),
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (result.entropyBits > 0 && result.entropyBlocks.isNotEmpty()) {
                     item {
                         InspectorCard {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

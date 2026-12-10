@@ -314,6 +314,23 @@ class Wave4FinalUnitTest {
     }
 
     @Test
+    fun `a plausible tlv sequence is reported as a hypothesis`() {
+        val bytes = byteArrayOf(0, 0, 0, 2, 0, 0, 0, 4, 1, 2, 3, 4, 0, 0, 0, 3, 0, 0, 0, 2, 5, 6)
+        val records = NvramBackupAnalyzer.findPossibleTlvRecords(bytes)
+
+        assertEquals(2, records.size)
+        assertEquals(2, records[0].type)
+        assertEquals(4, records[0].length)
+        assertEquals(3, records[1].type)
+    }
+
+    @Test
+    fun `an invalid tlv sequence is not reported`() {
+        val bytes = ByteArray(32) { 0 }
+        assertTrue(NvramBackupAnalyzer.findPossibleTlvRecords(bytes).isEmpty())
+    }
+
+    @Test
     fun `the notes reject reading a base64 wrap as encryption`() {
         val notes = BackupResearchNotes.base64Limits()
         assertTrue(notes.any { it.contains("не шифрование") })
