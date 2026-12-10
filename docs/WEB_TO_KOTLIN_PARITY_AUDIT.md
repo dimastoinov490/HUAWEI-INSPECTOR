@@ -199,3 +199,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - CI follow-up: the first run after the error-classification correction exposed two pre-existing Kotlin assertions that still treated 125003 as session-expired. Updated those assertions to the web behavior (CSRF error, not session-expired); the production APK assembly itself completed in that run, while unit tests correctly failed on those stale expectations.
+
+
+- Firmware research note parity: the native summary now preserves the web source's uncertainty for `/api/online-update/check-new-version` as `POST/GET`; it no longer states GET as established.
