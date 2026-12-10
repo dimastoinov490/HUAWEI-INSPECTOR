@@ -598,6 +598,7 @@ fun RouterInspectorApp(
                                     snapshot = snapshot,
                                     state = researchRunState,
                                     onStart = viewModel::startResearch,
+                                    onStop = viewModel::stopResearch,
                                     onResume = viewModel::resumeResearch,
                                     onSaveReport = viewModel::saveResearchReport,
                                     onExportPackage = viewModel::exportResearchPackage,
