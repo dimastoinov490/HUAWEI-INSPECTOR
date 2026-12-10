@@ -96,9 +96,9 @@ class RouterControlRepository(
         val startDateFields = safeFlatGet(baseUrl, "/api/monitoring/start_date", reloginProvider)
         val trafficSettings = if (startDateFields.isNotEmpty()) {
             TrafficLimitSettings(
-                startDay = startDateFields["StartDay"]?.trim()?.toIntOrNull() ?: 1,
+                startDay = startDateFields["StartDay"]?.trim()?.toIntOrNull()?.takeIf { it != 0 } ?: 1,
                 dataLimit = startDateFields["DataLimit"]?.trim().orEmpty().ifEmpty { "0" },
-                monthThresholdPercent = startDateFields["MonthThreshold"]?.trim()?.toIntOrNull() ?: 90,
+                monthThresholdPercent = startDateFields["MonthThreshold"]?.trim()?.toIntOrNull()?.takeIf { it != 0 } ?: 90,
                 turnOffDataOnLimit = HiLinkControlParsers.parseFlag(startDateFields["turnoffdataswitch"]) == true
             )
         } else null
