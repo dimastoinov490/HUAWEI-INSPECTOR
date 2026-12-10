@@ -230,3 +230,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Matched the web LTE selector's initial `ALL` selection and all-bands toggle behavior.
 - [x] Added confirmation dialogs before changing network mode, applying LTE Band Lock, and saving Dial-Up settings. No network write occurs until the user confirms the dialog.
 - [ ] Verify the new Compose controls and confirmation dialogs with the Android CI build and tests.
+
+
+## Migration progress — 2026-12-10 (backup library retention parity)
+
+- [x] Compared native file-backed backup storage with the web localStorage-backed store.
+- [x] Ported the web library's 30-entry retention limit to native storage; oldest backup file and metadata are removed after a successful import when the limit is exceeded.
+- [x] Kept the native 64 MiB streamed import and full private-file persistence, which are more suitable for Android than the web's 256 KiB localStorage blob threshold.
+- [x] Added tests for newest-30 retention and deleting both payload and metadata.
+- [ ] Verify tests in Android CI.
