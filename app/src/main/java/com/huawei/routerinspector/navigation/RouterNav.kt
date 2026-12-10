@@ -672,7 +672,8 @@ fun RouterInspectorApp(
                                     events = clientEvents,
                                     onRefresh = viewModel::runDiagnostics,
                                     onClearEvents = viewModel::clearClientMonitor,
-                                    onBack = { navController.popBackStack() }
+                                    onBack = { navController.popBackStack() },
+                                    onCopyMac = { mac -> copyToClipboard("MAC-адрес", mac) }
                                 )
                             }
                             composable(ROUTE_ROUTER_TOOLS) {
