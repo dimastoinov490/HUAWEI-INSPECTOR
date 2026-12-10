@@ -1412,7 +1412,13 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         val baseUrl = resolveActiveBaseUrl()
         val scanner = FullWebUiResearchScanner(
             fetch = { path ->
-                hiLinkClient.authorizedGet(baseUrl, path) { authRepository.tryAutoRelogin() }
+                hiLinkClient.authorizedGet(
+                    baseUrl = baseUrl,
+                    path = path,
+                    reloginProvider = { authRepository.tryAutoRelogin() },
+                    timeoutMs = 5_000L,
+                    maxBytes = FullWebUiResearchScanner.MAX_RESOURCE_BYTES
+                )
             }
         )
         fullResearchScanner = scanner
