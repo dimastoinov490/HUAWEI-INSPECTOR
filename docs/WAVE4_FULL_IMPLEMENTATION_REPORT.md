@@ -242,12 +242,12 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`, **21 445 129 bytes**.
 | Base branch | `main` at `fed3e72` |
 | Working branch | `research/wave4-full-feature-implementation` |
 | Base for this branch | `fed3e72` |
-| New commit | see the branch head on GitHub after push |
+| New commit | `e992c18` — possible TLV hypothesis reader and full implementation report |
 
 ---
 
 ## 18. APK artifact
 
-GitHub Actions builds this branch on push and publishes the artifact
-`Huawei-Router-Inspector-debug`. The exact run and artifact id are recorded after the CI run for
-this push finishes.
+GitHub Actions run for this push: `48575937195`, status `completed`, conclusion `success`.
+Artifact: `Huawei-Router-Inspector-debug`, id `16419951317`, size 20 415 826 bytes (packed).
+The local APK is 21 445 129 bytes.
