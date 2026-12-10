@@ -414,3 +414,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Updated the native parser to preserve the same fallback order as the web client.
 - [x] Added a local HTTP integration fixture returning the alternate spellings and asserting both parsed values.
 - [ ] Run the batched Android unit suite and APK build at the next planned checkpoint; this correction is source-updated but not yet CI-verified.
+
+
+## Migration progress — 2026-12-11 (WebUI scanner transport-limit parity)
+
+- [x] Compared the web research fetch callback with the Android ViewModel callback.
+- [x] Found a material truncation mismatch: web research requests allow up to `WebUiResearchScanner.MAX_RESOURCE_BYTES` (2 MiB) with a 5-second timeout, while Android had silently used the ordinary HiLink response cap (128 KiB) and default timeout.
+- [x] Updated the Android research callback to pass the same 2 MiB per-resource limit and 5-second timeout explicitly; ordinary router requests keep their smaller default cap.
+- [x] Added an HTTP integration test proving that an authorized research read can retain a 200 KiB response without truncation when the research limit is supplied.
+- [ ] Verify the batched Android unit suite and APK build at the next planned checkpoint; this correction is source-updated but not yet CI-verified.
