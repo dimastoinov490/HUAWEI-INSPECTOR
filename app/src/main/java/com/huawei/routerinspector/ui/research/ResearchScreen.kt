@@ -99,6 +99,22 @@ fun ResearchScreen(
         ).any { it.contains(query, ignoreCase = true) } ||
             entry.params.any { it.contains(query, ignoreCase = true) }
     }
+    val filteredMenuItems = report?.menuItems.orEmpty().filter { item ->
+        query.isBlank() || listOf(item.page, item.label, item.target).any { it.contains(query, true) }
+    }
+    val filteredUiControls = report?.uiControls.orEmpty().filter { control ->
+        query.isBlank() || listOf(
+            control.page, control.kind, control.name.orEmpty(), control.label.orEmpty()
+        ).any { it.contains(query, true) } || control.options.any { it.contains(query, true) }
+    }
+    val filteredJsFiles = report?.jsFiles.orEmpty().filter { js ->
+        query.isBlank() || js.path.contains(query, true) ||
+            js.functions.any { it.contains(query, true) }
+    }
+    val filteredDeclaredApiCalls = report?.declaredApiCalls.orEmpty().filter { call ->
+        query.isBlank() || listOf(call.path, call.declaredIn, call.declaredMethod).any { it.contains(query, true) } ||
+            call.requestFields.any { it.contains(query, true) }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -579,6 +595,94 @@ fun ResearchScreen(
                                 fontSize = 11.sp
                             )
                         }
+                    }
+                }
+            }
+
+            if (activeTab == "CATALOG" && filteredUiControls.isNotEmpty()) item {
+                Panel(tone = Tone.MUTED) {
+                    SectionTitle(text = "Элементы интерфейса", index = filteredUiControls.size.toString())
+                    filteredUiControls.forEachIndexed { index, control ->
+                        Text(
+                            text = "${control.kind}: ${control.label ?: control.name ?: "без подписи"}",
+                            color = TextPrimary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "${control.page} · имя: ${control.name ?: "—"}",
+                            color = TextTertiary,
+                            fontSize = 10.5.sp
+                        )
+                        if (control.options.isNotEmpty()) {
+                            Text(
+                                text = "Варианты: ${control.options.joinToString(", ")}",
+                                color = TextSecondary,
+                                fontSize = 10.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (index != filteredUiControls.lastIndex) DottedDivider()
+                    }
+                }
+            }
+
+            if (activeTab == "CATALOG" && filteredJsFiles.isNotEmpty()) item {
+                Panel(tone = Tone.MUTED) {
+                    SectionTitle(text = "JavaScript-файлы и функции", index = filteredJsFiles.size.toString())
+                    filteredJsFiles.forEachIndexed { index, js ->
+                        Text(
+                            text = js.path,
+                            color = TextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "Функций: ${js.functions.size} · объявлений API: ${js.apiCallsFound}",
+                            color = TextTertiary,
+                            fontSize = 10.5.sp
+                        )
+                        if (js.functions.isNotEmpty()) {
+                            Text(
+                                text = js.functions.joinToString(", "),
+                                color = TextSecondary,
+                                fontSize = 10.5.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (index != filteredJsFiles.lastIndex) DottedDivider()
+                    }
+                }
+            }
+
+            if (activeTab == "CATALOG" && filteredDeclaredApiCalls.isNotEmpty()) item {
+                Panel(tone = Tone.MUTED) {
+                    SectionTitle(text = "API-вызовы, объявленные в WebUI", index = filteredDeclaredApiCalls.size.toString())
+                    filteredDeclaredApiCalls.forEachIndexed { index, call ->
+                        Text(
+                            text = call.path,
+                            color = TextPrimary,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "${call.declaredMethod} · ${call.declaredIn} · не выполнялся сканером",
+                            color = TextTertiary,
+                            fontSize = 10.5.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (call.requestFields.isNotEmpty()) {
+                            Text(
+                                text = "Поля запроса: ${call.requestFields.joinToString(", ")}",
+                                color = TextSecondary,
+                                fontSize = 10.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (index != filteredDeclaredApiCalls.lastIndex) DottedDivider()
                     }
                 }
             }
