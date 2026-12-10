@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.huawei.routerinspector.data.repository.LteBandMask
 import com.huawei.routerinspector.data.repository.RouterControlState
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
@@ -91,6 +94,8 @@ fun NetworkScreen(
     controlState: RouterControlState = RouterControlState(),
     onToggleMobileData: (Boolean) -> Unit = {},
     onSetNetworkMode: (String) -> Unit = {},
+    onSetLteBandLock: (networkMode: String, networkBand: String?, bands: List<String>) -> Unit = { _, _, _ -> },
+    onSetConnectMode: (autoConnect: Boolean, idleTimeoutMinutes: Int?) -> Unit = { _, _ -> },
     onLoadApnProfiles: () -> Unit = {},
     onSelectApnProfile: (String) -> Unit = {},
     onSearchPlmn: () -> Unit = {},
@@ -108,6 +113,15 @@ fun NetworkScreen(
     val monitoring = snapshot.monitoringStatus
     val unavailableText = if (isAuthenticated) "Недоступно" else "Требуется вход"
     var lteExpanded by remember { mutableStateOf(false) }
+    var selectedLteBands by remember(controlState.lteBandHex) {
+        mutableStateOf(LteBandMask.decodeSelectedBands(controlState.lteBandHex).toSet())
+    }
+    var autoConnectDraft by remember(controlState.connectModeAuto) {
+        mutableStateOf(controlState.connectModeAuto ?: true)
+    }
+    var idleMinutesDraft by remember(controlState.connectModeIdleMinutes) {
+        mutableStateOf(controlState.connectModeIdleMinutes ?: 0)
+    }
     var showApnDialog by remember { mutableStateOf(false) }
     var showPlmnDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -442,6 +456,128 @@ fun NetworkScreen(
                                 modifier = Modifier.testTag("network_mode_chip_$code")
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // 3c. LTE Band Lock and dial-up connection settings (ported from web NetworkScreen)
+        if (isAuthenticated) {
+            item {
+                InspectorCard {
+                    Text(
+                        text = "LTE Band Lock",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
+                    )
+                    KeyValueRow(
+                        "Активные диапазоны",
+                        LteBandMask.formatBandMaskSummary(controlState.lteBandHex),
+                        monospaceValue = true
+                    )
+                    KeyValueRow(
+                        "NetworkBand",
+                        controlState.networkBandHex ?: "—",
+                        monospaceValue = true
+                    )
+                    Text(
+                        text = "Выберите диапазоны LTE. Неподтверждённые роутером диапазоны не считаются поддерживаемыми.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedLteBands.contains("ALL"),
+                            onClick = {
+                                selectedLteBands = if (selectedLteBands.contains("ALL")) emptySet() else setOf("ALL")
+                            },
+                            label = { Text("Все") },
+                            modifier = Modifier.testTag("network_lte_band_all")
+                        )
+                        LteBandMask.supportedBands.forEach { band ->
+                            val selected = selectedLteBands.contains("ALL") || selectedLteBands.contains(band.id)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    selectedLteBands = if (selectedLteBands.contains("ALL")) {
+                                        setOf(band.id)
+                                    } else if (selected) {
+                                        selectedLteBands - band.id
+                                    } else {
+                                        selectedLteBands + band.id
+                                    }
+                                },
+                                label = { Text(band.id) },
+                                modifier = Modifier.testTag("network_lte_band_${band.id}")
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            onSetLteBandLock(
+                                controlState.networkModeCode ?: "03",
+                                controlState.networkBandHex,
+                                selectedLteBands.toList()
+                            )
+                        },
+                        enabled = !controlState.isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = PurpleAccent),
+                        modifier = Modifier.fillMaxWidth().testTag("network_apply_lte_band_lock")
+                    ) {
+                        Text("Применить LTE Band Lock", color = Color.White)
+                    }
+                }
+            }
+            item {
+                InspectorCard {
+                    Text(
+                        text = "Режим подключения (Dial-Up)",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = TextPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Автоматическое подключение", color = TextPrimary)
+                            Text(
+                                "Подключать мобильную сеть автоматически",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = autoConnectDraft,
+                            onCheckedChange = { autoConnectDraft = it },
+                            enabled = !controlState.isBusy
+                        )
+                    }
+                    Text("Таймаут отключения при простое", color = TextSecondary, style = MaterialTheme.typography.labelMedium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(0 to "Не отключать (0 мин)", 5 to "5 мин", 10 to "10 мин", 15 to "15 мин", 30 to "30 мин", 60 to "60 мин")
+                            .forEach { (minutes, label) ->
+                                FilterChip(
+                                    selected = idleMinutesDraft == minutes,
+                                    onClick = { idleMinutesDraft = minutes },
+                                    label = { Text(label) }
+                                )
+                            }
+                    }
+                    Button(
+                        onClick = { onSetConnectMode(autoConnectDraft, idleMinutesDraft) },
+                        enabled = !controlState.isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = BlueAccent),
+                        modifier = Modifier.fillMaxWidth().testTag("network_save_connect_mode")
+                    ) {
+                        Text("Сохранить режим подключения", color = Color.White)
                     }
                 }
             }
