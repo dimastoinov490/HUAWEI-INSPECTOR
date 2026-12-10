@@ -210,3 +210,13 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Compared the request-builder API inventory; added the missing default LTE band mask to the native `buildNetModeXml` signature so two-argument callers produce the same request as web.
 - [x] Added an exact XML regression test for the default `7fffffffffffffff` LTE mask.
 - [ ] Continue semantic comparison of operation implementations, response parsing, and screen-level interactions; matching method names alone does not establish full parity.
+
+
+## Migration progress — 2026-12-10 (router dashboard refresh parity)
+
+- [x] Found a real functional gap in native `refreshControlState`: it previously refreshed only a subset of the web dashboard state and omitted LTE band masks, supported network-mode values, dial-up auto-connect/idle timeout, LED, NAT, SIP ALG and HTTPS-remote state.
+- [x] Added native reads and parsing for those router fields, including interval-days for scheduled reboot.
+- [x] Added direct web-equivalent fields to `RouterControlState` for NetworkBand, LTEBand, network mode list and connect mode values while retaining existing native compatibility fields.
+- [x] Updated ViewModel merging so the refreshed values are not discarded.
+- [ ] UI parity work remains: compare the Network screen and settings interactions and expose all restored controls with confirmation for writes.
+- [ ] Verify on CI; no live router was contacted.
