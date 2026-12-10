@@ -215,7 +215,10 @@ object HiLinkControlXmlBuilders {
             block.forEach { (k, v) ->
                 if (k.isNotBlank()) {
                     // Match the web builder's sanitizeTagName before interpolating router fields.
-                    val safeTag = k.filter { it.isLetterOrDigit() || it == '_' || it == '-' || it == ':' }
+                    val safeTag = k.filter {
+                        it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' ||
+                            it == '_' || it == '-' || it == ':'
+                    }
                     require(safeTag.isNotEmpty()) { "Invalid XML tag name" }
                     append("<$safeTag>${HuaweiXmlCodec.escapeXml(v)}</$safeTag>")
                 }
