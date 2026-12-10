@@ -452,6 +452,8 @@ fun ResearchScreen(
                                         append("HTTP ${doc.statusCode ?: "—"} · ${doc.sizeBytes} Б")
                                         doc.title?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
                                         append(" · ссылок: ${doc.linksFound}, API: ${doc.apiPathsFound}")
+                                        if (doc.truncated) append(" · усечено")
+                                        doc.declaredBytes?.let { append(" · Content-Length: $it Б") }
                                     },
                                     color = TextTertiary,
                                     fontSize = 11.sp,
@@ -499,6 +501,7 @@ fun ResearchScreen(
                                         endpoint.apiErrorCode?.let { append(" · код $it") }
                                         endpoint.format?.let { append(" · $it") }
                                         append(" · ${endpoint.note}")
+                                        if (endpoint.truncated) append(" · ответ усечён")
                                     },
                                     color = TextTertiary,
                                     fontSize = 11.sp,
