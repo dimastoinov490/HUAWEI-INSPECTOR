@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.NetworkToolResult
@@ -82,6 +83,7 @@ fun RouterToolsScreen(
     onSetUpnpEnabled: (Boolean) -> Unit,
     onCheckUpdates: () -> Unit = {},
     onLoadAdvancedNetwork: () -> Unit = {},
+    onLoadSystemLog: () -> Unit = {},
     onLoadHiddenTools: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -386,7 +388,19 @@ fun RouterToolsScreen(
                         .heightIn(min = 48.dp)
                         .testTag("tools_advanced_network_load_button")
                 ) {
-                    Text("Загрузить расширенные страницы", color = CyanAccent)
+                    Text("Прочитать разделы сети", color = CyanAccent)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onLoadSystemLog,
+                    enabled = isAuthenticated && !controlState.isBusy,
+                    shape = TileShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tools_system_log_load_button")
+                ) {
+                    Text("Загрузить системный лог", color = TextPrimary)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 if (controlState.advancedNetwork.isEmpty()) {
@@ -443,6 +457,18 @@ fun RouterToolsScreen(
             }
         }
 
+                controlState.systemLog?.takeIf { it.isNotBlank() }?.let { log ->
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = log,
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        maxLines = 120,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tools_system_log_content")
+                    )
+                }
         // DMZ Settings Card
         item {
             InspectorCard {
