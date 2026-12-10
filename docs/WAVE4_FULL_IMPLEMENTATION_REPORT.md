@@ -248,6 +248,6 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`, **21 445 129 bytes**.
 
 ## 18. APK artifact
 
-GitHub Actions run for this push: `48575937195`, status `completed`, conclusion `success`.
-Artifact: `Huawei-Router-Inspector-debug`, id `16419951317`, size 20 415 826 bytes (packed).
+GitHub Actions run for the branch head: `48577616956`, status `completed`, conclusion `success`.
+Artifact: `Huawei-Router-Inspector-debug`, id `16419847819`, size 20 415 826 bytes (packed).
 The local APK is 21 445 129 bytes.
