@@ -515,6 +515,18 @@ fun NetworkScreen(
                             )
                         }
                     }
+                    if (controlState.networkModeList.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "Поддерживаемые режимы сети",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                            controlState.networkModeList.take(8).forEach { (key, value) ->
+                                KeyValueRow(key, value, monospaceValue = true)
+                            }
+                        }
+                    }
                     Button(
                         onClick = {
                             onSetLteBandLock(
