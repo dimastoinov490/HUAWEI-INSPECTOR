@@ -444,19 +444,15 @@ class HuaweiSessionManager(
         if (clearSavedVault) {
             credentialVault.clearCredentials()
         }
-        _sessionInfo.update {
-            it.copy(
+        _sessionInfo.update { current ->
+            // Reset the complete authenticated session profile, not only its visible status.
+            // Keep the username, trace history and vault preference as the web client does.
+            SessionInfo(
                 state = AuthSessionState.LOGGED_OUT,
-                hasSessionCookie = false,
-                hasCsrfToken = false,
-                rsaKeyVerified = false,
+                username = current.username,
                 statusMessage = "Сессия завершена",
-                errorCode = null,
-                errorDetail = null,
-                remainingAttempts = null,
-                waitTimeSeconds = null,
-                lockoutUntilMillis = null,
-                rememberCredentialsEnabled = if (clearSavedVault) false else credentialVault.isRememberEnabled()
+                rememberCredentialsEnabled = credentialVault.isRememberEnabled(),
+                authTraceLogs = current.authTraceLogs
             )
         }
     }
