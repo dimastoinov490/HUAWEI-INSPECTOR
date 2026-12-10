@@ -337,3 +337,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Research explorer follow-up: ported the web screen's three-way API / HTML-JS / function-catalog tabs, cross-field search, API availability filters, full filtered result lists, response-field/method evidence, truncation indicators, and one-tap API-path copy.
+
+
+- Research catalog follow-up: the Catalog tab now displays searchable full lists of menu items, interactive UI controls and their options, JavaScript files/functions, and API calls declared by scripts (clearly labeled as not executed), in addition to the function catalog.
