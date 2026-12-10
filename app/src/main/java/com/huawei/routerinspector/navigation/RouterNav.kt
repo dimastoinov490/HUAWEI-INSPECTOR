@@ -690,6 +690,7 @@ fun RouterInspectorApp(
                                     onSetUpnpEnabled = viewModel::setUpnpEnabled,
                                     onCheckUpdates = viewModel::checkForUpdates,
                                     onLoadAdvancedNetwork = viewModel::loadAdvancedNetwork,
+                                    onLoadSystemLog = viewModel::loadSystemLog,
                                     onLoadHiddenTools = {
                                         viewModel.loadNatType()
                                         viewModel.loadSipAlg()
