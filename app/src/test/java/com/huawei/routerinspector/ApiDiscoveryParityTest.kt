@@ -1,6 +1,6 @@
 package com.huawei.routerinspector
 
-import com.huawei.routerinspector.hilink.ApiAvailabilityStatus
+import com.huawei.routerinspector.models.ApiAvailabilityStatus
 import com.huawei.routerinspector.hilink.ApiDiscoveryService
 import com.huawei.routerinspector.hilink.ApiDiscoverySpec
 import com.huawei.routerinspector.hilink.HiLinkHttpResponse
