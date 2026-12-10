@@ -298,3 +298,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Added a regression case where overflow previously could wrap a huge counter delta into a plausible low rate.
 - [x] Confirmed the Android ViewModel uses the persistent file-backed traffic history store, not the in-memory default.
 - [ ] Verify traffic monitor tests in CI.
+
+
+- Performance parity follow-up: the full native control-state refresh now launches all independent read-only router endpoints together (including Wi-Fi, traffic, reboot schedule, and security/DHCP), matching the web `Promise.all` behavior rather than serially waiting on each request. The guest-Wi-Fi fallback remains conditional.
