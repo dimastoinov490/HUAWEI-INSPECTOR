@@ -229,7 +229,7 @@ fun WifiEditSettingsDialog(
             Button(
                 onClick = {
                     val cipher = if (WifiSecurity.supportsCipher(authMode)) encryption else null
-                    onSave(ssid.trim(), password.takeIf { it.isNotBlank() }, hidden, authMode, cipher.orEmpty())
+                    onSave(ssid.trim(), password.takeIf { it.isNotEmpty() }, hidden, authMode, cipher.orEmpty())
                 },
                 enabled = valid && !isBusy,
                 colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
