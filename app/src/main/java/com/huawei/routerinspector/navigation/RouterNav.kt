@@ -671,7 +671,7 @@ fun RouterInspectorApp(
                                     update = clientUpdate,
                                     events = clientEvents,
                                     onRefresh = viewModel::runDiagnostics,
-                                    onClearEvents = viewModel::clearClientEvents,
+                                    onClearEvents = viewModel::clearClientMonitor,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
