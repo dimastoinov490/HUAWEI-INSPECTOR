@@ -811,6 +811,74 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
     }
 
+    @Test
+    fun `online update uses empty POST and polls status like the web client`() = runTest {
+        val updateServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val updateUrl = "http://127.0.0.1:${updateServer.address.port}"
+        var postMethod = ""
+        var postBody = "not-empty"
+        val statusHits = AtomicInteger(0)
+        updateServer.createContext("/api/online-update/check-new-version") { ex ->
+            postMethod = ex.requestMethod
+            postBody = ex.requestBody.bufferedReader().readText()
+            respond(ex, 200, "application/xml", "<response>OK</response>")
+        }
+        updateServer.createContext("/api/online-update/status") { ex ->
+            val hit = statusHits.incrementAndGet()
+            val value = if (hit == 1) "checking" else "no updates"
+            respond(ex, 200, "application/xml", "<response><Status>$value</Status></response>")
+        }
+        updateServer.start()
+        try {
+            val session = HuaweiSessionManager(InMemoryCredentialVault())
+            session.updateSesInfo("SessionID=UPDATE_SID")
+            session.replaceCsrfToken("UPDATE_TOK")
+            val repo = RouterControlRepository(HuaweiHiLinkClient(session))
+            val result = repo.checkForUpdates(updateUrl)
+            assertTrue(result.success)
+            assertEquals("POST", postMethod)
+            assertEquals("", postBody)
+            assertEquals(2, statusHits.get())
+            assertTrue(result.message.contains("no updates"))
+        } finally {
+            updateServer.stop(0)
+        }
+    }
+
+    @Test
+    fun `online update falls back to GET when POST is rejected with 405`() = runTest {
+        val updateServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val updateUrl = "http://127.0.0.1:${updateServer.address.port}"
+        var postHits = 0
+        var getHits = 0
+        updateServer.createContext("/api/online-update/check-new-version") { ex ->
+            if (ex.requestMethod == "POST") {
+                postHits++
+                respond(ex, 405, "application/xml", "<error><code>405</code></error>")
+            } else {
+                getHits++
+                respond(ex, 200, "application/xml", "<response>OK</response>")
+            }
+        }
+        updateServer.createContext("/api/online-update/status") { ex ->
+            respond(ex, 200, "application/xml", "<response><Status>up-to-date</Status></response>")
+        }
+        updateServer.start()
+        try {
+            val session = HuaweiSessionManager(InMemoryCredentialVault())
+            session.updateSesInfo("SessionID=UPDATE_SID")
+            session.replaceCsrfToken("UPDATE_TOK")
+            val repo = RouterControlRepository(HuaweiHiLinkClient(session))
+            val result = repo.checkForUpdates(updateUrl)
+            assertTrue(result.success)
+            assertEquals(1, postHits)
+            assertEquals(1, getHits)
+            assertTrue(result.message.contains("up-to-date"))
+        } finally {
+            updateServer.stop(0)
+        }
+    }
+
     private fun assertNullOrBlank(v: String?) {
         assertTrue(v.isNullOrBlank())
     }
