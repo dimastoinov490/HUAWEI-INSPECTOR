@@ -55,6 +55,7 @@ fun ResearchScreen(
     snapshot: DiagnosticSnapshot,
     state: ResearchRunState,
     onStart: () -> Unit,
+    onStop: () -> Unit,
     onResume: () -> Unit,
     onSaveReport: () -> Unit,
     onExportPackage: () -> Unit,
@@ -179,12 +180,23 @@ fun ResearchScreen(
 
                 Spacer(Modifier.height(12.dp))
                 when {
-                    state.running -> PrimaryAction(
-                        label = "Сканирование…",
-                        enabled = false,
-                        onClick = {},
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    state.running -> {
+                        PrimaryAction(
+                            label = "Сканирование…",
+                            enabled = false,
+                            onClick = {},
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SecondaryAction(
+                            label = "Остановить сканирование",
+                            enabled = true,
+                            onClick = onStop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("research_stop_button")
+                        )
+                    }
                     paused -> {
                         PrimaryAction(
                             label = "Продолжить сканирование",
@@ -217,7 +229,7 @@ fun ResearchScreen(
         if (paused) {
             item {
                 Notice(
-                    title = "Сессия истекла — сканирование на паузе",
+                    title = if (state.requiresLogin) "Сессия истекла — сканирование на паузе" else "Сканирование остановлено",
                     message = report.note,
                     tone = Tone.ERROR
                 )
