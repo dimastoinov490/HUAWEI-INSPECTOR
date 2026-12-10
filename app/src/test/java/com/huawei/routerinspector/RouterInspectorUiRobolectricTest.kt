@@ -51,6 +51,19 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("nav_wifi").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_traffic").assertIsDisplayed()
         composeTestRule.onNodeWithTag("nav_more").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dashboard_screen_list")
+            .performScrollToNode(hasTestTag("quick_tile_lte_monitor"))
+        listOf(
+            "quick_tile_lte_monitor",
+            "quick_tile_clients",
+            "quick_tile_sms",
+            "quick_tile_research",
+            "quick_tile_network",
+            "quick_tile_tools",
+            "quick_tile_device"
+        ).forEach { tag ->
+            composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
+        }
 
         // Switch to Network (Mobile only)
         composeTestRule.onNodeWithTag("nav_network").performClick()
