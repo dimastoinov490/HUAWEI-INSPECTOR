@@ -745,6 +745,18 @@ fun ResearchScreen(
                 }
             }
 
+            if (activeTab == "ENDPOINTS" && report.errors.isNotEmpty()) {
+                item {
+                    Panel(tone = Tone.WARNING) {
+                        SectionTitle(text = "Ошибки исследования", index = report.errors.size.toString())
+                        report.errors.forEachIndexed { index, error ->
+                            Text(text = error, color = TextSecondary, fontSize = 11.sp)
+                            if (index != report.errors.lastIndex) DottedDivider()
+                        }
+                    }
+                }
+            }
+
             if (activeTab == "ENDPOINTS" && report.probeLimitPaths.isNotEmpty()) {
                 item {
                     Panel(tone = Tone.WARNING) {
