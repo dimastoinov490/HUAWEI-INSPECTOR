@@ -151,6 +151,7 @@ object BackupByteDiff {
                     val remaining = (maxBytes - offset).coerceAtLeast(0L)
                     val comparedCount = minOf(count.toLong(), remaining).toInt()
                     if (comparedCount < count) truncated = true
+                    var processedCount = 0
                     for (index in 0 until comparedCount) {
                         val a = if (index < leftRead) leftBuffer[index].toInt() and 0xFF else -1
                         val b = if (index < rightRead) rightBuffer[index].toInt() and 0xFF else -1
@@ -172,9 +173,10 @@ object BackupByteDiff {
                                 currentRight += b
                             }
                         }
+                        processedCount++
                     }
-                    compared += comparedCount
-                    offset += comparedCount
+                    compared += processedCount
+                    offset += processedCount
                     if (truncated || leftRead <= 0 && rightRead <= 0) break
                 }
                 flush()
