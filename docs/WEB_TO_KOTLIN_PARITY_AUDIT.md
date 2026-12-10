@@ -68,7 +68,7 @@ The screen inventory is complete by name and route. Visual and interaction parit
 
 1. The 17 web screens have named native Kotlin screen counterparts and corresponding navigation routes.
 2. A method inventory of the web RouterControlRepository found no web operation missing by name from the Kotlin RouterControlRepository.
-3. The web-only files without a same-basename Kotlin file are composition/entry-point, state, palette, control-model and XML-builder modules. Their responsibilities have native equivalents or are implemented inline; the XML request builders need dedicated golden tests to prove parity.
+3. The web-only files without a same-basename Kotlin file are composition/entry-point, state, palette and control-model modules. Their responsibilities have native equivalents; the XML request builders live in `RouterControlModels.kt` and are audited separately.
 4. The native transport is deliberately different from the web transport: browser `fetch('/api/hilink/proxy')` is replaced by direct, local-network OkHttp requests. This is a platform adaptation, not a feature omission.
 5. The current Kotlin scanner/exporter source already contains resource truncation metadata, skipped-resource reasons, package-size limits, manifest/checksum generation and ZIP verification. These capabilities still need regression tests against the web behavior.
 6. The firmware and NVRAM packages have native counterparts, but their algorithms and edge cases must be compared using shared fixtures rather than relying on matching class names.
