@@ -278,3 +278,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected a three-state comparison mismatch: when one firmware analysis has no parsed package, its signature-block field now remains unknown rather than being rendered as an established absence.
 - [x] Added a regression fixture comparing an unparsed file with a parsed package that has no detected signature block.
 - [ ] Verify firmware comparison tests in Android CI.
+
+
+- Follow-up byte-diff edge case: the range-cap path now counts only bytes actually examined before stopping, matching the web loop's exact `comparedBytes` value. The 64-range fixture asserts the precise stop offset.
