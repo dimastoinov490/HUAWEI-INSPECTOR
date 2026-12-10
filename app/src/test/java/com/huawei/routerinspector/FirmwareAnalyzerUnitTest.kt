@@ -4,6 +4,7 @@ import com.huawei.routerinspector.firmware.CrcStatus
 import com.huawei.routerinspector.firmware.FirmwareAnalysisResult
 import com.huawei.routerinspector.firmware.FirmwareAnalyzer
 import com.huawei.routerinspector.firmware.FirmwareBinParser
+import com.huawei.routerinspector.firmware.FirmwareCompatibilityStatus
 import com.huawei.routerinspector.firmware.FirmwareCheck
 import com.huawei.routerinspector.firmware.FirmwareDeviceContext
 import com.huawei.routerinspector.firmware.FirmwareResearchNotes
