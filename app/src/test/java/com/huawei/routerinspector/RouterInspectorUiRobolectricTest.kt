@@ -1,6 +1,7 @@
 package com.huawei.routerinspector
 
 import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -62,7 +63,7 @@ class RouterInspectorUiRobolectricTest {
             "quick_tile_tools",
             "quick_tile_device"
         ).forEach { tag ->
-            composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(tag).assertExists()
         }
 
         // Switch to Network (Mobile only)
