@@ -84,11 +84,13 @@ object HuaweiErrorMapper {
                 waitTimeSeconds = xmlError.waitTime
             )
         }
-        val errCode = fields["errorCode"]?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
-            ?: fields["errcode"]?.trim()?.takeIf { it.isNotEmpty() }
-            ?: fields["code"]?.trim()?.takeIf { it.isNotEmpty() }
+        // Match JavaScript's first-truthy-field precedence: an explicit "0" errorCode
+        // is success and is not replaced by a lower-priority errcode/code field.
+        val errCode = fields["errorCode"]?.takeIf { it.isNotEmpty() }
+            ?: fields["errcode"]?.takeIf { it.isNotEmpty() }
+            ?: fields["code"]?.takeIf { it.isNotEmpty() }
             ?: return null
-        if (errCode == "0") return null
+        if (errCode.trim().isEmpty() || errCode.trim() == "0") return null
         val count = fields["count"]?.trim()?.toIntOrNull()
         val waitTime = fields["waitTime"]?.trim()?.toIntOrNull()
             ?: fields["waittime"]?.trim()?.toIntOrNull()
