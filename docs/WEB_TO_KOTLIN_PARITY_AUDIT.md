@@ -254,3 +254,11 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected guest Wi-Fi refresh fallback: when the guest SSID block exists but omits `WifiEnable`, Kotlin now queries `/api/wlan/guestwifi` just like web.
 - [x] Corrected traffic accounting defaults: explicit zero values for `StartDay` and `MonthThreshold` now fall back to 1 and 90 respectively, matching JavaScript's `Number(value) || default` behavior.
 - [ ] Verify these edge cases in Android CI.
+
+
+## Migration progress — 2026-12-10 (API discovery response classification parity)
+
+- [x] Corrected the native classification of non-empty HTTP 2xx responses: HTML/plain-text payloads now follow the web rule and are reported as available instead of being mislabeled as authentication-required.
+- [x] Empty 2xx payloads remain errors, matching the web `isSuccessfulPayload` check.
+- [x] Added regression tests for non-empty HTML and empty HTTP 200 responses.
+- [ ] Verify API discovery tests in CI.
