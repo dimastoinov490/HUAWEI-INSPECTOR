@@ -204,8 +204,6 @@ fun RouterInspectorApp(
     val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
     val controlState by viewModel.controlState.collectAsStateWithLifecycle()
     val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
-    val webUiScanReport by viewModel.webUiScanReport.collectAsStateWithLifecycle()
-    val isScanningWebUi by viewModel.isScanningWebUi.collectAsStateWithLifecycle()
     val researchRunState by viewModel.researchRunState.collectAsStateWithLifecycle()
     val firmwareAnalysis by viewModel.firmwareAnalysis.collectAsStateWithLifecycle()
     val firmwareHistory by viewModel.firmwareHistory.collectAsStateWithLifecycle()
