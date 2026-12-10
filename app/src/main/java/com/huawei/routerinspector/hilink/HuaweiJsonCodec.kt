@@ -72,12 +72,10 @@ object HuaweiJsonCodec {
             null -> Unit
             is Map<*, *> -> node.forEach { (rawKey, value) ->
                 val key = rawKey?.toString().orEmpty()
-                if (key.isNotEmpty()) {
-                    if (value is Map<*, *> || value is List<*>) {
-                        flattenJson(value, out, key)
-                    } else if (value != null && !out.containsKey(key)) {
-                        out[key] = formatScalar(value)
-                    }
+                if (value is Map<*, *> || value is List<*>) {
+                    flattenJson(value, out, key)
+                } else if (value != null && !out.containsKey(key)) {
+                    out[key] = formatScalar(value)
                 }
             }
             is List<*> -> node.forEach { item -> flattenJson(item, out, prefix) }
@@ -149,7 +147,8 @@ object HuaweiJsonCodec {
                     value.toString()
                 }
             }
-            else -> value.toString().trim()
+            is String -> value
+            else -> value.toString()
         }
     }
 }
