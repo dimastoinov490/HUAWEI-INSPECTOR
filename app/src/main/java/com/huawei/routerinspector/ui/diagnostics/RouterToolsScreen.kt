@@ -29,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,6 +82,9 @@ fun RouterToolsScreen(
     onSetFirewallEnabled: (Boolean) -> Unit,
     onSetDmzSettings: (Boolean, String) -> Unit,
     onSetUpnpEnabled: (Boolean) -> Unit,
+    onSetNatType: (String) -> Unit = {},
+    onSetSipAlg: (Boolean) -> Unit = {},
+    onSetHttpsRemote: (Boolean) -> Unit = {},
     onCheckUpdates: () -> Unit = {},
     onLoadAdvancedNetwork: () -> Unit = {},
     onLoadSystemLog: () -> Unit = {},
@@ -328,35 +332,89 @@ fun RouterToolsScreen(
             }
         }
 
-        // Hidden firmware settings
+        // NAT, SIP ALG and remote HTTPS controls
         item {
-            InspectorCard(contentPadding = 0.dp) {
-                SettingsRow(
-                    icon = Icons.Filled.Security,
-                    title = "Тип NAT",
-                    value = controlState.natType ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
-                    iconTint = CyanAccent,
-                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
-                    testTag = "tools_hidden_nat_row"
+            InspectorCard {
+                SectionHeader(
+                    title = "NAT, SIP ALG и удалённый доступ",
+                    subtitle = "Параметры маршрутизации и защиты",
+                    icon = Icons.Filled.Shield,
+                    accentColor = PurpleAccent
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Тип NAT (/api/security/nat)", color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = when (controlState.natType) {
+                            "0" -> "Symmetric (0)"
+                            "1" -> "Cone (1)"
+                            else -> controlState.natType ?: "Не получено"
+                        },
+                        color = CyanAccent,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = controlState.natType == "0",
+                        onClick = { onSetNatType("0") },
+                        enabled = isAuthenticated && !controlState.isBusy,
+                        label = { Text("Symmetric NAT (0)") },
+                        modifier = Modifier.testTag("tools_nat_symmetric_chip")
+                    )
+                    FilterChip(
+                        selected = controlState.natType == "1",
+                        onClick = { onSetNatType("1") },
+                        enabled = isAuthenticated && !controlState.isBusy,
+                        label = { Text("Cone NAT (1)") },
+                        modifier = Modifier.testTag("tools_nat_cone_chip")
+                    )
+                }
                 HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
-                SettingsRow(
-                    icon = Icons.Filled.Security,
-                    title = "SIP ALG",
-                    value = controlState.sipAlgEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
-                    iconTint = PurpleAccent,
-                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
-                    testTag = "tools_hidden_sip_row"
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SIP ALG (/api/security/sip)", color = TextPrimary)
+                        Text("Шлюз VoIP/SIP-трафика", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = controlState.sipAlgEnabled == true,
+                        onCheckedChange = onSetSipAlg,
+                        enabled = isAuthenticated && !controlState.isBusy && controlState.sipAlgEnabled != null,
+                        modifier = Modifier.testTag("tools_sip_alg_switch")
+                    )
+                }
                 HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
-                SettingsRow(
-                    icon = Icons.Filled.SettingsEthernet,
-                    title = "Удалённый HTTPS",
-                    value = controlState.httpsRemoteEnabled?.let { if (it) "Вкл" else "Выкл" } ?: if (isAuthenticated) "Загрузить" else "Требуется вход",
-                    iconTint = BlueAccent,
-                    onClick = if (isAuthenticated) onLoadHiddenTools else null,
-                    testTag = "tools_hidden_https_row"
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Удалённый HTTPS (/api/security/https-remote)", color = TextPrimary)
+                        Text("Доступ к панели управления со стороны WAN", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = controlState.httpsRemoteEnabled == true,
+                        onCheckedChange = onSetHttpsRemote,
+                        enabled = isAuthenticated && !controlState.isBusy && controlState.httpsRemoteEnabled != null,
+                        modifier = Modifier.testTag("tools_https_remote_switch")
+                    )
+                }
+                OutlinedButton(
+                    onClick = onLoadHiddenTools,
+                    enabled = isAuthenticated && !controlState.isBusy,
+                    modifier = Modifier.fillMaxWidth().testTag("tools_load_hidden_settings_button")
+                ) {
+                    Text("Обновить параметры")
+                }
                 HorizontalDivider(color = palette.borderSubtle.copy(alpha = 0.65f))
                 SettingsRow(
                     icon = Icons.Filled.Info,
