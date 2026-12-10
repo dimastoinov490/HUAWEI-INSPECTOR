@@ -3,6 +3,9 @@ package com.huawei.routerinspector.data.repository
 import com.huawei.routerinspector.hilink.HuaweiHiLinkClient
 import com.huawei.routerinspector.hilink.HuaweiPayloadParser
 import com.huawei.routerinspector.hilink.HuaweiXmlCodec
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -31,16 +34,21 @@ class RouterControlRepository(
 
         val netModeFields = safeFlatGet(baseUrl, "/api/net/net-mode", reloginProvider)
         val modeCode = netModeFields["NetworkMode"]?.trim()?.takeIf { it.isNotEmpty() }
-        val netModeListFields = safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider)
-        val connectModeFields = safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider)
+        val (netModeListFields, connectModeFields, ledFields, natFields, sipFields, httpsRemoteFields) =
+            coroutineScope {
+                listOf(
+                    async { safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/security/nat", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/security/sip", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider) }
+                ).awaitAll()
+            }
         val connectModeFlag = HiLinkControlParsers.parseFlag(
             connectModeFields["AutoConnect"] ?: connectModeFields["ConnectMode"] ?: connectModeFields["auto_connect"]
         )
         val idleTimeoutRaw = connectModeFields["IdleTime"] ?: connectModeFields["IdleTimeout"] ?: connectModeFields["idle_time"]
-        val ledFields = safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider)
-        val natFields = safeFlatGet(baseUrl, "/api/security/nat", reloginProvider)
-        val sipFields = safeFlatGet(baseUrl, "/api/security/sip", reloginProvider)
-        val httpsRemoteFields = safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider)
 
         val multiResp = client.authorizedGet(baseUrl, "/api/wlan/multi-basic-settings", reloginProvider)
         val ssids = if (multiResp.isSuccessfulPayload) {
