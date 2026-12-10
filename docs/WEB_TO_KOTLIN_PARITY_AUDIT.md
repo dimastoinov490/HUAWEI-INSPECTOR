@@ -366,3 +366,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 ## Migration progress — 2026-12-10 (connected-client monitor reset parity)
 
 - [x] Corrected the client-history clear action to reset the full local monitor (known devices, active/inactive/unknown state, event history and counters), matching the web `clearClientMonitor` behavior rather than clearing only the event list.
+
+
+- Connected-device screen follow-up: restored one-tap copy of each active or known client's MAC address, matching the web screen, and wired it to the Android clipboard.
