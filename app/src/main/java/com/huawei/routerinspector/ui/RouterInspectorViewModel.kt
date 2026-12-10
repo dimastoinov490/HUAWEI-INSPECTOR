@@ -971,6 +971,20 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         clientEventStore.clear()
     }
 
+    /** Clears the full local client monitor, including known devices and transition history. */
+    fun clearClientMonitor() {
+        clientMonitor.clear()
+        _clientEvents.value = emptyList()
+        clientEventStore.clear()
+        _clientUpdate.value = ClientUpdate(
+            activeClients = emptyList(),
+            knownClients = emptyList(),
+            events = emptyList(),
+            invalidRows = 0,
+            sourceNote = "Локальная история устройств очищена."
+        )
+    }
+
     /**
      * Stores one measurement per poll. It never creates a request: the snapshot is the one that
      * the normal diagnostic refresh already produced.
