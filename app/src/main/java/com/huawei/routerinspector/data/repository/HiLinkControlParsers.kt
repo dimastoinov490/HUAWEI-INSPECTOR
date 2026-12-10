@@ -48,15 +48,15 @@ internal object HiLinkControlParsers {
         if (resp.statusCode !in 200..299) {
             return RouterActionResult(false, "Роутер отклонил запрос (HTTP ${resp.statusCode ?: "—"})")
         }
-        val fields = HuaweiPayloadParser.parseFlatFields(resp.body)
-        if (fields.isNotEmpty()) {
-            val parsedErr = HuaweiPayloadParser.extractApiError(resp.body)
-            if (parsedErr != null) {
-                return RouterActionResult(false, "${parsedErr.userMessage} (код ${parsedErr.code})")
-            }
+        val parsedErr = HuaweiPayloadParser.extractApiError(resp.body)
+        if (parsedErr != null) {
+            return RouterActionResult(false, "${parsedErr.userMessage} (код ${parsedErr.code})")
         }
         return RouterActionResult(true, successMsg)
     }
+
+    private fun firstNonEmpty(fields: Map<String, String>, vararg keys: String): String? =
+        keys.firstNotNullOfOrNull { key -> fields[key]?.takeIf { it.isNotEmpty() } }
 
     fun parsePlmnList(body: String?): List<PlmnOperatorEntry> {
         val blocks = HuaweiPayloadParser.parseXmlRepeatedBlocks(body, "Network")
@@ -81,7 +81,7 @@ internal object HiLinkControlParsers {
                 else -> ratCode.ifEmpty { "Авто" }
             }
             PlmnOperatorEntry(
-                index = m["Index"]?.trim(),
+                index = m["Index"]?.trim()?.takeIf { it.isNotEmpty() },
                 stateCode = stateCode,
                 stateLabel = stateLabel,
                 fullName = fullName.ifEmpty { shortName.ifEmpty { numeric } },
@@ -98,15 +98,16 @@ internal object HiLinkControlParsers {
             .ifEmpty { HuaweiPayloadParser.parseXmlRepeatedBlocks(body, "WifiProfile") }
             .ifEmpty { HuaweiPayloadParser.parseJsonObjectArray(body, listOf("APs", "AP", "Profiles")) }
         return blocks.mapNotNull { m ->
-            val ssid = (m["WifiSsid"] ?: m["Ssid"] ?: m["SSID"])?.trim().orEmpty()
+            // JavaScript's || falls through on an empty string; keep the same alias order.
+            val ssid = firstNonEmpty(m, "WifiSsid", "Ssid", "SSID")?.trim().orEmpty()
             if (ssid.isEmpty()) return@mapNotNull null
             WifiRepeaterNetwork(
                 ssid = ssid,
-                mac = (m["WifiMac"] ?: m["Bssid"] ?: m["Mac"])?.trim()?.takeIf { it.isNotEmpty() },
-                securityMode = (m["WifiAuthmode"] ?: m["SecurityMode"] ?: m["AuthMode"])?.trim()?.takeIf { it.isNotEmpty() },
-                signalStrength = (m["SignalStrength"] ?: m["Signal"] ?: m["Rssi"] ?: m["RSSI"])?.trim()?.takeIf { it.isNotEmpty() },
-                channel = (m["WifiChannel"] ?: m["Channel"])?.trim()?.takeIf { it.isNotEmpty() },
-                isConnected = parseFlag(m["WifiStatus"] ?: m["Status"]) == true
+                mac = firstNonEmpty(m, "WifiMac", "Bssid", "Mac")?.trim()?.takeIf { it.isNotEmpty() },
+                securityMode = firstNonEmpty(m, "WifiAuthmode", "SecurityMode", "AuthMode")?.trim()?.takeIf { it.isNotEmpty() },
+                signalStrength = firstNonEmpty(m, "SignalStrength", "Signal", "Rssi", "RSSI")?.trim()?.takeIf { it.isNotEmpty() },
+                channel = firstNonEmpty(m, "WifiChannel", "Channel")?.trim()?.takeIf { it.isNotEmpty() },
+                isConnected = parseFlag(firstNonEmpty(m, "WifiStatus", "Status")) == true
             )
         }
     }
@@ -123,7 +124,9 @@ internal object HiLinkControlParsers {
                 content = m["Content"]?.trim().orEmpty(),
                 date = m["Date"]?.trim().orEmpty(),
                 unread = m["Smstat"]?.trim() == "0",
-                boxType = m["BoxType"]?.trim()?.toIntOrNull() ?: boxType
+                boxType = m["BoxType"]?.let { raw ->
+                    if (raw.trim().isEmpty()) 0 else raw.trim().toDoubleOrNull()?.toInt() ?: boxType
+                } ?: boxType
             )
         }
     }
