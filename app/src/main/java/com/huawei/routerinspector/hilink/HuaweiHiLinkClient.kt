@@ -1056,8 +1056,9 @@ class HuaweiHiLinkClient(
             username = fields["Username"] ?: fields["userName"] ?: fields["username"],
             passwordType = fields["password_type"]?.toIntOrNull(),
             externPasswordType = fields["extern_password_type"]?.toIntOrNull(),
-            firstLogin = fields["firstLogin"]?.toIntOrNull(),
-            rsaPaddingType = fields["rsapadingtype"]?.toIntOrNull(),
+            // Preserve both field spellings accepted by the archived web client.
+            firstLogin = (fields["firstLogin"] ?: fields["FirstLogin"])?.toIntOrNull(),
+            rsaPaddingType = (fields["rsapadingtype"] ?: fields["rsaPaddingType"])?.toIntOrNull(),
             wifiPwdSameWithWebPwd = fields["wifipwdsamewithwebpwd"]?.toIntOrNull(),
             rawBody = resp.body
         )
