@@ -79,11 +79,17 @@ class WebUiResearchScanner(
     private var note = ""
     private var endpointProbes = 0
     private var documentLimitReached = false
+    @Volatile private var abortRequested = false
     private val moduleFlags = linkedMapOf<String, Boolean>()
 
     val isRunning: Boolean get() = status == ResearchStatus.RUNNING
 
     fun hasResumableSession(): Boolean = status == ResearchStatus.PAUSED_SESSION && queue.isNotEmpty()
+
+    /** Stops after the current read-only request and leaves the queue resumable. */
+    fun stop() {
+        abortRequested = true
+    }
 
     /** Raw bodies collected during the run (archive key -> resource). Secrets are NOT redacted here; redact at export. */
     fun collectedResources(): Map<String, CollectedResource> = collectedResources.toMap()
@@ -99,6 +105,7 @@ class WebUiResearchScanner(
         onProgress: (ResearchProgress) -> Unit = {}
     ): ResearchReport {
         reset()
+        abortRequested = false
         this.baseUrl = baseUrl.trimEnd('/')
         startedAtMillis = System.currentTimeMillis()
         status = ResearchStatus.RUNNING
@@ -110,6 +117,7 @@ class WebUiResearchScanner(
 
     suspend fun resume(onProgress: (ResearchProgress) -> Unit = {}): ResearchReport {
         if (status != ResearchStatus.PAUSED_SESSION) return currentReport()
+        abortRequested = false
         status = ResearchStatus.RUNNING
         finishedAtMillis = null
         note = "Сканирование продолжено после повторного входа"
@@ -165,11 +173,19 @@ class WebUiResearchScanner(
         endpointProbes = 0
         documentLimitReached = false
         moduleFlags.clear()
+        abortRequested = false
     }
 
     private suspend fun drain(onProgress: (ResearchProgress) -> Unit): ResearchReport {
         try {
             while (queue.isNotEmpty()) {
+                if (abortRequested) {
+                    status = ResearchStatus.PAUSED_SESSION
+                    finishedAtMillis = System.currentTimeMillis()
+                    note = "Сканирование остановлено пользователем."
+                    onProgress(progress(""))
+                    return currentReport()
+                }
                 if (documents.size >= maxDocuments && !documentLimitReached) {
                     documentLimitReached = true
                     val retained = queue.filter { it.kind != ItemKind.DOCUMENT }
