@@ -236,7 +236,7 @@ class ApiDiscoveryService(
         )
     }
 
-    private fun classifyResponse(spec: ApiDiscoverySpec, resp: HiLinkHttpResponse): ApiAvailabilityStatus {
+    internal fun classifyResponse(spec: ApiDiscoverySpec, resp: HiLinkHttpResponse): ApiAvailabilityStatus {
         if (!resp.reachable) {
             return if (spec.optionalTimeoutMs != null && resp.timedOut) {
                 ApiAvailabilityStatus.NOT_FOUND
@@ -259,14 +259,9 @@ class ApiDiscoveryService(
             }
         }
 
-        if (resp.statusCode in 200..299) {
-            val format = HuaweiPayloadParser.detectFormat(resp.body)
-            return when (format) {
-                PayloadFormat.XML, PayloadFormat.JSON -> ApiAvailabilityStatus.AVAILABLE
-                PayloadFormat.EMPTY -> ApiAvailabilityStatus.ERROR
-                else -> ApiAvailabilityStatus.AUTH_REQUIRED
-            }
-        }
+        // The web service treats any non-empty 2xx payload as an available endpoint,
+        // regardless of whether the body is XML, JSON, HTML or plain text.
+        if (resp.isSuccessfulPayload) return ApiAvailabilityStatus.AVAILABLE
 
         return ApiAvailabilityStatus.ERROR
     }
