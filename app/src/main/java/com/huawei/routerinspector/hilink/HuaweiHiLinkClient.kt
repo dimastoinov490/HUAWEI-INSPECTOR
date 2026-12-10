@@ -1017,7 +1017,8 @@ class HuaweiHiLinkClient(
                 return true
             }
         }
-        return profile?.csrfTokenSource != null && sessionManager.peekCsrfToken() != null
+        // Match the web client: a previously queued CSRF token is still usable if refresh endpoints fail.
+        return sessionManager.peekCsrfToken() != null
     }
 
     private fun getLoginStateInternal(baseUrl: String): LoginStateInfo {
