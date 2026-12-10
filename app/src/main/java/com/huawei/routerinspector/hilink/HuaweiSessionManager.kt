@@ -462,10 +462,14 @@ class HuaweiSessionManager(
     }
 
     fun getActiveCredentialsForRelogin(): Pair<String, String>? {
-        val user = _sessionInfo.value.username
-        val chars = activePasswordCharsInMemory ?: return null
-        if (chars.isEmpty()) return null
-        return user to String(chars)
+        val chars = activePasswordCharsInMemory
+        if (chars != null && chars.isNotEmpty()) {
+            return _sessionInfo.value.username to String(chars)
+        }
+        // Match the web fallback, but read only from the encrypted Android Keystore vault.
+        val saved = credentialVault.loadCredentials() ?: return null
+        if (saved.password.isEmpty()) return null
+        return saved.username to saved.password
     }
 
     fun loadVaultCredentials(): SavedCredentials? = credentialVault.loadCredentials()
