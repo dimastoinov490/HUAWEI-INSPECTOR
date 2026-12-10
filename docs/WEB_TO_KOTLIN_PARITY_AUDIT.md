@@ -301,3 +301,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Performance parity follow-up: the full native control-state refresh now launches all independent read-only router endpoints together (including Wi-Fi, traffic, reboot schedule, and security/DHCP), matching the web `Promise.all` behavior rather than serially waiting on each request. The guest-Wi-Fi fallback remains conditional.
+
+
+- Refresh-state follow-up: WPS state is now retained independently from the optional Wi-Fi configuration object. This matches web when the WPS endpoint responds but the primary SSID/security endpoints return no usable fields.
