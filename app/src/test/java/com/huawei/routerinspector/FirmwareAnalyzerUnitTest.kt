@@ -78,6 +78,9 @@ class FirmwareAnalyzerUnitTest {
         assertTrue(result.verdictReason.contains("32"))
         assertEquals(FirmwareVerdict.UNKNOWN, result.verdict)
         assertNull(result.packageInfo)
+        assertFalse(result.file.analyzedFully)
+        assertEquals(FirmwareCompatibilityStatus.INSUFFICIENT_DATA, result.status)
+        assertTrue(result.sizeKnownFromMetadata)
     }
 
     @Test
