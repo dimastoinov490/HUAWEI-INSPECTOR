@@ -118,6 +118,8 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.onNodeWithTag("diagnostics_open_settings_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Настройки").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_host_preset_192_168_1_1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_run_diagnostics_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
         composeTestRule.waitForIdle()
 
