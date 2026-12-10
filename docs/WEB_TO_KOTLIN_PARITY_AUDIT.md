@@ -102,3 +102,14 @@ No physical E5576-322 interaction is claimed by this audit. A successful build o
 - [ ] Await CI for commit `891dff426a35e403ea6c5025647a76ca6cb066a9`; no physical-router write was performed.
 
 This is a verified source-level parity correction, not evidence that LTE band locking is accepted by the physical router. Any actual band-lock write remains subject to explicit user confirmation and device validation.
+
+
+## Migration progress — 2026-12-10 (Wi-Fi security parity tests)
+
+- [x] Compared web `WifiSecurity.ts` and Kotlin `WifiSecurity.kt` function by function.
+- [x] Confirmed that canonical auth/encryption aliases, unknown-value preservation, WEP/WPA password validation, channel choices and mode choices already match the web implementation.
+- [x] Added `WifiSecurityParityTest.kt` to lock these matching behaviors in regression tests, including explicit rejection of unconfirmed WPA3/OPEN options and preservation of router-reported unknown values.
+- [ ] Await CI for the latest commit.
+- [ ] Runtime verification against the physical E5576-322 remains pending; tests validate pure logic only.
+
+No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode because the archived web UI does not confirm support for it on this device.
