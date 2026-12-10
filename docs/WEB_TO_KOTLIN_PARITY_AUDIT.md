@@ -372,3 +372,13 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Connected-device navigation follow-up: added the web screen's direct Wi-Fi settings shortcut alongside refresh, back, and per-client MAC copy.
+
+
+## Migration progress — 2026-12-10 (Router Tools: advanced network and system log)
+
+- [x] Matched the web screen's two distinct read actions: `Прочитать разделы сети` and `Загрузить системный лог`.
+- [x] Connected system-log retrieval to the existing native repository calls for `/api/log/loginfo` and `/api/log/logexport`.
+- [x] Added native display of the returned log, monospace formatting, loading state, and a visible error/empty result instead of silently failing.
+- [x] Added a Robolectric UI regression test for the log action and output.
+- [ ] Confirm this and the other current migration commits pass Android CI.
+- [ ] Physical endpoint support remains firmware-dependent and still needs a real E5576-322 session.
