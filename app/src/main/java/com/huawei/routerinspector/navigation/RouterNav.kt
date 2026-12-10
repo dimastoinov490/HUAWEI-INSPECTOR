@@ -80,7 +80,7 @@ import com.huawei.routerinspector.ui.components.RouterLoginDialog
 import com.huawei.routerinspector.ui.dashboard.DashboardScreen
 import com.huawei.routerinspector.ui.device.DeviceScreen
 import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
-import com.huawei.routerinspector.ui.diagnostics.ResearchScreen
+import com.huawei.routerinspector.ui.research.ResearchScreen
 import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
 import com.huawei.routerinspector.ui.backup.BackupScreen
 import com.huawei.routerinspector.ui.firmware.FirmwareManagerScreen
@@ -206,6 +206,7 @@ fun RouterInspectorApp(
     val actionFeedback by viewModel.actionFeedback.collectAsStateWithLifecycle()
     val webUiScanReport by viewModel.webUiScanReport.collectAsStateWithLifecycle()
     val isScanningWebUi by viewModel.isScanningWebUi.collectAsStateWithLifecycle()
+    val researchRunState by viewModel.researchRunState.collectAsStateWithLifecycle()
     val firmwareAnalysis by viewModel.firmwareAnalysis.collectAsStateWithLifecycle()
     val firmwareHistory by viewModel.firmwareHistory.collectAsStateWithLifecycle()
     val isAnalyzingFirmware by viewModel.isAnalyzingFirmware.collectAsStateWithLifecycle()
@@ -596,10 +597,19 @@ fun RouterInspectorApp(
                             }
                             composable(ROUTE_RESEARCH) {
                                 ResearchScreen(
-                                    targetHost = snapshot.targetHost,
-                                    report = webUiScanReport,
-                                    isScanning = isScanningWebUi,
-                                    onRunScan = viewModel::runWebUiScan,
+                                    snapshot = snapshot,
+                                    state = researchRunState,
+                                    onStart = viewModel::startResearch,
+                                    onResume = viewModel::resumeResearch,
+                                    onSaveReport = viewModel::saveResearchReport,
+                                    onExportPackage = viewModel::exportResearchPackage,
+                                    onCopyJson = {
+                                        copyToClipboard("Huawei WebUI research JSON", viewModel.researchReportJson())
+                                    },
+                                    onCopyText = {
+                                        copyToClipboard("Huawei WebUI research TXT", viewModel.researchReportText())
+                                    },
+                                    onOpenLogin = viewModel::openLoginDialog,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
