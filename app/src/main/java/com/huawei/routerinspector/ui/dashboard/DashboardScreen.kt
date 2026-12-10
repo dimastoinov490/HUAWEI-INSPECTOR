@@ -635,7 +635,7 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
                 QuickTile(
-                    title = "WebUI",
+                    title = "Сканер WebUI",
                     icon = Icons.Filled.Search,
                     accentColor = PurpleAccent,
                     onClick = onOpenResearch,
