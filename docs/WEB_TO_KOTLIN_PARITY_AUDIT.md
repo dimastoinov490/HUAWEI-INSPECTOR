@@ -317,3 +317,10 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Matched the web parser's first-truthy-field precedence for `errorCode`, `errcode` and `code`; an explicit `errorCode: "0"` is treated as success and is not overridden by a lower-priority field.
 - [x] Added a regression test for conflicting success/error fields.
 - [ ] Verify the updated error-mapper test in Android CI.
+
+
+## Migration progress — 2026-12-10 (XML request-builder golden coverage)
+
+- [x] Expanded exact XML-body regression coverage across APN, PLMN, guest Wi-Fi duration, scheduled reboot, traffic limits, device control, MAC filtering, SMS, ping/traceroute, DHCP, DMZ, UPnP, Wi-Fi security, admin password, SIM PIN/PUK and WPS AP PIN.
+- [x] Existing tests also cover network mode defaults, connect mode aliases, firewall/WPS/NAT/SIP/HTTPS/LED aliases, handover, repeater credentials and dynamic XML tag sanitization.
+- [ ] Verify the expanded golden suite in the latest Android workflow.
