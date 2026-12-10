@@ -248,7 +248,7 @@ fun ConnectedDevicesScreen(
                                     modifier = Modifier.padding(vertical = 6.dp)
                                 )
                             }
-                            ClientRow(client, active = false)
+                            ClientRow(client, active = false, onCopyMac = onCopyMac)
                         }
                     }
                 }
