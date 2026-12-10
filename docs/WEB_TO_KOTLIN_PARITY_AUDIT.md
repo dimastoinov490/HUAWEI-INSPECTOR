@@ -343,3 +343,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Research evidence follow-up: the native explorer now exposes paths not probed because of the scan budget and every resource omitted from the ZIP with its skip reason and size, rather than leaving this evidence only inside the archive.
+
+
+- Research explorer now also shows scanner errors, probe-budget omissions, and ZIP omission reasons in the appropriate tabs; the UI exposes the same evidence categories retained by the report and archive.
