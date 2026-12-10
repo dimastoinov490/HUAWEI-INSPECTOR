@@ -1,6 +1,7 @@
 package com.huawei.routerinspector.monitor
 
 import java.io.File
+import kotlin.math.floor
 
 /**
  * Local traffic history.
@@ -73,8 +74,9 @@ class TrafficHistoryAccumulator(
             }
             if (elapsed == null || elapsed <= 0L || elapsed > maxGapMillis) return null
             if (counters.connected == false) return null
-            val value = (current - before) * 1000L / elapsed
-            return if (value in 0..maxRateBytesPerSec) value else null
+            // Match JavaScript's floating-point rate calculation without Long multiplication overflow.
+            val value = floor((current.toDouble() - before.toDouble()) * 1000.0 / elapsed.toDouble())
+            return if (value >= 0.0 && value <= maxRateBytesPerSec.toDouble()) value.toLong() else null
         }
 
         val derivedDown = rate(counters.downloadBytes, previous?.totalDownloadBytes)
