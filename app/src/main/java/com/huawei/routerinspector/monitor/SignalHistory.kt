@@ -105,7 +105,7 @@ object SignalHistoryCodec {
     private fun clean(value: String?): String =
         value?.replace(SEPARATOR, '/')?.replace('\n', ' ')?.trim().orEmpty()
 
-    private fun unquote(value: String): String? = value.ifBlank { null }
+    private fun unquote(value: String): String? = value.trim().takeIf { it.isNotEmpty() }
 }
 
 /**
