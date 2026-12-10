@@ -237,8 +237,9 @@ class Wave4FinalUnitTest {
             ByteArrayInputStream(right)
         )
 
-        assertTrue(diff.ranges.size <= BackupByteDiff.MAX_RANGES)
+        assertEquals(BackupByteDiff.MAX_RANGES, diff.ranges.size)
         assertTrue(diff.truncated)
+        assertEquals(128L, diff.comparedBytes)
         assertTrue(diff.ranges.first().leftHex.isNotEmpty())
     }
 
