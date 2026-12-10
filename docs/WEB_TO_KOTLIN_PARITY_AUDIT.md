@@ -334,3 +334,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] ZIP export now receives the scanner's captured resources, network log, skipped-resource reasons and device identity metadata; authentication redaction and archive verification remain in the exporter.
 - [x] Added a scanner test proving that a manual stop leaves the remaining queue resumable.
 - [ ] Verify the full research route and stop/export path in Android CI; live router execution remains untested.
+
+
+- Research explorer follow-up: ported the web screen's three-way API / HTML-JS / function-catalog tabs, cross-field search, API availability filters, full filtered result lists, response-field/method evidence, truncation indicators, and one-tap API-path copy.
