@@ -206,6 +206,19 @@ class Wave2SignalMonitorUnitTest {
     }
 
     @Test
+    fun `codec trims decoded text fields like web history codec`() {
+        val line = listOf(
+            "1000", "", "", "", "", "", "",
+            "  LTE  ", " Band 3 ", "", "", "", "", "",
+            " connected ", "1"
+        ).joinToString("|")
+        val decoded = SignalHistoryCodec.decode(line).single()
+        assertEquals("LTE", decoded.networkType)
+        assertEquals("Band 3", decoded.band)
+        assertEquals("connected", decoded.connectionStatus)
+    }
+
+    @Test
     fun `codec skips broken lines`() {
         assertTrue(SignalHistoryCodec.decode("broken\n|\n").isEmpty())
     }
