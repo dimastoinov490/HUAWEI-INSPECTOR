@@ -262,3 +262,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Empty 2xx payloads remain errors, matching the web `isSuccessfulPayload` check.
 - [x] Added regression tests for non-empty HTML and empty HTTP 200 responses.
 - [ ] Verify API discovery tests in CI.
+
+
+## Migration progress — 2026-12-10 (backup byte-diff limit parity)
+
+- [x] Found a real edge-case mismatch in streamed backup comparison: Kotlin discarded an entire read buffer when it crossed the scan limit, while web compares bytes up to the exact limit.
+- [x] Corrected Kotlin to compare the allowed prefix of the final buffer and report the exact compared-byte count.
+- [x] Corrected the equality verdict so a truncated comparison can never claim that the full files are equal, even when the scanned prefixes match.
+- [x] Updated the regression test and added a same-prefix/different-unread-tail fixture.
+- [ ] Verify the backup comparison suite in Android CI.
