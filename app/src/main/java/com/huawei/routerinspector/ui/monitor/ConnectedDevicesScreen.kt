@@ -64,6 +64,7 @@ fun ConnectedDevicesScreen(
     onRefresh: () -> Unit,
     onClearEvents: () -> Unit,
     onBack: () -> Unit,
+    onCopyMac: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -180,7 +181,7 @@ fun ConnectedDevicesScreen(
                                     modifier = Modifier.padding(vertical = 6.dp)
                                 )
                             }
-                            ClientRow(client, active = true)
+                            ClientRow(client, active = true, onCopyMac = onCopyMac)
                         }
                     }
                 }
@@ -211,7 +212,7 @@ fun ConnectedDevicesScreen(
                                     modifier = Modifier.padding(vertical = 6.dp)
                                 )
                             }
-                            ClientRow(client, active = false)
+                            ClientRow(client, active = false, onCopyMac = onCopyMac)
                         }
                     }
                 }
@@ -317,7 +318,11 @@ fun ConnectedDevicesScreen(
 }
 
 @Composable
-private fun ClientRow(client: ClientEntry, active: Boolean) {
+private fun ClientRow(
+    client: ClientEntry,
+    active: Boolean,
+    onCopyMac: (String) -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -334,11 +339,23 @@ private fun ClientRow(client: ClientEntry, active: Boolean) {
                 )
             }
         }
-        Text(
-            text = client.mac,
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = TextSecondary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = client.mac,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { onCopyMac(client.mac) },
+                modifier = Modifier.testTag("devices_copy_mac")
+            ) {
+                Text("Копировать MAC")
+            }
+        }
         Text(
             text = "IP: ${client.ipAddress ?: "неизвестен"} • Статус: ${client.statusText ?: "не указан"}",
             style = MaterialTheme.typography.bodySmall,
