@@ -539,4 +539,23 @@ class WebUiResearchScannerUnitTest {
         assertTrue(report.endpoints.any { it.path == "/api/wlan/basic-settings" })
         assertTrue(report.documents.any { it.path == "/config/global/config.xml" && it.kind == "XML" })
     }
+    @Test
+    fun `manual stop leaves the remaining research queue resumable`() = runTest {
+        lateinit var scanner: WebUiResearchScanner
+        scanner = WebUiResearchScanner(
+            fetch = {
+                scanner.stop()
+                html()
+            },
+            maxDocuments = 10,
+            maxEndpointProbes = 10
+        )
+
+        val report = scanner.start("http://192.168.8.1")
+
+        assertEquals(ResearchStatus.PAUSED_SESSION, report.status)
+        assertTrue(report.note.contains("остановлено пользователем", ignoreCase = true))
+        assertTrue(scanner.hasResumableSession())
+    }
+
 }
