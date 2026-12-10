@@ -1826,8 +1826,15 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         }
         val baseUrl = resolveActiveBaseUrl()
         viewModelScope.launch {
-            val log = controlRepository.fetchSystemLog(baseUrl) { authRepository.tryAutoRelogin() }
-            _controlState.update { it.copy(systemLog = log) }
+            _controlState.update { it.copy(isBusy = true, systemLog = null) }
+            try {
+                val log = controlRepository.fetchSystemLog(baseUrl) { authRepository.tryAutoRelogin() }
+                _controlState.update { it.copy(systemLog = log ?: "Системный журнал пуст или недоступен.") }
+            } catch (error: Exception) {
+                _controlState.update { it.copy(systemLog = "Не удалось загрузить системный журнал: ${error.message ?: "ошибка запроса"}") }
+            } finally {
+                _controlState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
