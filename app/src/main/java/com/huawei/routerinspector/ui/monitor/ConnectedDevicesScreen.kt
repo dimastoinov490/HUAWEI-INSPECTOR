@@ -65,6 +65,7 @@ fun ConnectedDevicesScreen(
     onClearEvents: () -> Unit,
     onBack: () -> Unit,
     onCopyMac: (String) -> Unit = {},
+    onOpenWifi: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalInspectorPalette.current
@@ -105,6 +106,9 @@ fun ConnectedDevicesScreen(
                 }
                 IconButton(onClick = onRefresh, modifier = Modifier.testTag("devices_refresh_button")) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Обновить", tint = CyanAccent)
+                }
+                TextButton(onClick = onOpenWifi, modifier = Modifier.testTag("devices_open_wifi_button")) {
+                    Text("Wi-Fi")
                 }
             }
         }
