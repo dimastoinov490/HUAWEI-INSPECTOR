@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -49,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -123,9 +125,71 @@ fun NetworkScreen(
     var idleMinutesDraft by remember(controlState.connectModeIdleMinutes) {
         mutableStateOf(controlState.connectModeIdleMinutes ?: 0)
     }
+    var pendingNetworkMode by remember { mutableStateOf<String?>(null) }
+    var showBandLockConfirm by remember { mutableStateOf(false) }
+    var showConnectModeConfirm by remember { mutableStateOf(false) }
     var showApnDialog by remember { mutableStateOf(false) }
     var showPlmnDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+
+    pendingNetworkMode?.let { requestedMode ->
+        AlertDialog(
+            onDismissRequest = { pendingNetworkMode = null },
+            title = { Text("Подтвердить смену режима сети") },
+            text = { Text("Роутер изменит режим мобильной сети на $requestedMode. Соединение может временно прерваться.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingNetworkMode = null
+                    onSetNetworkMode(requestedMode)
+                }) { Text("Подтвердить") }
+            },
+            dismissButton = { TextButton(onClick = { pendingNetworkMode = null }) { Text("Отмена") } }
+        )
+    }
+
+    if (showBandLockConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBandLockConfirm = false },
+            title = { Text("Подтвердить LTE Band Lock") },
+            text = {
+                Text(
+                    "Будет отправлена маска LTE: ${LteBandMask.calculate(selectedLteBands.toList())}. " +
+                        "Неверный выбор диапазонов может ухудшить или прервать связь."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBandLockConfirm = false
+                    onSetLteBandLock(
+                        controlState.networkModeCode ?: "03",
+                        controlState.networkBandHex,
+                        selectedLteBands.toList()
+                    )
+                }) { Text("Применить") }
+            },
+            dismissButton = { TextButton(onClick = { showBandLockConfirm = false }) { Text("Отмена") } }
+        )
+    }
+
+    if (showConnectModeConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConnectModeConfirm = false },
+            title = { Text("Подтвердить режим подключения") },
+            text = {
+                Text(
+                    "Автоподключение: ${if (autoConnectDraft) "включено" else "выключено"}. " +
+                        "Таймаут простоя: $idleMinutesDraft мин."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showConnectModeConfirm = false
+                    onSetConnectMode(autoConnectDraft, idleMinutesDraft)
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { showConnectModeConfirm = false }) { Text("Отмена") } }
+        )
+    }
 
     if (showPinDialog) {
         SimPinDialog(
@@ -441,7 +505,7 @@ fun NetworkScreen(
                             FilterChip(
                                 selected = isSelected,
                                 enabled = !controlState.isBusy,
-                                onClick = { onSetNetworkMode(code) },
+                                onClick = { pendingNetworkMode = code },
                                 label = {
                                     Text(
                                         text = label,
@@ -527,13 +591,7 @@ fun NetworkScreen(
                         }
                     }
                     Button(
-                        onClick = {
-                            onSetLteBandLock(
-                                controlState.networkModeCode ?: "03",
-                                controlState.networkBandHex,
-                                selectedLteBands.toList()
-                            )
-                        },
+                        onClick = { showBandLockConfirm = true },
                         enabled = !controlState.isBusy,
                         colors = ButtonDefaults.buttonColors(containerColor = PurpleAccent),
                         modifier = Modifier.fillMaxWidth().testTag("network_apply_lte_band_lock")
@@ -583,7 +641,7 @@ fun NetworkScreen(
                             }
                     }
                     Button(
-                        onClick = { onSetConnectMode(autoConnectDraft, idleMinutesDraft) },
+                        onClick = { showConnectModeConfirm = true },
                         enabled = !controlState.isBusy,
                         colors = ButtonDefaults.buttonColors(containerColor = BlueAccent),
                         modifier = Modifier.fillMaxWidth().testTag("network_save_connect_mode")
