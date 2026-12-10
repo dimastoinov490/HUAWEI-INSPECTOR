@@ -12,8 +12,26 @@ Result: **276 tests, 0 failures, 0 errors, 0 skipped.** Build `BUILD SUCCESSFUL`
 APK: `app/build/outputs/apk/debug/app-debug.apk`, 21 548 093 bytes,
 SHA-256 `dff8e4fda83bc53278c19ff9f12be0e5d9ac79bf6fce81093fe1cda3ec10fbff`.
 
-These numbers are from this branch and this machine. The GitHub Actions artifact is a separate
-build and has its own hash. See the branch run on GitHub for the artifact link.
+These numbers are from this branch and this machine.
+
+## 0. GitHub Actions and the CI APK
+
+| Item | Value |
+|---|---|
+| Workflow | `Build Debug APK` (`.github/workflows/build-apk.yml`) |
+| Run | `48597810883`, attempt 1 |
+| Commit | `e576d23` |
+| Result | success (tests and `assembleDebug`) |
+| Artifact | `Huawei-Router-Inspector-debug`, id `16428399153`, 20 422 430 bytes |
+| Artifact digest | `sha256:2d7272e85735fa8621fa2cfbd3ef9c491af6f5bb4ab38679613111e5e336049c` |
+| APK inside the artifact | 20 986 430 bytes, SHA-256 `bde23a50faf526b702ffa01b64c33d42c2c2a7f0e8e9aa1bfb8a53a0fe84db34` |
+
+Artifact link: `https://github.com/dimastoinov490/HUAWEI-INSPECTOR/actions/runs/48597810883`
+(Artifacts section of that run).
+
+The CI APK and the local APK have different sizes and hashes because they are two separate builds.
+A documentation-only commit after `e576d23` does not change the code, but a new CI run makes a new
+artifact with a new hash.
 
 ## 1. Tests added in this branch
 

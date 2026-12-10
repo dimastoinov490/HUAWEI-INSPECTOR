@@ -155,9 +155,13 @@ unknown. The app has no restore call and shows the reason. Details:
 | `:app:assembleDebug` | success |
 | APK size | 21 548 093 bytes |
 | APK SHA-256 | `dff8e4fda83bc53278c19ff9f12be0e5d9ac79bf6fce81093fe1cda3ec10fbff` |
-| GitHub Actions | builds `research/**`; result and artifact id are in the branch run |
+| GitHub Actions | run `48597810883` on commit `e576d23`: success |
+| CI artifact | `Huawei-Router-Inspector-debug`, id `16428399153` |
+| CI APK | 20 986 430 bytes, SHA-256 `bde23a50faf526b702ffa01b64c33d42c2c2a7f0e8e9aa1bfb8a53a0fe84db34` |
 
-The APK hash above is the local build. A CI build produces a different file with a different hash.
+The first APK hash above is the local build. The CI build makes a different file, so it has a
+different hash; both hashes are given with their source. A later documentation-only commit starts a
+new run and a new artifact.
 
 ## 12. Checked on the real device
 
