@@ -354,3 +354,10 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Restored the web screen's `Повторить диагностику` action and wired it to the existing native diagnostics ViewModel method.
 - [x] Kept protocol selection, telemetry refresh interval, theme selection, saved-credential management, API diagnostics navigation and report copy actions.
 - [ ] Verify Settings UI and navigation tests in the latest Android workflow.
+
+
+## Migration progress — 2026-12-10 (Dashboard shortcut parity)
+
+- [x] Restored missing dashboard shortcuts for LTE monitor, connected clients, SMS (including unread count), WebUI research, network settings, router tools and device information.
+- [x] Wired every shortcut to the existing native navigation route; retained the Android dashboard's additional traffic, diagnostics and settings shortcuts.
+- [ ] Verify dashboard UI and route tests in Android CI.
