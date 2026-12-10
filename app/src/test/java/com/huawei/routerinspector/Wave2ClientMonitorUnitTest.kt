@@ -40,6 +40,8 @@ class Wave2ClientMonitorUnitTest {
     fun `mac address is normalised and invalid text is rejected`() {
         assertEquals("aa:bb:cc:dd:ee:ff", MacAddress.normalize("AA-BB-CC-DD-EE-FF"))
         assertEquals("aa:bb:cc:dd:ee:ff", MacAddress.normalize("aabb.ccdd.eeff"))
+        // Match the web codec: allowed A-Z characters outside A-F are discarded before length validation.
+        assertEquals("aa:bb:cc:dd:ee:ff", MacAddress.normalize("AA:BB:CC:DD:EE:FFG"))
         assertNull(MacAddress.normalize("not a mac"))
         assertNull(MacAddress.normalize("aa:bb:cc:dd:ee"))
         assertNull(MacAddress.normalize("00:00:00:00:00:00"))
