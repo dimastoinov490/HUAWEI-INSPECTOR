@@ -848,17 +848,21 @@ class RouterControlRepository(
         baseUrl: String,
         reloginProvider: (suspend () -> Boolean)? = null
     ): SecurityAndDhcpState {
-        val dhcp = safeFlatGet(baseUrl, "/api/dhcp/settings", reloginProvider)
-        val fw = safeFlatGet(baseUrl, "/api/security/firewall-switch", reloginProvider)
-        val dmz = safeFlatGet(baseUrl, "/api/security/dmz", reloginProvider)
-        val upnp = safeFlatGet(baseUrl, "/api/security/upnp", reloginProvider)
+        val (dhcp, fw, dmz, upnp) = coroutineScope {
+            listOf(
+                async { safeFlatGet(baseUrl, "/api/dhcp/settings", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/security/firewall-switch", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/security/dmz", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/security/upnp", reloginProvider) }
+            ).awaitAll()
+        }
         return SecurityAndDhcpState(
             dhcpEnabled = HiLinkControlParsers.parseFlag(dhcp["DhcpStatus"]),
-            dhcpStartIp = dhcp["DhcpStartIPAddress"]?.takeIf { it.isNotBlank() },
-            dhcpEndIp = dhcp["DhcpEndIPAddress"]?.takeIf { it.isNotBlank() },
+            dhcpStartIp = dhcp["DhcpStartIPAddress"]?.trim()?.takeIf { it.isNotEmpty() },
+            dhcpEndIp = dhcp["DhcpEndIPAddress"]?.trim()?.takeIf { it.isNotEmpty() },
             firewallEnabled = HiLinkControlParsers.parseFlag(fw["FirewallMainSwitch"] ?: fw["firewall_enable"]),
             dmzEnabled = HiLinkControlParsers.parseFlag(dmz["DmzStatus"]),
-            dmzIpAddress = dmz["DmzIPAddress"]?.takeIf { it.isNotBlank() },
+            dmzIpAddress = dmz["DmzIPAddress"]?.trim()?.takeIf { it.isNotEmpty() },
             upnpEnabled = HiLinkControlParsers.parseFlag(upnp["UpnpStatus"])
         )
     }
