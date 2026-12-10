@@ -152,3 +152,13 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Restored the fallback using the Android encrypted credential vault (Android Keystore), while keeping the active in-memory password first.
 - [x] Added tests for saved-vault fallback, active-password precedence and the no-credentials case.
 - [ ] Verify the expanded Android unit suite in CI.
+
+
+## Migration progress — 2026-12-10 (HiLink control parser parity)
+
+- [x] Compared all public helpers in web and Kotlin `HiLinkControlParsers`.
+- [x] Corrected Wi-Fi repeater alias fallback when the preferred XML field exists but is an empty string; the web implementation falls through to the next alias.
+- [x] Corrected empty SMS `BoxType` conversion to numeric zero and empty PLMN index conversion to null, matching JavaScript behavior.
+- [x] Made write-response API error extraction unconditional instead of depending on a prior flat-field parse.
+- [x] Added regression tests for Wi-Fi alias fallback, empty SMS box type and empty PLMN index.
+- [ ] Verify parser tests and all accumulated integration tests in the latest Android workflow.
