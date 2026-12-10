@@ -281,3 +281,11 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Follow-up byte-diff edge case: the range-cap path now counts only bytes actually examined before stopping, matching the web loop's exact `comparedBytes` value. The 64-range fixture asserts the precise stop offset.
+
+
+## Migration progress — 2026-12-10 (client MAC codec parity)
+
+- [x] Compared the web and native MAC normalizers, including ASCII filtering and the exact set of retained hexadecimal characters.
+- [x] Aligned Kotlin with the web rule that permitted non-hex ASCII letters are discarded before validating the 12 hexadecimal digits.
+- [x] Added a regression fixture for that edge case alongside existing separator and invalid-address tests.
+- [ ] Verify the client monitor tests in Android CI.
