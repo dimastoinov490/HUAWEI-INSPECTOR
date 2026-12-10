@@ -673,7 +673,8 @@ fun RouterInspectorApp(
                                     onRefresh = viewModel::runDiagnostics,
                                     onClearEvents = viewModel::clearClientMonitor,
                                     onBack = { navController.popBackStack() },
-                                    onCopyMac = { mac -> copyToClipboard("MAC-адрес", mac) }
+                                    onCopyMac = { mac -> copyToClipboard("MAC-адрес", mac) },
+                                    onOpenWifi = { navigateToTopLevel(ROUTE_WIFI) }
                                 )
                             }
                             composable(ROUTE_ROUTER_TOOLS) {
