@@ -113,7 +113,10 @@ fun ResearchScreen(
                 title = "Полное исследование",
                 subtitle = "Авторизованный обход страниц, скриптов и API роутера",
                 trailing = {
-                    TextButton(onClick = onBack) {
+                    TextButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("research_back_button")
+                    ) {
                         Text("Назад", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
