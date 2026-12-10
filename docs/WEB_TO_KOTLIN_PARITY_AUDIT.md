@@ -123,3 +123,14 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected two Wi-Fi parity test fixtures that contradicted the web source: unknown values are trimmed before writing, and a five-character WEP key is valid (the invalid fixture is now six characters). No production Wi-Fi behavior needed changing.
 - [ ] Re-run the Android workflow after these corrections and inspect all remaining failures. The previous run had five Robolectric class setup failures caused by Maven artifact download IOExceptions, separate from the two incorrect Wi-Fi assertions.
 - [ ] Continue full semantic audit of HiLink authentication/session handling, scanner/export, backup/NVRAM, firmware reporting and screen interactions.
+
+
+## Migration progress — 2026-12-10 (HiLink XML request-builder parity)
+
+- [x] Compared the web request-builder operations with the native Kotlin builder object.
+- [x] Corrected key-name preservation for router variants: firewall, WPS, NAT, SIP ALG, remote HTTPS, LED, connection mode and idle timeout now select the same existing field names as the web implementation.
+- [x] Corrected whitespace normalization for repeater MAC/security values, network band and handover priority. Kept the web behavior for non-empty whitespace-only repeater passwords.
+- [x] Matched the web builder's dynamic XML tag sanitization in multi-SSID requests.
+- [x] Added `HiLinkControlXmlBuildersParityTest.kt` with exact XML assertions for alias selection and value escaping/trimming.
+- [ ] CI for the latest builder/test changes is running; verify the Android unit suite and APK build before marking this group complete.
+- [ ] Continue auditing response parsers and screen-level state/confirmation flows. No live router write was issued.
