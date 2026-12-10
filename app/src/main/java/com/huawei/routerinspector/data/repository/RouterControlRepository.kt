@@ -64,9 +64,10 @@ class RouterControlRepository(
             HiLinkControlParsers.parseFlag(blk["WifiHide"] ?: blk["WifiBroadcast"])
         }
         val guestBlock = ssids.firstOrNull { it["Index"] == "1" }
-        val guestEnabled = if (guestBlock != null) {
-            HiLinkControlParsers.parseFlag(guestBlock["WifiEnable"])
-        } else {
+        val guestEnabledFromSsid = guestBlock?.let {
+            HiLinkControlParsers.parseFlag(it["WifiEnable"])
+        }
+        val guestEnabled = guestEnabledFromSsid ?: run {
             val guestFields = safeFlatGet(baseUrl, "/api/wlan/guestwifi", reloginProvider)
             HiLinkControlParsers.parseFlag(guestFields["WifiGuestEnable"] ?: guestFields["Enable"])
         }
