@@ -148,11 +148,10 @@ object BackupByteDiff {
                     val rightRead = rightStream.read(rightBuffer)
                     if (leftRead <= 0 && rightRead <= 0) break
                     val count = maxOf(leftRead, rightRead)
-                    if (offset + count > maxBytes) {
-                        truncated = true
-                        break
-                    }
-                    for (index in 0 until count) {
+                    val remaining = (maxBytes - offset).coerceAtLeast(0L)
+                    val comparedCount = minOf(count.toLong(), remaining).toInt()
+                    if (comparedCount < count) truncated = true
+                    for (index in 0 until comparedCount) {
                         val a = if (index < leftRead) leftBuffer[index].toInt() and 0xFF else -1
                         val b = if (index < rightRead) rightBuffer[index].toInt() and 0xFF else -1
                         if (a == b) {
@@ -174,9 +173,9 @@ object BackupByteDiff {
                             }
                         }
                     }
-                    compared += count
-                    offset += count
-                    if (leftRead <= 0 && rightRead <= 0) break
+                    compared += comparedCount
+                    offset += comparedCount
+                    if (truncated || leftRead <= 0 && rightRead <= 0) break
                 }
                 flush()
             }
@@ -186,7 +185,7 @@ object BackupByteDiff {
             ranges = ranges,
             identicalPrefix = ranges.isEmpty(),
             truncated = truncated,
-            equalFiles = equal
+            equalFiles = equal && !truncated
         )
     }
 }
