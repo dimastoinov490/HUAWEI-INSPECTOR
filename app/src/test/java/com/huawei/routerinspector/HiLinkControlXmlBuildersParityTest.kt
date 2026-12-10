@@ -77,9 +77,9 @@ class HiLinkControlXmlBuildersParityTest {
     @Test
     fun multi_basic_settings_sanitizes_dynamic_xml_tag_names() {
         val xml = HiLinkControlXmlBuilders.buildMultiBasicSettingsXml(
-            listOf(linkedMapOf("Wifi&Name" to "A&B"))
+            listOf(linkedMapOf("WifiИмя&Name" to "A&B"))
         )
         assertTrue(xml.contains("<WifiName>A&amp;B</WifiName>"))
-        assertTrue(!xml.contains("Wifi&Name"))
+        assertTrue(!xml.contains("WifiИмя&Name"))
     }
 }
