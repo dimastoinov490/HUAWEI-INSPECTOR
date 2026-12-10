@@ -464,7 +464,7 @@ object HiLinkControlXmlBuilders {
     fun buildNetModeXml(fields: Map<String, String>): String =
         HuaweiXmlCodec.buildRequestXml(fields)
 
-    fun buildNetModeXml(networkMode: String, networkBand: String?, lteBand: String): String =
+    fun buildNetModeXml(networkMode: String, networkBand: String?, lteBand: String = "7fffffffffffffff"): String =
         HuaweiXmlCodec.buildRequestXml(
             linkedMapOf(
                 "NetworkMode" to networkMode,
