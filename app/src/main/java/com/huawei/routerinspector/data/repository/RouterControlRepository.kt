@@ -31,6 +31,16 @@ class RouterControlRepository(
 
         val netModeFields = safeFlatGet(baseUrl, "/api/net/net-mode", reloginProvider)
         val modeCode = netModeFields["NetworkMode"]?.trim()?.takeIf { it.isNotEmpty() }
+        val netModeListFields = safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider)
+        val connectModeFields = safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider)
+        val connectModeFlag = HiLinkControlParsers.parseFlag(
+            connectModeFields["AutoConnect"] ?: connectModeFields["ConnectMode"] ?: connectModeFields["auto_connect"]
+        )
+        val idleTimeoutRaw = connectModeFields["IdleTime"] ?: connectModeFields["IdleTimeout"] ?: connectModeFields["idle_time"]
+        val ledFields = safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider)
+        val natFields = safeFlatGet(baseUrl, "/api/security/nat", reloginProvider)
+        val sipFields = safeFlatGet(baseUrl, "/api/security/sip", reloginProvider)
+        val httpsRemoteFields = safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider)
 
         val multiResp = client.authorizedGet(baseUrl, "/api/wlan/multi-basic-settings", reloginProvider)
         val ssids = if (multiResp.isSuccessfulPayload) {
@@ -84,15 +94,36 @@ class RouterControlRepository(
             AutoRebootSettings(
                 enabled = HiLinkControlParsers.parseFlag(timeRebootFields["TimeRebootSwitch"] ?: timeRebootFields["Enable"]) == true,
                 time = (timeRebootFields["RestartTime"] ?: timeRebootFields["Time"])?.trim()?.ifEmpty { "03:00" } ?: "03:00",
+                intervalDays = (timeRebootFields["Interval"] ?: timeRebootFields["Days"])
+                    ?.trim()?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                 supported = true
             )
         } else null
 
+        val ledEnabled = HiLinkControlParsers.parseFlag(
+            ledFields["LedEnable"] ?: ledFields["LedStatus"] ?: ledFields["Enable"]
+        )
+        val natType = (natFields["NatType"] ?: natFields["NATType"] ?: natFields["Type"])
+            ?.trim()?.takeIf { it.isNotEmpty() }
+        val sipAlgEnabled = HiLinkControlParsers.parseFlag(
+            sipFields["SipAlgEnable"] ?: sipFields["SipAlg"] ?: sipFields["Enable"]
+        )
+        val httpsRemoteEnabled = HiLinkControlParsers.parseFlag(
+            httpsRemoteFields["HttpsRemoteEnable"] ?: httpsRemoteFields["RemoteHttps"] ?: httpsRemoteFields["Enable"]
+        )
         val secState = fetchSecurityAndDhcp(baseUrl, reloginProvider)
 
         return RouterControlState(
             mobileDataEnabled = mobileData,
             networkModeCode = modeCode,
+            lteBandMask = netModeFields["LTEBand"]?.trim()?.takeIf { it.isNotEmpty() },
+            lteBandOptions = LteBandMask.decodeSelectedBands(netModeFields["LTEBand"]),
+            connectMode = connectModeFlag?.let { if (it) "1" else "0" },
+            idleTimeout = idleTimeoutRaw?.trim()?.takeIf { it.isNotEmpty() },
+            ledEnabled = ledEnabled,
+            natType = natType,
+            sipAlgEnabled = sipAlgEnabled,
+            httpsRemoteEnabled = httpsRemoteEnabled,
             guestWifiEnabled = guestEnabled,
             guestWifiDurationHours = guestHours,
             wifiPrimaryHidden = primaryHidden,
