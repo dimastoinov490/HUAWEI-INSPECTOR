@@ -361,3 +361,8 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Restored missing dashboard shortcuts for LTE monitor, connected clients, SMS (including unread count), WebUI research, network settings, router tools and device information.
 - [x] Wired every shortcut to the existing native navigation route; retained the Android dashboard's additional traffic, diagnostics and settings shortcuts.
 - [ ] Verify dashboard UI and route tests in Android CI.
+
+
+## Migration progress — 2026-12-10 (connected-client monitor reset parity)
+
+- [x] Corrected the client-history clear action to reset the full local monitor (known devices, active/inactive/unknown state, event history and counters), matching the web `clearClientMonitor` behavior rather than clearing only the event list.
