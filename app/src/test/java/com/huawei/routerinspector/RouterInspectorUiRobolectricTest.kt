@@ -419,6 +419,9 @@ class RouterInspectorUiRobolectricTest {
 
         var firewallEnabled: Boolean? = null
         var systemLogRequested = false
+        var selectedNatType: String? = null
+        var sipAlgValue: Boolean? = null
+        var httpsRemoteValue: Boolean? = null
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 HuaweiRouterInspectorTheme {
@@ -426,7 +429,10 @@ class RouterInspectorUiRobolectricTest {
                         snapshot = authSnapshot,
                         controlState = com.huawei.routerinspector.data.repository.RouterControlState(
                             securityAndDhcp = com.huawei.routerinspector.data.repository.SecurityAndDhcpState(firewallEnabled = true),
-                            systemLog = "router system log test"
+                            systemLog = "router system log test",
+                            natType = "0",
+                            sipAlgEnabled = true,
+                            httpsRemoteEnabled = true
                         ),
                         onRunPing = {},
                         onRunTraceroute = {},
@@ -435,6 +441,9 @@ class RouterInspectorUiRobolectricTest {
                         onSetFirewallEnabled = { firewallEnabled = it },
                         onSetDmzSettings = { _, _ -> },
                         onSetUpnpEnabled = {},
+                        onSetNatType = { selectedNatType = it },
+                        onSetSipAlg = { sipAlgValue = it },
+                        onSetHttpsRemote = { httpsRemoteValue = it },
                         onLoadSystemLog = { systemLogRequested = true },
                         onBack = {}
                     )
@@ -448,6 +457,21 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
         assertTrue(systemLogRequested)
         composeTestRule.onNodeWithTag("tools_system_log_content").assertExists()
+        composeTestRule.onNodeWithTag("router_tools_screen_list")
+            .performScrollToNode(hasTestTag("tools_nat_cone_chip"))
+        composeTestRule.onNodeWithTag("tools_nat_cone_chip").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("1", selectedNatType)
+        composeTestRule.onNodeWithTag("router_tools_screen_list")
+            .performScrollToNode(hasTestTag("tools_sip_alg_switch"))
+        composeTestRule.onNodeWithTag("tools_sip_alg_switch").performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(sipAlgValue ?: true)
+        composeTestRule.onNodeWithTag("router_tools_screen_list")
+            .performScrollToNode(hasTestTag("tools_https_remote_switch"))
+        composeTestRule.onNodeWithTag("tools_https_remote_switch").performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(httpsRemoteValue ?: true)
         composeTestRule.onNodeWithTag("router_tools_screen_list")
             .performScrollToNode(hasTestTag("tools_firewall_switch"))
         composeTestRule.onNodeWithTag("tools_firewall_switch").performClick()
