@@ -162,3 +162,12 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Made write-response API error extraction unconditional instead of depending on a prior flat-field parse.
 - [x] Added regression tests for Wi-Fi alias fallback, empty SMS box type and empty PLMN index.
 - [ ] Verify parser tests and all accumulated integration tests in the latest Android workflow.
+
+
+## Migration progress — 2026-12-10 (HiLink JSON payload parity)
+
+- [x] Compared the web JSON flattening and object-array behavior with the native Moshi-backed codec.
+- [x] Corrected Kotlin to retain scalar values nested in arrays, flatten nested objects using the same first-key-wins behavior, and handle root JSON arrays in flat-field parsing.
+- [x] Preserved string whitespace exactly as the web parser does; numeric formatting remains normalized to JavaScript-style integer text when integral.
+- [x] Added regression fixtures for nested objects, scalar arrays, root arrays and nested object-array entries.
+- [ ] Verify the full parser/authentication suite in CI.
