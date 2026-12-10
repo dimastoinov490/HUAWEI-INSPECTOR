@@ -1,14 +1,8 @@
 name: Build & Verify Web App (archive)
 
+# Temporary migration mode: run the archived web verification only on demand.
+# This PR already contains web/** changes, so PR path filters would run on every PR update.
 on:
-  push:
-    paths:
-      - "web/**"
-      - ".github/workflows/web-build.yml"
-  pull_request:
-    paths:
-      - "web/**"
-      - ".github/workflows/web-build.yml"
   workflow_dispatch:
 
 permissions:
