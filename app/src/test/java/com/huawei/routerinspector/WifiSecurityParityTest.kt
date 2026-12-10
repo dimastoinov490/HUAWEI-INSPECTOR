@@ -34,6 +34,10 @@ class WifiSecurityParityTest {
         assertTrue(WifiSecurity.wifiModeChoices("802.11ax").contains("802.11ax"))
     }
 
+    @Test fun eight_space_password_is_non_empty_and_valid_like_web() {
+        assertNull(WifiSecurity.passwordError(WifiSecurity.WPA2_PSK, "        "))
+    }
+
     @Test fun password_validation_matches_web() {
         assertNull(WifiSecurity.passwordError(WifiSecurity.WEP, "abcde"))
         assertNull(WifiSecurity.passwordError(WifiSecurity.WEP, "0123456789"))
