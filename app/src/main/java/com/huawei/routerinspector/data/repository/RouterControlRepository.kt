@@ -480,10 +480,48 @@ class RouterControlRepository(
         baseUrl: String,
         reloginProvider: (suspend () -> Boolean)? = null
     ): RouterActionResult {
-        val resp = client.authorizedGet(
-            baseUrl, "/api/online-update/check-new-version", reloginProvider, readTimeoutSeconds = 30L
+        // The E5576 WebUI triggers this action with an empty POST; GET is only a fallback
+        // for firmware that rejects POST with HTTP 405 or cannot be reached through that method.
+        var checkResp = client.authorizedPostXml(
+            baseUrl,
+            "/api/online-update/check-new-version",
+            "",
+            reloginProvider,
+            readTimeoutSeconds = 25L
         )
-        return HiLinkControlParsers.evaluateWriteResponse(resp, "Проверка обновлений выполнена")
+        if (!checkResp.reachable || checkResp.statusCode == 405) {
+            checkResp = client.authorizedGet(
+                baseUrl,
+                "/api/online-update/check-new-version",
+                reloginProvider,
+                readTimeoutSeconds = 25L
+            )
+        }
+
+        val apiCode = checkResp.apiError?.code
+        if (apiCode == "100002" || apiCode == "100003") {
+            val message = "Онлайн-обновление отключено оператором или не поддерживается этой прошивкой (код $apiCode)"
+            return RouterActionResult(false, message)
+        }
+        if (!checkResp.reachable || checkResp.apiError != null || checkResp.statusCode !in 200..299) {
+            return HiLinkControlParsers.evaluateWriteResponse(checkResp, "Проверка обновлений выполнена")
+        }
+
+        var lastStatus: String? = null
+        repeat(3) { attempt ->
+            kotlinx.coroutines.delay(if (attempt == 0) 1_000L else 1_500L)
+            lastStatus = fetchOnlineUpdateStatus(baseUrl, reloginProvider)
+            if (!lastStatus.isNullOrBlank() &&
+                !lastStatus!!.contains("checking", ignoreCase = true) &&
+                !Regex("""10\\b""").containsMatchIn(lastStatus!!)
+            ) {
+                return@repeat
+            }
+        }
+        val message = lastStatus?.takeIf { it.isNotBlank() }
+            ?.let { "Статус обновления: $it" }
+            ?: "Проверка обновлений выполнена"
+        return RouterActionResult(true, message)
     }
 
     suspend fun fetchOnlineUpdateStatus(
