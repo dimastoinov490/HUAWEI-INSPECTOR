@@ -214,7 +214,10 @@ object HiLinkControlXmlBuilders {
             append("<Ssid>")
             block.forEach { (k, v) ->
                 if (k.isNotBlank()) {
-                    append("<$k>${HuaweiXmlCodec.escapeXml(v)}</$k>")
+                    // Match the web builder's sanitizeTagName before interpolating router fields.
+                    val safeTag = k.filter { it.isLetterOrDigit() || it == '_' || it == '-' || it == ':' }
+                    require(safeTag.isNotEmpty()) { "Invalid XML tag name" }
+                    append("<$safeTag>${HuaweiXmlCodec.escapeXml(v)}</$safeTag>")
                 }
             }
             append("</Ssid>")
@@ -243,12 +246,12 @@ object HiLinkControlXmlBuilders {
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?><request><AP>")
         append("<WifiSsid>${HuaweiXmlCodec.escapeXml(ssid)}</WifiSsid>")
         if (!mac.isNullOrBlank()) {
-            append("<WifiMac>${HuaweiXmlCodec.escapeXml(mac)}</WifiMac>")
+            append("<WifiMac>${HuaweiXmlCodec.escapeXml(mac.trim())}</WifiMac>")
         }
-        val auth = securityMode?.takeIf { it.isNotBlank() }
-            ?: if (password.isNullOrBlank()) "NONE" else "WPA2PSK"
+        val auth = securityMode?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (password.isNullOrEmpty()) "NONE" else "WPA2PSK"
         append("<WifiAuthmode>${HuaweiXmlCodec.escapeXml(auth)}</WifiAuthmode>")
-        if (!password.isNullOrBlank()) {
+        if (!password.isNullOrEmpty()) {
             append("<WifiWpapsk>${HuaweiXmlCodec.escapeXml(password)}</WifiWpapsk>")
         }
         append("<WifiStatus>1</WifiStatus>")
@@ -387,7 +390,6 @@ object HiLinkControlXmlBuilders {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
             when {
-                containsKey("FirewallMainSwitch") -> put("FirewallMainSwitch", flag)
                 containsKey("firewall_enable") -> put("firewall_enable", flag)
                 else -> put("FirewallMainSwitch", flag)
             }
@@ -429,11 +431,7 @@ object HiLinkControlXmlBuilders {
         val flag = if (enabled) "1" else "0"
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
-            when {
-                containsKey("WpsEnable") -> put("WpsEnable", flag)
-                containsKey("WPSEnable") -> put("WPSEnable", flag)
-                else -> put("WpsEnable", flag)
-            }
+            if (containsKey("WPSEnable")) put("WPSEnable", flag) else put("WpsEnable", flag)
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
@@ -479,9 +477,12 @@ object HiLinkControlXmlBuilders {
     ): String {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
-            put("AutoConnect", if (autoConnect) "1" else "0")
+            val flag = if (autoConnect) "1" else "0"
+            if (containsKey("ConnectMode") && !containsKey("AutoConnect")) put("ConnectMode", flag)
+            else put("AutoConnect", flag)
             if (idleTimeoutMinutes != null) {
-                put("IdleTime", idleTimeoutMinutes.toString())
+                if (containsKey("IdleTimeout") && !containsKey("IdleTime")) put("IdleTimeout", idleTimeoutMinutes.toString())
+                else put("IdleTime", idleTimeoutMinutes.toString())
             }
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
@@ -517,7 +518,8 @@ object HiLinkControlXmlBuilders {
     ): String {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
-            put("NatType", natType.trim())
+            if (containsKey("NATType") && !containsKey("NatType")) put("NATType", natType.trim())
+            else put("NatType", natType.trim())
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
@@ -528,7 +530,9 @@ object HiLinkControlXmlBuilders {
     ): String {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
-            put("SipAlgEnable", if (enabled) "1" else "0")
+            val flag = if (enabled) "1" else "0"
+            if (containsKey("SipAlg") && !containsKey("SipAlgEnable")) put("SipAlg", flag)
+            else put("SipAlgEnable", flag)
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
@@ -554,7 +558,9 @@ object HiLinkControlXmlBuilders {
     ): String {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
-            put("HttpsRemoteEnable", if (enabled) "1" else "0")
+            val flag = if (enabled) "1" else "0"
+            if (containsKey("RemoteHttps") && !containsKey("HttpsRemoteEnable")) put("RemoteHttps", flag)
+            else put("HttpsRemoteEnable", flag)
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
@@ -565,7 +571,9 @@ object HiLinkControlXmlBuilders {
     ): String {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
-            put("LedEnable", if (enabled) "1" else "0")
+            val flag = if (enabled) "1" else "0"
+            if (containsKey("LedStatus") && !containsKey("LedEnable")) put("LedStatus", flag)
+            else put("LedEnable", flag)
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
