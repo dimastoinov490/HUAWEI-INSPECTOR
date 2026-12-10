@@ -397,7 +397,7 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 - [x] Temporarily changed Android CI to `workflow_dispatch` only. Intermediate Kotlin commits no longer launch a full Android build automatically; the full unit-test + APK workflow remains available for deliberate batch verification.
 - [x] Added Android build concurrency so a newer manually started build supersedes an older run for the same ref.
-- [x] Kept the web archive workflow separate; it remains path-filtered to `web/**` and its own workflow definition.
+- [x] Kept the web archive workflow separate and temporarily switched it to manual `workflow_dispatch` only. The PR already contains `web/**` changes, so PR path filters would otherwise rerun it on every PR update.
 - [x] Added `.github/workflows/cleanup-old-runs.yml`. Default mode is report-only; deletion requires selecting `delete` and entering `DELETE`. It preserves the newest configurable number of failed/cancelled runs per workflow (default 2), and does not touch source files, branches or commits.
 - [x] Corrected dashboard route references to the existing `ROUTE_DEVICES` and `ROUTE_ROUTER_TOOLS` constants.
 - [x] Moved system-log content into a `LazyColumn` item so Compose UI calls are emitted from a valid composable scope.
