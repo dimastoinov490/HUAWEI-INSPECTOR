@@ -171,3 +171,13 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Preserved string whitespace exactly as the web parser does; numeric formatting remains normalized to JavaScript-style integer text when integral.
 - [x] Added regression fixtures for nested objects, scalar arrays, root arrays and nested object-array entries.
 - [ ] Verify the full parser/authentication suite in CI.
+
+
+## Migration progress — 2026-12-10 (Huawei API error classification parity)
+
+- [x] Corrected a semantic mismatch: CSRF errors 125001/125003 are no longer classified as expired sessions; session expiry remains limited to 125002/125004.
+- [x] Restored the web classification of 108003 as an authentication-required condition.
+- [x] Preserved positive `waitTime` as a throttle hint even when the error is not a true lockout; only 108007 sets the lockout flag.
+- [x] Added fallback handling for a generic JSON `code` field and ported the web mappings for Wi-Fi, SIM, SMS, repeater and related errors.
+- [x] Added regression tests for CSRF/session separation, 108003, throttle hints and generic JSON code fields.
+- [ ] Verify the expanded error/parser suite in CI.
