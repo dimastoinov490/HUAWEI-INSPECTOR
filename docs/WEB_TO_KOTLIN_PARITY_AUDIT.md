@@ -239,3 +239,11 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Kept the native 64 MiB streamed import and full private-file persistence, which are more suitable for Android than the web's 256 KiB localStorage blob threshold.
 - [x] Added tests for newest-30 retention and deleting both payload and metadata.
 - [ ] Verify tests in Android CI.
+
+
+## Migration progress — 2026-12-10 (API discovery unauthenticated probe parity)
+
+- [x] Compared web and Kotlin API discovery endpoint policies.
+- [x] Corrected a missed web exception: `/api/device/information` is now passively probed while unauthenticated, matching the web service; other authenticated endpoints remain unqueried until login.
+- [x] Kept the native-only `manualOnly` safety classification for endpoints whose request semantics are not established.
+- [ ] Verify the API discovery suite in CI.
