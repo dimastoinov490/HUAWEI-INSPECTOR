@@ -369,3 +369,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Connected-device screen follow-up: restored one-tap copy of each active or known client's MAC address, matching the web screen, and wired it to the Android clipboard.
+
+
+- Connected-device navigation follow-up: added the web screen's direct Wi-Fi settings shortcut alongside refresh, back, and per-client MAC copy.
