@@ -465,7 +465,7 @@ object HiLinkControlXmlBuilders {
         HuaweiXmlCodec.buildRequestXml(
             linkedMapOf(
                 "NetworkMode" to networkMode,
-                "NetworkBand" to (networkBand?.takeIf { it.isNotBlank() } ?: "3FFFFFFF"),
+                "NetworkBand" to (networkBand?.trim()?.takeIf { it.isNotEmpty() } ?: "3FFFFFFF"),
                 "LTEBand" to lteBand
             )
         )
@@ -496,7 +496,7 @@ object HiLinkControlXmlBuilders {
         val fields = linkedMapOf<String, String>().apply {
             putAll(existingFields)
             put("HandoverEnable", if (enabled) "1" else "0")
-            if (!priority.isNullOrBlank()) put("Priority", priority)
+            if (!priority.isNullOrBlank()) put("Priority", priority.trim())
         }
         return HuaweiXmlCodec.buildRequestXml(fields)
     }
