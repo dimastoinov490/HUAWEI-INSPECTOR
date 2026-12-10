@@ -516,16 +516,18 @@ fun RouterToolsScreen(
         }
 
                 controlState.systemLog?.takeIf { it.isNotBlank() }?.let { log ->
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = log,
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        maxLines = 120,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tools_system_log_content")
-                    )
+                    item {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = log,
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            maxLines = 120,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("tools_system_log_content")
+                        )
+                    }
                 }
         // DMZ Settings Card
         item {
