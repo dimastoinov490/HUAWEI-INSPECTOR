@@ -918,4 +918,29 @@ class HuaweiHiLinkIntegrationUnitTest {
         exchange.sendResponseHeaders(code, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }
+
+    @Test
+    fun `state login accepts legacy case aliases for first login and RSA padding`() = runTest {
+        val aliasServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        aliasServer.createContext("/api/user/state-login") { exchange ->
+            respond(
+                exchange,
+                200,
+                "application/xml",
+                "<response><State>1</State><FirstLogin>1</FirstLogin><rsaPaddingType>2</rsaPaddingType></response>"
+            )
+        }
+        aliasServer.start()
+        try {
+            val session = HuaweiSessionManager(InMemoryCredentialVault())
+            val client = HuaweiHiLinkClient(session)
+            val state = client.getLoginState("http://127.0.0.1:${aliasServer.address.port}")
+
+            assertEquals(1, state.firstLogin)
+            assertEquals(2, state.rsaPaddingType)
+        } finally {
+            aliasServer.stop(0)
+        }
+    }
+
 }
