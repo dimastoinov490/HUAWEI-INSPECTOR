@@ -52,7 +52,8 @@ class FirmwareAnalyzer(
 
         if (size > maxAnalysisBytes) {
             return FirmwareAnalysisResult(
-                file = file,
+                // Match the web analyzer: an oversized file is explicitly marked as partial.
+                file = file.copy(analyzedFully = false),
                 packageInfo = null,
                 verdict = FirmwareVerdict.UNKNOWN,
                 verdictReason = "Файл больше $maxAnalysisBytes байт. Разбор не выполнен.",
@@ -65,7 +66,10 @@ class FirmwareAnalyzer(
                     )
                 ),
                 warnings = listOf("Увеличьте лимит только после проверки размера файла вручную."),
-                error = "Файл слишком большой для разбора."
+                error = "Файл слишком большой для разбора.",
+                status = FirmwareCompatibilityStatus.INSUFFICIENT_DATA,
+                signatures = emptyList(),
+                sizeKnownFromMetadata = true
             )
         }
 
