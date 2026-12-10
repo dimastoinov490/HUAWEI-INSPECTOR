@@ -1,17 +1,16 @@
 name: Build Debug APK
 
+# Temporary migration mode: builds are started manually after a batch of Kotlin changes.
+# Re-enable pull_request after the migration reaches the final verification stage.
 on:
-  push:
-    branches:
-      - main
-      - master
-      - 'feature/**'
-      - 'research/**'
-  pull_request:
-    branches:
-      - main
-      - master
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-debug-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-debug:
@@ -53,11 +52,6 @@ jobs:
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
 
-      # A debug keystore generated inside the runner disappears with the runner, so every run
-      # produced a different signing certificate. The key is now restored from (in order):
-      #   1. the DEBUG_KEYSTORE_BASE64 repository secret (not stored in the repo);
-      #   2. an existing committed/restored debug.keystore;
-      #   3. a persistent Actions cache, so even the first generated key is reused later.
       - name: Restore persistent debug keystore
         uses: actions/cache@v4
         with:
@@ -72,17 +66,13 @@ jobs:
           mkdir -p .android-keystore
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > .android-keystore/debug.keystore
-            echo "Keystore restored from DEBUG_KEYSTORE_BASE64 secret"
           elif [ -s debug.keystore ]; then
             cp debug.keystore .android-keystore/debug.keystore
-            echo "Keystore restored from the repository/workspace"
           elif [ -s debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > .android-keystore/debug.keystore
-            echo "Keystore restored from debug.keystore.base64"
           elif [ -s .android-keystore/debug.keystore ]; then
-            echo "Keystore restored from the Actions cache"
+            echo "Keystore restored from Actions cache"
           else
-            echo "::warning::No persisted debug keystore found; generating one. Add the DEBUG_KEYSTORE_BASE64 secret to keep the APK signature stable across cache evictions."
             keytool -genkeypair -noprompt \
               -keystore .android-keystore/debug.keystore \
               -storepass android \
@@ -94,8 +84,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           cp .android-keystore/debug.keystore debug.keystore
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey \
-            | grep -E "Alias name|SHA256:" || true
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
 
       - name: Run Unit Tests & Assemble Debug APK
@@ -108,7 +96,6 @@ jobs:
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-
           if [ ! -s "$APK_PATH" ]; then
             echo "::error::Debug APK was not produced at $APK_PATH"
             exit 1
