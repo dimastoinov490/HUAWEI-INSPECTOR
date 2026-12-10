@@ -29,33 +29,53 @@ class RouterControlRepository(
     ): RouterControlState {
         if (!isAuthenticated) return RouterControlState()
 
-        val dataSwitchFields = safeFlatGet(baseUrl, "/api/dialup/mobile-dataswitch", reloginProvider)
-        val mobileData = HiLinkControlParsers.parseFlag(dataSwitchFields["dataswitch"])
-
-        val netModeFields = safeFlatGet(baseUrl, "/api/net/net-mode", reloginProvider)
-        val modeCode = netModeFields["NetworkMode"]?.trim()?.takeIf { it.isNotEmpty() }
-        val refreshFields = coroutineScope {
-            listOf(
-                async { safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider) },
-                async { safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider) },
-                async { safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider) },
-                async { safeFlatGet(baseUrl, "/api/security/nat", reloginProvider) },
-                async { safeFlatGet(baseUrl, "/api/security/sip", reloginProvider) },
-                async { safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider) }
-            ).awaitAll()
+        // The web implementation refreshes these independent endpoints together with Promise.all.
+        // Keep the same bounded concurrency shape on Android to avoid a long serial startup refresh.
+        val (refreshFields, multiResp, secState) = coroutineScope {
+            val mapFields = async {
+                listOf(
+                    async { safeFlatGet(baseUrl, "/api/dialup/mobile-dataswitch", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/net/net-mode", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/wlan/guesttime-setting", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/wlan/multi-security-settings-ex", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/wlan/security-settings", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/wlan/wps-switch", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/monitoring/start_date", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/diagnosis/time_reboot", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/security/nat", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/security/sip", reloginProvider) },
+                    async { safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider) }
+                ).awaitAll()
+            }
+            val multi = async {
+                client.authorizedGet(baseUrl, "/api/wlan/multi-basic-settings", reloginProvider)
+            }
+            val security = async { fetchSecurityAndDhcp(baseUrl, reloginProvider) }
+            Triple(mapFields.await(), multi.await(), security.await())
         }
-        val netModeListFields = refreshFields[0]
-        val connectModeFields = refreshFields[1]
-        val ledFields = refreshFields[2]
-        val natFields = refreshFields[3]
-        val sipFields = refreshFields[4]
-        val httpsRemoteFields = refreshFields[5]
+        val dataSwitchFields = refreshFields[0]
+        val netModeFields = refreshFields[1]
+        val netModeListFields = refreshFields[2]
+        val connectModeFields = refreshFields[3]
+        val guestTimeFields = refreshFields[4]
+        val securityFieldsRaw = refreshFields[5]
+        val secFallbackFields = refreshFields[6]
+        val wpsFields = refreshFields[7]
+        val startDateFields = refreshFields[8]
+        val timeRebootFields = refreshFields[9]
+        val ledFields = refreshFields[10]
+        val natFields = refreshFields[11]
+        val sipFields = refreshFields[12]
+        val httpsRemoteFields = refreshFields[13]
+        val mobileData = HiLinkControlParsers.parseFlag(dataSwitchFields["dataswitch"])
+        val modeCode = netModeFields["NetworkMode"]?.trim()?.takeIf { it.isNotEmpty() }
         val connectModeFlag = HiLinkControlParsers.parseFlag(
             connectModeFields["AutoConnect"] ?: connectModeFields["ConnectMode"] ?: connectModeFields["auto_connect"]
         )
         val idleTimeoutRaw = connectModeFields["IdleTime"] ?: connectModeFields["IdleTimeout"] ?: connectModeFields["idle_time"]
-
-        val multiResp = client.authorizedGet(baseUrl, "/api/wlan/multi-basic-settings", reloginProvider)
         val ssids = if (multiResp.isSuccessfulPayload) {
             HuaweiPayloadParser.parseXmlRepeatedBlocks(multiResp.body, "Ssid")
         } else emptyList()
@@ -72,13 +92,10 @@ class RouterControlRepository(
             HiLinkControlParsers.parseFlag(guestFields["WifiGuestEnable"] ?: guestFields["Enable"])
         }
 
-        val guestTimeFields = safeFlatGet(baseUrl, "/api/wlan/guesttime-setting", reloginProvider)
         val guestHours = (guestTimeFields["Duration"] ?: guestTimeFields["WifiGuestTime"] ?: guestTimeFields["guesttime"])
             ?.trim()?.toIntOrNull()
 
-        val securityFields = safeFlatGet(baseUrl, "/api/wlan/multi-security-settings-ex", reloginProvider)
-            .ifEmpty { safeFlatGet(baseUrl, "/api/wlan/security-settings", reloginProvider) }
-        val wpsFields = safeFlatGet(baseUrl, "/api/wlan/wps-switch", reloginProvider)
+        val securityFields = securityFieldsRaw.ifEmpty { secFallbackFields }
         val wifiConfig = if (primaryBlock != null || securityFields.isNotEmpty()) {
             WifiConfigDetails(
                 ssid = primaryBlock?.get("WifiSsid")?.takeIf { it.isNotBlank() },
@@ -93,7 +110,6 @@ class RouterControlRepository(
             )
         } else null
 
-        val startDateFields = safeFlatGet(baseUrl, "/api/monitoring/start_date", reloginProvider)
         val trafficSettings = if (startDateFields.isNotEmpty()) {
             TrafficLimitSettings(
                 startDay = startDateFields["StartDay"]?.trim()?.toIntOrNull()?.takeIf { it != 0 } ?: 1,
@@ -103,7 +119,6 @@ class RouterControlRepository(
             )
         } else null
 
-        val timeRebootFields = safeFlatGet(baseUrl, "/api/diagnosis/time_reboot", reloginProvider)
         val autoReboot = if (timeRebootFields.isNotEmpty()) {
             AutoRebootSettings(
                 enabled = HiLinkControlParsers.parseFlag(timeRebootFields["TimeRebootSwitch"] ?: timeRebootFields["Enable"]) == true,
@@ -125,8 +140,6 @@ class RouterControlRepository(
         val httpsRemoteEnabled = HiLinkControlParsers.parseFlag(
             httpsRemoteFields["HttpsRemoteEnable"] ?: httpsRemoteFields["RemoteHttps"] ?: httpsRemoteFields["Enable"]
         )
-        val secState = fetchSecurityAndDhcp(baseUrl, reloginProvider)
-
         return RouterControlState(
             mobileDataEnabled = mobileData,
             networkModeCode = modeCode,
