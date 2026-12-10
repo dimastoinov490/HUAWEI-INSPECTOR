@@ -734,6 +734,7 @@ fun RouterInspectorApp(
                                     onClearSavedClick = viewModel::clearSavedCredentials,
                                     onRefreshIntervalSelected = viewModel::setRefreshInterval,
                                     onThemeStyleSelected = viewModel::setThemeStyle,
+                                    onRunDiagnostics = viewModel::runDiagnostics,
                                     onOpenApiDiagnostics = {
                                         navController.popBackStack()
                                         navController.navigate(ROUTE_DIAGNOSTICS)
