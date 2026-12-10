@@ -1430,11 +1430,17 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                         )
                     },
                     report = report,
-                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION,
+                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION &&
+                        !report.note.contains("остановлено пользователем", ignoreCase = true),
                     message = report.note
                 )
             }
         }
+    }
+
+    /** Requests a graceful stop after the currently running read-only request. */
+    fun stopResearch() {
+        fullResearchScanner?.stop()
     }
 
     /** Resumes the same scanner queue after the user restores the router session. */
