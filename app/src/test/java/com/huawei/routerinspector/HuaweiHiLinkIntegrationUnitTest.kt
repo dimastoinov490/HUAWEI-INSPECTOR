@@ -815,6 +815,35 @@ class HuaweiHiLinkIntegrationUnitTest {
         assertTrue(v.isNullOrBlank())
     }
 
+    @Test
+    fun `home scram detector matches web key substring and cookie session profile`() = runTest {
+        val homeServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val homeBase = "http://127.0.0.1:${homeServer.address.port}"
+        homeServer.createContext("/api/user/state-login") { ex ->
+            respond(ex, 200, "application/xml", "<error><code>100002</code><message/></error>")
+        }
+        homeServer.createContext("/api/global/module-switch") { ex ->
+            respond(ex, 200, "application/json", """{"prefix_supportScramLoginSwitch_suffix":"true"}""")
+        }
+        homeServer.createContext("/api/system/deviceinfo") { ex ->
+            respond(ex, 200, "application/json", """{"DeviceName":"Huawei"}""")
+        }
+        homeServer.start()
+        try {
+            val detector = HuaweiRouterDetector(
+                HuaweiHiLinkClient(HuaweiSessionManager(InMemoryCredentialVault()))
+            )
+            val detected = detector.detect(homeBase)
+            assertEquals(AuthMode.SCRAM_HOME, detected.authMode)
+            assertEquals(AuthFamily.HOME, detected.family)
+            assertEquals(AuthProtocolKind.HOME_SCRAM_JSON, detected.profile.protocolKind)
+            assertTrue(detected.profile.cookieBasedSession)
+            assertFalse(detected.profile.usernameRequired)
+        } finally {
+            homeServer.stop(0)
+        }
+    }
+
     private fun respond(exchange: com.sun.net.httpserver.HttpExchange, code: Int, contentType: String, body: String) {
         val bytes = body.toByteArray(Charsets.UTF_8)
         exchange.responseHeaders.add("Content-Type", "$contentType; charset=utf-8")
