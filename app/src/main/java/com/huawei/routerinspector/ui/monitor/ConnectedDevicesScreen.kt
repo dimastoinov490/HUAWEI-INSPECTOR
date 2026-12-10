@@ -351,7 +351,7 @@ private fun ClientRow(
             )
             TextButton(
                 onClick = { onCopyMac(client.mac) },
-                modifier = Modifier.testTag("devices_copy_mac")
+                modifier = Modifier.testTag("devices_copy_mac_${client.mac}")
             ) {
                 Text("Копировать MAC")
             }
