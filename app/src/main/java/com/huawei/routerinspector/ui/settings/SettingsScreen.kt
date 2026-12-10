@@ -90,6 +90,7 @@ fun SettingsScreen(
     onClearSavedClick: () -> Unit,
     onRefreshIntervalSelected: (RefreshIntervalOption) -> Unit,
     onThemeStyleSelected: (ThemeStyleOption) -> Unit,
+    onRunDiagnostics: () -> Unit,
     onOpenApiDiagnostics: () -> Unit,
     onCopyReport: () -> Unit,
     onBack: () -> Unit,
@@ -179,6 +180,15 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    SuggestionChip(
+                        onClick = { onApplyPreset("192.168.1.1") },
+                        label = { Text("192.168.1.1") },
+                        modifier = Modifier.testTag("settings_host_preset_192_168_1_1"),
+                        colors = SuggestionChipDefaults.suggestionChipColors(
+                            containerColor = palette.secondarySurface,
+                            labelColor = CyanAccent
+                        )
+                    )
                     SuggestionChip(
                         onClick = { onApplyPreset("192.168.8.1") },
                         label = { Text(stringResource(R.string.label_default_ip_chip)) },
@@ -315,6 +325,24 @@ fun SettingsScreen(
                 KeyValueRow("Режим Read-Only", "Активен (без записи настроек)")
 
                 Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onRunDiagnostics,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_run_diagnostics_button"),
+                    shape = TileShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CyanAccent,
+                        contentColor = TextPrimary
+                    )
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Повторить диагностику")
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
                 Button(
                     onClick = onOpenApiDiagnostics,
                     modifier = Modifier
