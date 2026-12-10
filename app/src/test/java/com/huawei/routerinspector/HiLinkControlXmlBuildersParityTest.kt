@@ -49,6 +49,18 @@ class HiLinkControlXmlBuildersParityTest {
     }
 
     @Test
+    fun network_and_handover_builders_trim_values_like_web() {
+        assertEquals(
+            prefix + "<NetworkMode>03</NetworkMode><NetworkBand>7</NetworkBand><LTEBand>800</LTEBand>" + suffix,
+            HiLinkControlXmlBuilders.buildNetModeXml("03", " 7 ", "800")
+        )
+        assertEquals(
+            prefix + "<HandoverEnable>1</HandoverEnable><Priority>LTE</Priority>" + suffix,
+            HiLinkControlXmlBuilders.buildHandoverSettingXml(true, " LTE ")
+        )
+    }
+
+    @Test
     fun repeater_connect_trims_optional_router_fields_like_web() {
         val xml = HiLinkControlXmlBuilders.buildRepeaterConnectXml(
             ssid = " Guest ",
