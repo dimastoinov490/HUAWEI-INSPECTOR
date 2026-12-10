@@ -1,0 +1,91 @@
+# Web → Kotlin migration parity audit
+
+Date: 2026-12-10  
+Target branch: `migration/android-kotlin-preserve-web`  
+Reference implementation: `archive/web-version-2026-12-10`
+
+## Purpose
+
+This document is the working inventory for transferring the complete web implementation into the native Android/Kotlin application. The web implementation remains preserved under the archive branch and under `web/` in the migration branch. The Android application is the primary deliverable.
+
+A matching filename or method name is an inventory signal, not proof of equivalent behavior. Each item must be checked against source, tests, UI behavior and available device evidence before it is marked complete.
+
+## Repository inventory
+
+- Archived web implementation: 76 TypeScript/TSX source files, 17 screens, core modules for HiLink, router control, monitoring, scanner, firmware and backup.
+- Android implementation in the migration branch: 96 Kotlin production source files, native Jetpack Compose navigation and screens.
+- The web source tree is retained under `web/`; the archived reference is also preserved in `archive/web-version-2026-12-10`.
+
+## Native screen mapping
+
+| Web screen | Kotlin screen / route | Inventory |
+|---|---|---|
+| DashboardScreen | DashboardScreen / overview | Present |
+| DeviceScreen | DeviceScreen / device | Present |
+| NetworkScreen | NetworkScreen / network | Present |
+| WifiScreen | WifiScreen / wifi | Present |
+| WifiRepeaterScreen | WifiRepeaterScreen / wifi_repeater | Present |
+| TrafficScreen | TrafficScreen / traffic | Present |
+| LteMonitorScreen | LteMonitorScreen / lte_monitor | Present |
+| ConnectedDevicesScreen | ConnectedDevicesScreen / devices | Present |
+| SmsScreen | SmsScreen / sms | Present |
+| EventLogScreen | EventLogScreen / event_log | Present |
+| DiagnosticsScreen | DiagnosticsScreen / diagnostics | Present |
+| RouterToolsScreen | RouterToolsScreen / router_tools | Present |
+| ResearchScreen | ResearchScreen / research | Present |
+| FirmwareManagerScreen | FirmwareManagerScreen / firmware | Present |
+| BackupScreen | BackupScreen / backup | Present |
+| SettingsScreen | SettingsScreen / settings | Present |
+| MoreScreen | MoreScreen / more | Present |
+
+The screen inventory is complete by name and route. Visual and interaction parity still requires a screen-by-screen review.
+
+## Core module mapping
+
+| Web module | Kotlin implementation | Audit note |
+|---|---|---|
+| HuaweiHiLinkClient | hilink/HuaweiHiLinkClient.kt | Browser proxy replaced by native OkHttp transport; compare auth, cookies, CSRF, redirects, retries and response limits. |
+| HuaweiSessionManager | hilink/HuaweiSessionManager.kt | Native session/token state and credential vault. |
+| HuaweiScramSha256 | hilink/HuaweiScramSha256.kt | Native crypto implementation; preserve Huawei-specific HMAC ordering and bounds. |
+| HuaweiEnpCipher | hilink/HuaweiEnpCipher.kt | Native RSA block encryption. |
+| HuaweiErrorMapper / HuaweiPayloadParser / HuaweiXmlCodec | matching Kotlin classes | Compare malformed XML, repeated values, JSON payloads and error mapping. |
+| ApiDiscoveryService | hilink/ApiDiscoveryService.kt | Compare endpoint inventory, provenance and safe/manual-only classifications. |
+| RouterControlRepository | data/repository/RouterControlRepository.kt | Every named web repository operation has a Kotlin counterpart in the current source inventory. This is not yet proof that every request body and fallback is identical. |
+| HiLinkControlParsers | data/repository/HiLinkControlParsers.kt | Compare all parser fixtures and write-response classifications. |
+| HiLinkControlXmlBuilders | RouterControlRepository.kt and HuaweiXmlCodec.kt | There is no dedicated Kotlin builder file; XML construction is implemented in native repository methods. Golden request-body tests are required. |
+| WifiSecurity / LteBandMask | matching Kotlin objects | Compare aliases, unknown-value preservation, masks and validation. |
+| WebUiResearchScanner | scanner/WebUiResearchScanner.kt | Native GET-only scanner; audit traversal, blocked operations, truncation and skipped-resource accounting. |
+| ResearchPackageExporter | scanner/ResearchPackageExporter.kt | Native ZIP exporter; verify manifest, checksums, redaction and archive reopening. |
+| AuthMaterialFilter / SecretRedactor | matching Kotlin classes | Compare redaction fixtures and ensure secrets never enter logs or exports. |
+| FirmwareBinParser / FirmwareAnalyzer / FirmwareComparison / FirmwareCompatibility / FirmwareReport / FirmwareSignatures | matching Kotlin firmware package | Compare parsing offsets, CRC, signatures, compatibility verdicts, stream analysis and reports. |
+| BackupAcquisition / BackupComparison / BackupLibraryStore / BackupReport / NvramBackupAnalyzer | matching Kotlin backup package | Compare limits, hashes, CRC, entropy, strings, Base64 wrapper detection, TLV hypotheses, redaction and reports. |
+| ClientMonitor / TrafficMonitor / SignalHistory | matching Kotlin monitor package | Compare state transitions, sampling, persistence and chart data. |
+| AppStateContext / App.tsx / main.tsx | RouterInspectorViewModel / RouterNav / MainActivity | Native state and navigation replace React state and browser entry points. |
+| server.ts | Native OkHttp and local-host policy | The Express proxy is intentionally not copied into Android; its transport behavior must be represented natively. |
+| ui/theme/palette.ts | ui/theme/* and Compose palette | Native theme implementation; visual parity still requires comparison. |
+
+## Initial parity findings
+
+1. The 17 web screens have named native Kotlin screen counterparts and corresponding navigation routes.
+2. A method inventory of the web RouterControlRepository found no web operation missing by name from the Kotlin RouterControlRepository.
+3. The web-only files without a same-basename Kotlin file are composition/entry-point, state, palette, control-model and XML-builder modules. Their responsibilities have native equivalents or are implemented inline; the XML request builders need dedicated golden tests to prove parity.
+4. The native transport is deliberately different from the web transport: browser `fetch('/api/hilink/proxy')` is replaced by direct, local-network OkHttp requests. This is a platform adaptation, not a feature omission.
+5. The current Kotlin scanner/exporter source already contains resource truncation metadata, skipped-resource reasons, package-size limits, manifest/checksum generation and ZIP verification. These capabilities still need regression tests against the web behavior.
+6. The firmware and NVRAM packages have native counterparts, but their algorithms and edge cases must be compared using shared fixtures rather than relying on matching class names.
+
+## Required completion gates
+
+- [ ] Compare every web core module against its Kotlin counterpart, including constants, defaults, limits, validation, errors and fallback paths.
+- [ ] Port any behavior found only in the web implementation; do not replace a more complete Kotlin implementation with an older web version.
+- [ ] Add golden tests for all web XML request builders and compare exact serialized request bodies.
+- [ ] Add shared fixtures for HiLink XML/JSON parsing, repeated tags, SCRAM, ENP, Wi-Fi security and LTE masks.
+- [ ] Verify scanner safety: GET-only behavior, path-segment blocking, static-page exceptions, response-size limits, truncation metadata and explicit skip reasons.
+- [ ] Verify ZIP contents, path traversal rejection, redaction, manifest completeness, SHA-256 values and reopening of the generated archive.
+- [ ] Compare firmware parser/analyzer outputs and NVRAM analyzer outputs against the same synthetic fixtures in both implementations.
+- [ ] Compare all 17 screen interactions and state transitions. No router write, reset, reboot, backup trigger or firmware operation may run without explicit user confirmation.
+- [ ] Run the full Kotlin unit test suite and Android APK build; run the web build from `web/`.
+- [ ] Keep the web archive and `web/` source until the user accepts the completed migration.
+
+## Evidence limits
+
+No physical E5576-322 interaction is claimed by this audit. A successful build or fixture test proves code behavior in that environment only; it does not prove that an unconfirmed API write is accepted by the router. WPA3, firmware installation, backup restore and other unconfirmed operations must remain unavailable or explicitly marked unconfirmed until supported by device evidence.
