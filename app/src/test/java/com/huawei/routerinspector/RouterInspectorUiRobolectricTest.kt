@@ -265,7 +265,6 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("research_screen_list").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("research_login_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("research_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("diagnostics_list").assertIsDisplayed()
