@@ -1473,7 +1473,8 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                         queued = 0
                     ),
                     report = report,
-                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION,
+                    requiresLogin = report.status == ResearchStatus.PAUSED_SESSION &&
+                        !report.note.contains("остановлено пользователем", ignoreCase = true),
                     message = report.note
                 )
             }
