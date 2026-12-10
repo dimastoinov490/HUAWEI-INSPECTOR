@@ -1721,6 +1721,11 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             current.copy(
                 mobileDataEnabled = refreshed.mobileDataEnabled ?: current.mobileDataEnabled,
                 networkModeCode = refreshed.networkModeCode ?: current.networkModeCode,
+                networkBandHex = refreshed.networkBandHex ?: current.networkBandHex,
+                lteBandHex = refreshed.lteBandHex ?: current.lteBandHex,
+                networkModeList = refreshed.networkModeList.ifEmpty { current.networkModeList },
+                connectModeAuto = refreshed.connectModeAuto ?: current.connectModeAuto,
+                connectModeIdleMinutes = refreshed.connectModeIdleMinutes ?: current.connectModeIdleMinutes,
                 lteBandMask = refreshed.lteBandMask ?: current.lteBandMask,
                 lteBandOptions = refreshed.lteBandOptions.ifEmpty { current.lteBandOptions },
                 connectMode = refreshed.connectMode ?: current.connectMode,
