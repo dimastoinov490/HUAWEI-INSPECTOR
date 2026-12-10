@@ -34,17 +34,22 @@ class RouterControlRepository(
 
         val netModeFields = safeFlatGet(baseUrl, "/api/net/net-mode", reloginProvider)
         val modeCode = netModeFields["NetworkMode"]?.trim()?.takeIf { it.isNotEmpty() }
-        val (netModeListFields, connectModeFields, ledFields, natFields, sipFields, httpsRemoteFields) =
-            coroutineScope {
-                listOf(
-                    async { safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider) },
-                    async { safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider) },
-                    async { safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider) },
-                    async { safeFlatGet(baseUrl, "/api/security/nat", reloginProvider) },
-                    async { safeFlatGet(baseUrl, "/api/security/sip", reloginProvider) },
-                    async { safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider) }
-                ).awaitAll()
-            }
+        val refreshFields = coroutineScope {
+            listOf(
+                async { safeFlatGet(baseUrl, "/api/net/net-mode-list", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/dialup/connectmode", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/led/appctrlled", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/security/nat", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/security/sip", reloginProvider) },
+                async { safeFlatGet(baseUrl, "/api/security/https-remote", reloginProvider) }
+            ).awaitAll()
+        }
+        val netModeListFields = refreshFields[0]
+        val connectModeFields = refreshFields[1]
+        val ledFields = refreshFields[2]
+        val natFields = refreshFields[3]
+        val sipFields = refreshFields[4]
+        val httpsRemoteFields = refreshFields[5]
         val connectModeFlag = HiLinkControlParsers.parseFlag(
             connectModeFields["AutoConnect"] ?: connectModeFields["ConnectMode"] ?: connectModeFields["auto_connect"]
         )
