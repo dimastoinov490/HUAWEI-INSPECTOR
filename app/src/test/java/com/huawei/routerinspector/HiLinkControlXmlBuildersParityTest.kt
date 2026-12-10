@@ -107,10 +107,10 @@ class HiLinkControlXmlBuildersParityTest {
         assertEquals(
             prefix + "<Enable>1</Enable><Time>04:30</Time><Days>3</Days>" + suffix,
             HiLinkControlXmlBuilders.buildTimeRebootXml(
-                enabled = true,
-                time = "04:30",
-                intervalDays = 3,
-                existingFields = linkedMapOf("Enable" to "0", "Time" to "03:00", "Days" to "1")
+                true,
+                "04:30",
+                3,
+                linkedMapOf("Enable" to "0", "Time" to "03:00", "Days" to "1")
             )
         )
     }
