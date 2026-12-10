@@ -310,3 +310,10 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 
 
 - Security/DHCP refresh now also fetches DHCP, firewall, DMZ and UPnP concurrently, matching the web `Promise.all` call; returned DHCP/DMZ IP fields are trimmed before entering state.
+
+
+## Migration progress — 2026-12-10 (Huawei error-field precedence)
+
+- [x] Matched the web parser's first-truthy-field precedence for `errorCode`, `errcode` and `code`; an explicit `errorCode: "0"` is treated as success and is not overridden by a lower-priority field.
+- [x] Added a regression test for conflicting success/error fields.
+- [ ] Verify the updated error-mapper test in Android CI.
