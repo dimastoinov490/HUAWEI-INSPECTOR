@@ -116,6 +116,11 @@ class RouterControlRepository(
         return RouterControlState(
             mobileDataEnabled = mobileData,
             networkModeCode = modeCode,
+            networkBandHex = netModeFields["NetworkBand"]?.trim()?.takeIf { it.isNotEmpty() },
+            lteBandHex = netModeFields["LTEBand"]?.trim()?.takeIf { it.isNotEmpty() },
+            networkModeList = netModeListFields.map { (key, value) -> key to value },
+            connectModeAuto = connectModeFlag,
+            connectModeIdleMinutes = idleTimeoutRaw?.trim()?.toIntOrNull(),
             lteBandMask = netModeFields["LTEBand"]?.trim()?.takeIf { it.isNotEmpty() },
             lteBandOptions = LteBandMask.decodeSelectedBands(netModeFields["LTEBand"]),
             connectMode = connectModeFlag?.let { if (it) "1" else "0" },
