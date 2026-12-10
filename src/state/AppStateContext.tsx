@@ -45,6 +45,7 @@ import { SignalHistoryRecorder } from '../core/monitor/SignalHistory';
 import { LocalStorageTrafficHistoryStore, TrafficHistoryRecorder, type TrafficSample } from '../core/monitor/TrafficMonitor';
 import { RouterControlRepository } from '../core/repository/RouterControlRepository';
 import { RouterDiagnosticRepository } from '../core/repository/RouterDiagnosticRepository';
+import { LteBandMask } from '../core/repository/LteBandMask';
 import { type ResearchRunState } from '../core/scanner/ResearchModels';
 import { NetworkUtils } from '../core/utils/NetworkUtils';
 import { getPalette, type ThemePalette } from '../ui/theme/palette';
@@ -715,12 +716,10 @@ export const AppStateProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const setLteBandLock = useCallback(
     (networkMode: string, networkBand: string | null | undefined, bands: string[]) => {
-      return import('../core/repository/LteBandMask').then(({ LteBandMask }) => {
-        const maskHex = LteBandMask.calculate(bands);
-        return runAction(() =>
-          ctrlRepo.setLteBandLock(activeBaseUrl(), networkMode, networkBand, maskHex, reloginProvider)
-        );
-      });
+      const maskHex = LteBandMask.calculate(bands);
+      return runAction(() =>
+        ctrlRepo.setLteBandLock(activeBaseUrl(), networkMode, networkBand, maskHex, reloginProvider)
+      );
     },
     [activeBaseUrl, ctrlRepo, reloginProvider, runAction]
   );

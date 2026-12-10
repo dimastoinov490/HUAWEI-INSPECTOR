@@ -215,7 +215,13 @@ export const RouterLoginFormContent: React.FC<LoginFormProps> = ({
 
           <button
             type="submit"
-            disabled={isLoggingIn || isLockedOut || passwordInput.length === 0}
+            disabled={
+              isLoggingIn ||
+              isLockedOut ||
+              passwordInput.length === 0 ||
+              outsideLocalNetwork ||
+              Boolean(hostError)
+            }
             className="w-full h-11 rounded-xl font-semibold text-sm bg-[#22D3EE] text-[#060A1F] hover:brightness-110 disabled:bg-[#1A254D] disabled:text-[#6278A0] transition flex items-center justify-center gap-2"
           >
             {isLoggingIn
