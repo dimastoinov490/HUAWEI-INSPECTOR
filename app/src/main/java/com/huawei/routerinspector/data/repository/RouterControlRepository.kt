@@ -96,6 +96,7 @@ class RouterControlRepository(
             ?.trim()?.toIntOrNull()
 
         val securityFields = securityFieldsRaw.ifEmpty { secFallbackFields }
+        val wpsEnabled = HiLinkControlParsers.parseFlag(wpsFields["WpsEnable"] ?: wpsFields["WPSEnable"])
         val wifiConfig = if (primaryBlock != null || securityFields.isNotEmpty()) {
             WifiConfigDetails(
                 ssid = primaryBlock?.get("WifiSsid")?.takeIf { it.isNotBlank() },
@@ -106,7 +107,7 @@ class RouterControlRepository(
                 channel = securityFields["WifiChannel"]?.takeIf { it.isNotBlank() },
                 wifiMode = securityFields["WifiMode"]?.takeIf { it.isNotBlank() },
                 hidden = primaryHidden,
-                wpsEnabled = HiLinkControlParsers.parseFlag(wpsFields["WpsEnable"] ?: wpsFields["WPSEnable"])
+                wpsEnabled = wpsEnabled
             )
         } else null
 
@@ -160,7 +161,7 @@ class RouterControlRepository(
             guestWifiDurationHours = guestHours,
             wifiPrimaryHidden = primaryHidden,
             wifiConfig = wifiConfig,
-            wpsEnabled = wifiConfig?.wpsEnabled,
+            wpsEnabled = wpsEnabled,
             trafficSettings = trafficSettings,
             autoReboot = autoReboot,
             securityAndDhcp = secState
