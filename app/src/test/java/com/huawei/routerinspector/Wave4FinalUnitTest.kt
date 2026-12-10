@@ -209,7 +209,22 @@ class Wave4FinalUnitTest {
         )
 
         assertTrue(diff.truncated)
-        assertEquals(0L, diff.comparedBytes)
+        assertEquals(10L, diff.comparedBytes)
+        assertFalse(diff.equalFiles)
+    }
+
+    @Test
+    fun `equal prefix with an unread tail is not reported as equal files`() {
+        val left = ByteArray(20) { 7 }
+        val right = ByteArray(30) { 7 }
+        val diff = BackupByteDiff.compare(
+            ByteArrayInputStream(left),
+            ByteArrayInputStream(right),
+            maxBytes = 10
+        )
+        assertTrue(diff.truncated)
+        assertEquals(10L, diff.comparedBytes)
+        assertFalse(diff.equalFiles)
     }
 
     @Test
