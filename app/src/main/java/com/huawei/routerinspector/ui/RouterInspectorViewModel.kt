@@ -1721,6 +1721,14 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
             current.copy(
                 mobileDataEnabled = refreshed.mobileDataEnabled ?: current.mobileDataEnabled,
                 networkModeCode = refreshed.networkModeCode ?: current.networkModeCode,
+                lteBandMask = refreshed.lteBandMask ?: current.lteBandMask,
+                lteBandOptions = refreshed.lteBandOptions.ifEmpty { current.lteBandOptions },
+                connectMode = refreshed.connectMode ?: current.connectMode,
+                idleTimeout = refreshed.idleTimeout ?: current.idleTimeout,
+                ledEnabled = refreshed.ledEnabled ?: current.ledEnabled,
+                natType = refreshed.natType ?: current.natType,
+                sipAlgEnabled = refreshed.sipAlgEnabled ?: current.sipAlgEnabled,
+                httpsRemoteEnabled = refreshed.httpsRemoteEnabled ?: current.httpsRemoteEnabled,
                 guestWifiEnabled = refreshed.guestWifiEnabled ?: current.guestWifiEnabled,
                 guestWifiDurationHours = refreshed.guestWifiDurationHours ?: current.guestWifiDurationHours,
                 // Wi-Fi details were previously dropped here, so the editor lost SSID/security data.
