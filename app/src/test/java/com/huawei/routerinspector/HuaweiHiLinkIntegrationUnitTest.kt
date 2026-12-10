@@ -970,4 +970,26 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
     }
 
+
+    @Test
+    fun `token refresh reports success when an existing CSRF token survives endpoint failures`() = runTest {
+        val unavailableServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        unavailableServer.createContext("/") { exchange ->
+            respond(exchange, 404, "text/plain", "not found")
+        }
+        unavailableServer.start()
+        try {
+            val session = HuaweiSessionManager(InMemoryCredentialVault())
+            session.pushCsrfToken("already-issued-token")
+            val client = HuaweiHiLinkClient(session)
+
+            val refreshed = client.refreshTokens("http://127.0.0.1:${unavailableServer.address.port}")
+
+            assertTrue(refreshed)
+            assertEquals("already-issued-token", session.peekCsrfToken())
+        } finally {
+            unavailableServer.stop(0)
+        }
+    }
+
 }
