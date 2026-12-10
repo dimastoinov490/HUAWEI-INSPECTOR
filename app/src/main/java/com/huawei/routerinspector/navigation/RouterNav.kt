@@ -456,6 +456,8 @@ fun RouterInspectorApp(
                                     controlState = controlState,
                                     onToggleMobileData = viewModel::toggleMobileData,
                                     onSetNetworkMode = viewModel::setNetworkMode,
+                                    onSetLteBandLock = viewModel::setLteBandLock,
+                                    onSetConnectMode = viewModel::setConnectMode,
                                     onLoadApnProfiles = viewModel::loadApnProfiles,
                                     onSelectApnProfile = viewModel::setActiveApnProfile,
                                     onSearchPlmn = viewModel::searchPlmnList,
