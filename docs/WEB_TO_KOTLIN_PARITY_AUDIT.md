@@ -220,3 +220,8 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Updated ViewModel merging so the refreshed values are not discarded.
 - [ ] UI parity work remains: compare the Network screen and settings interactions and expose all restored controls with confirmation for writes.
 - [ ] Verify on CI; no live router was contacted.
+
+
+- [x] Ported the web Network screen's LTE Band Lock selector and Dial-Up auto-connect/idle-timeout controls into the native Compose Network screen.
+- [x] Wired both controls to the existing native repository/ViewModel write paths; successful writes now update the corresponding UI state. The actions are explicit button presses, not automatic writes.
+- [ ] Compare remaining Network screen sections and the other 16 screens for visual/interaction parity; this is not a claim that the whole UI migration is finished.
