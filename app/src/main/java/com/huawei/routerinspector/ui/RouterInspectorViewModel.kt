@@ -1416,7 +1416,13 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
         controlRepository.setLteBandLock(baseUrl, networkMode, networkBand, mask) { authRepository.tryAutoRelogin() }
             .also { res ->
                 if (res.success) {
-                    _controlState.update { it.copy(lteBandMask = mask, lteBandOptions = bands) }
+                    _controlState.update {
+                        it.copy(
+                            lteBandMask = mask,
+                            lteBandHex = mask,
+                            lteBandOptions = LteBandMask.decodeSelectedBands(mask)
+                        )
+                    }
                 }
             }
     }
@@ -1454,6 +1460,18 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
 
     fun setConnectMode(autoConnect: Boolean, idleTimeoutMinutes: Int?) = runControlCommand { baseUrl ->
         controlRepository.setConnectMode(baseUrl, autoConnect, idleTimeoutMinutes) { authRepository.tryAutoRelogin() }
+            .also { result ->
+                if (result.success) {
+                    _controlState.update {
+                        it.copy(
+                            connectModeAuto = autoConnect,
+                            connectMode = if (autoConnect) "1" else "0",
+                            connectModeIdleMinutes = idleTimeoutMinutes,
+                            idleTimeout = idleTimeoutMinutes?.toString()
+                        )
+                    }
+                }
+            }
     }
 
     fun loadSimLockStatus() {
