@@ -89,3 +89,16 @@ The screen inventory is complete by name and route. Visual and interaction parit
 ## Evidence limits
 
 No physical E5576-322 interaction is claimed by this audit. A successful build or fixture test proves code behavior in that environment only; it does not prove that an unconfirmed API write is accepted by the router. WPA3, firmware installation, backup restore and other unconfirmed operations must remain unavailable or explicitly marked unconfirmed until supported by device evidence.
+
+
+## Migration progress — 2026-12-10 (LTE band-mask parity)
+
+- [x] Ported the web `supportedBands` metadata into Kotlin as `supportedBands` with band ID, display label, frequency and bit value.
+- [x] Ported `ALL_BANDS_HEX`.
+- [x] Ported `decodeSelectedBands`, including optional `0x` prefix, malformed-input handling and the `ALL` sentinel.
+- [x] Ported `formatBandMaskSummary` and its Russian labels.
+- [x] Corrected an observable behavior mismatch: the web implementation returns the all-bands mask for an empty or unrecognized selection; Kotlin previously returned `0`. Kotlin now matches the web fallback.
+- [x] Added `LteBandMaskParityTest.kt` covering known band bits, combined masks, empty/unknown fallback, decoding, summaries and unsupported IDs.
+- [ ] Await CI for commit `891dff426a35e403ea6c5025647a76ca6cb066a9`; no physical-router write was performed.
+
+This is a verified source-level parity correction, not evidence that LTE band locking is accepted by the physical router. Any actual band-lock write remains subject to explicit user confirmation and device validation.
