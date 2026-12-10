@@ -418,13 +418,15 @@ class RouterInspectorUiRobolectricTest {
         assertTrue(shutdownCalled)
 
         var firewallEnabled: Boolean? = null
+        var systemLogRequested = false
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 HuaweiRouterInspectorTheme {
                     RouterToolsScreen(
                         snapshot = authSnapshot,
                         controlState = com.huawei.routerinspector.data.repository.RouterControlState(
-                            securityAndDhcp = com.huawei.routerinspector.data.repository.SecurityAndDhcpState(firewallEnabled = true)
+                            securityAndDhcp = com.huawei.routerinspector.data.repository.SecurityAndDhcpState(firewallEnabled = true),
+                            systemLog = "router system log test"
                         ),
                         onRunPing = {},
                         onRunTraceroute = {},
@@ -433,12 +435,19 @@ class RouterInspectorUiRobolectricTest {
                         onSetFirewallEnabled = { firewallEnabled = it },
                         onSetDmzSettings = { _, _ -> },
                         onSetUpnpEnabled = {},
+                        onLoadSystemLog = { systemLogRequested = true },
                         onBack = {}
                     )
                 }
             }
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("router_tools_screen_list")
+            .performScrollToNode(hasTestTag("tools_system_log_load_button"))
+        composeTestRule.onNodeWithTag("tools_system_log_load_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(systemLogRequested)
+        composeTestRule.onNodeWithTag("tools_system_log_content").assertExists()
         composeTestRule.onNodeWithTag("router_tools_screen_list")
             .performScrollToNode(hasTestTag("tools_firewall_switch"))
         composeTestRule.onNodeWithTag("tools_firewall_switch").performClick()
