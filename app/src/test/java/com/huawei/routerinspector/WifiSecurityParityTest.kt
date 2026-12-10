@@ -38,7 +38,7 @@ class WifiSecurityParityTest {
         assertNull(WifiSecurity.passwordError(WifiSecurity.WEP, "abcde"))
         assertNull(WifiSecurity.passwordError(WifiSecurity.WEP, "0123456789"))
         assertEquals("Ключ WEP: 5 или 13 символов либо 10 или 26 hex-символов",
-            WifiSecurity.passwordError(WifiSecurity.WEP, "short"))
+            WifiSecurity.passwordError(WifiSecurity.WEP, "short1"))
         assertNull(WifiSecurity.passwordError(WifiSecurity.WPA2_PSK, null))
         assertNull(WifiSecurity.passwordError(WifiSecurity.WPA2_PSK, "12345678"))
         assertEquals("Минимум 8 символов", WifiSecurity.passwordError(WifiSecurity.WPA2_PSK, "1234567"))
