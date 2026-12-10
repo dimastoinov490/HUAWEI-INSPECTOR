@@ -392,3 +392,16 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Wired all three controls to existing authenticated ViewModel/repository write operations.
 - [x] Added Robolectric UI tests for NAT selection, SIP ALG toggle, remote HTTPS toggle, and system-log display/action.
 - [ ] Confirm latest Android CI result.
+
+## Migration progress — 2026-12-11 (CI batching and compile-error corrections)
+
+- [x] Temporarily changed Android CI to `workflow_dispatch` only. Intermediate Kotlin commits no longer launch a full Android build automatically; the full unit-test + APK workflow remains available for deliberate batch verification.
+- [x] Added Android build concurrency so a newer manually started build supersedes an older run for the same ref.
+- [x] Kept the web archive workflow separate; it remains path-filtered to `web/**` and its own workflow definition.
+- [x] Added `.github/workflows/cleanup-old-runs.yml`. Default mode is report-only; deletion requires selecting `delete` and entering `DELETE`. It preserves the newest configurable number of failed/cancelled runs per workflow (default 2), and does not touch source files, branches or commits.
+- [x] Corrected dashboard route references to the existing `ROUTE_DEVICES` and `ROUTE_ROUTER_TOOLS` constants.
+- [x] Moved system-log content into a `LazyColumn` item so Compose UI calls are emitted from a valid composable scope.
+- [x] Wired the MAC-copy callback for inactive known clients as well as active/unknown client rows.
+- [ ] Run the manually dispatched Android workflow after this batch and resolve any further compiler/test failures before treating these corrections as verified.
+- [ ] Restore pull-request Android CI only for the final migration verification stage; do not leave required checks disabled when the PR is ready to merge.
+
