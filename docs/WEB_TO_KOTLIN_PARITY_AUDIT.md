@@ -196,3 +196,6 @@ No Wi-Fi settings were sent to the router. WPA3 is not added as an offered mode 
 - [x] Corrected the native Wi-Fi edit dialog to preserve any non-empty password string, including whitespace-only input that passes the same length validation as the web dialog.
 - [x] Added a regression test for the web-equivalent eight-space WPA2 password edge case.
 - [ ] Verify the latest Android UI/unit build in CI.
+
+
+- CI follow-up: the first run after the error-classification correction exposed two pre-existing Kotlin assertions that still treated 125003 as session-expired. Updated those assertions to the web behavior (CSRF error, not session-expired); the production APK assembly itself completed in that run, while unit tests correctly failed on those stale expectations.
