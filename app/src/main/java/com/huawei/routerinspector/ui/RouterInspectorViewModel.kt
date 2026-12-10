@@ -1425,8 +1425,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                     progress = scanner.currentReport().let { current ->
                         it.progress.copy(
                             documentsRead = current.documents.size,
-                            endpointsProbed = current.endpoints.size,
-                            queued = 0
+                            endpointsProbed = current.endpoints.size
                         )
                     },
                     report = report,
@@ -1469,8 +1468,7 @@ class RouterInspectorViewModel(application: Application) : AndroidViewModel(appl
                     running = false,
                     progress = it.progress.copy(
                         documentsRead = report.documents.size,
-                        endpointsProbed = report.endpoints.size,
-                        queued = 0
+                        endpointsProbed = report.endpoints.size
                     ),
                     report = report,
                     requiresLogin = report.status == ResearchStatus.PAUSED_SESSION &&
