@@ -143,7 +143,9 @@ class ApiDiscoveryService(
                 )
                 continue
             }
-            if (!isAuthenticated && spec.requiresAuthByDefault) {
+            // Match the web probe policy: /api/device/information is allowed as a
+            // passive unauthenticated probe even though authenticated sessions unlock more fields.
+            if (!isAuthenticated && spec.requiresAuthByDefault && spec.path != "/api/device/information") {
                 discovered.add(
                     DiscoveredApiEndpoint(
                         path = spec.path,
