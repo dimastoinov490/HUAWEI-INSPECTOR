@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.huawei.routerinspector.data.repository.RouterControlState
+import com.huawei.routerinspector.data.repository.SmsComposer
 import com.huawei.routerinspector.data.repository.SmsMessageItem
 import com.huawei.routerinspector.models.AuthSessionState
 import com.huawei.routerinspector.models.DiagnosticSnapshot
@@ -98,6 +99,8 @@ fun SmsScreen(
     if (showSendDialog) {
         var phone by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
+        val phoneError = SmsComposer.phoneError(phone).takeIf { phone.isNotBlank() }
+        val messageError = SmsComposer.messageError(body).takeIf { body.isNotBlank() }
         AlertDialog(
             onDismissRequest = { showSendDialog = false },
             containerColor = palette.cardSurface,
@@ -125,9 +128,30 @@ fun SmsScreen(
                         label = { Text("Текст сообщения") },
                         minLines = 3,
                         maxLines = 5,
+                        isError = messageError != null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("sms_send_body_input")
+                    )
+                    if (messageError != null) {
+                        Text(
+                            text = messageError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StatusError,
+                            modifier = Modifier.testTag("sms_send_body_error")
+                        )
+                    } else if (body.isNotEmpty()) {
+                        Text(
+                            text = SmsComposer.summary(body),
+                            style = MonoTextStyle,
+                            color = TextSecondary,
+                            modifier = Modifier.testTag("sms_send_counter")
+                        )
+                    }
+                    Text(
+                        text = "Латиница — 160 символов на SMS, кириллица — 70 символов на SMS.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
                     )
                 }
             },
@@ -137,7 +161,7 @@ fun SmsScreen(
                         onSendSms(phone.trim(), body.trim(), selectedBoxType)
                         showSendDialog = false
                     },
-                    enabled = phone.isNotBlank() && body.isNotBlank() && !controlState.isBusy,
+                    enabled = phoneError == null && messageError == null && !controlState.isBusy,
                     colors = ButtonDefaults.buttonColors(containerColor = BlueAccent, contentColor = TextPrimary),
                     modifier = Modifier.testTag("sms_send_confirm_button")
                 ) {

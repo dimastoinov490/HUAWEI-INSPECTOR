@@ -728,6 +728,9 @@ class RouterControlRepository(
         content: String,
         reloginProvider: (suspend () -> Boolean)? = null
     ): RouterActionResult {
+        // Local check only: no call is made for an empty or clearly broken input.
+        SmsComposer.phoneError(phone)?.let { return RouterActionResult(false, it) }
+        SmsComposer.messageError(content)?.let { return RouterActionResult(false, it) }
         val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val xml = HiLinkControlXmlBuilders.buildSendSmsXml(phone, content, dateStr)
         val resp = client.authorizedPostXml(baseUrl, "/api/sms/send-sms", xml, reloginProvider)
