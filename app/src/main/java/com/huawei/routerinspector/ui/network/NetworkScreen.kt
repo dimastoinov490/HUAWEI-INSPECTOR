@@ -114,7 +114,8 @@ fun NetworkScreen(
     val unavailableText = if (isAuthenticated) "Недоступно" else "Требуется вход"
     var lteExpanded by remember { mutableStateOf(false) }
     var selectedLteBands by remember(controlState.lteBandHex) {
-        mutableStateOf(LteBandMask.decodeSelectedBands(controlState.lteBandHex).toSet())
+        val decoded = LteBandMask.decodeSelectedBands(controlState.lteBandHex)
+        mutableStateOf((decoded.ifEmpty { listOf("ALL") }).toSet())
     }
     var autoConnectDraft by remember(controlState.connectModeAuto) {
         mutableStateOf(controlState.connectModeAuto ?: true)
@@ -491,9 +492,7 @@ fun NetworkScreen(
                     ) {
                         FilterChip(
                             selected = selectedLteBands.contains("ALL"),
-                            onClick = {
-                                selectedLteBands = if (selectedLteBands.contains("ALL")) emptySet() else setOf("ALL")
-                            },
+                            onClick = { selectedLteBands = setOf("ALL") },
                             label = { Text("Все") },
                             modifier = Modifier.testTag("network_lte_band_all")
                         )
@@ -505,7 +504,7 @@ fun NetworkScreen(
                                     selectedLteBands = if (selectedLteBands.contains("ALL")) {
                                         setOf(band.id)
                                     } else if (selected) {
-                                        selectedLteBands - band.id
+                                        (selectedLteBands - band.id).ifEmpty { setOf("ALL") }
                                     } else {
                                         selectedLteBands + band.id
                                     }
