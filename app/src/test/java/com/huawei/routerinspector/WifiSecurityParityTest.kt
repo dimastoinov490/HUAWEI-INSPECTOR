@@ -25,9 +25,10 @@ class WifiSecurityParityTest {
         assertNull(WifiSecurity.canonicalEncryption("GCMP"))
     }
 
-    @Test fun unknown_values_are_preserved_for_write_and_picker() {
-        assertEquals(" vendor-mode ", WifiSecurity.normalizeAuthForWrite(" vendor-mode "))
-        assertEquals("vendor-cipher", WifiSecurity.normalizeEncryptionForWrite("vendor-cipher"))
+    @Test fun unknown_values_are_trimmed_for_write_and_kept_in_picker() {
+        // Match the web implementation: unknown values are preserved semantically, but trimmed.
+        assertEquals("vendor-mode", WifiSecurity.normalizeAuthForWrite(" vendor-mode "))
+        assertEquals("vendor-cipher", WifiSecurity.normalizeEncryptionForWrite(" vendor-cipher "))
         assertTrue(WifiSecurity.authChoices("vendor-mode").contains("vendor-mode"))
         assertTrue(WifiSecurity.encryptionChoices("vendor-cipher").contains("vendor-cipher"))
         assertTrue(WifiSecurity.wifiModeChoices("802.11ax").contains("802.11ax"))
