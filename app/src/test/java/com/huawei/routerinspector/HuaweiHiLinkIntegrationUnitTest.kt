@@ -943,4 +943,31 @@ class HuaweiHiLinkIntegrationUnitTest {
         }
     }
 
+
+    @Test
+    fun `authorized research reads retain resources above the ordinary response cap`() = runTest {
+        val largeServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val payload = "x".repeat(200 * 1024)
+        largeServer.createContext("/large-resource") { exchange ->
+            respond(exchange, 200, "text/plain", payload)
+        }
+        largeServer.start()
+        try {
+            val client = HuaweiHiLinkClient(HuaweiSessionManager(InMemoryCredentialVault()))
+            val response = client.authorizedGet(
+                baseUrl = "http://127.0.0.1:${largeServer.address.port}",
+                path = "/large-resource",
+                reloginProvider = null,
+                timeoutMs = 5_000L,
+                maxBytes = 2 * 1024 * 1024
+            )
+
+            assertTrue(response.reachable)
+            assertFalse(response.truncated)
+            assertEquals(payload.toByteArray(Charsets.UTF_8).size, response.bytesRead)
+        } finally {
+            largeServer.stop(0)
+        }
+    }
+
 }
