@@ -515,20 +515,20 @@ fun RouterToolsScreen(
             }
         }
 
-                controlState.systemLog?.takeIf { it.isNotBlank() }?.let { log ->
-                    item {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = log,
-                            color = TextSecondary,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            maxLines = 120,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("tools_system_log_content")
-                        )
-                    }
-                }
+        if (!controlState.systemLog.isNullOrBlank()) {
+            item {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = controlState.systemLog,
+                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    maxLines = 120,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tools_system_log_content")
+                )
+            }
+        }
         // DMZ Settings Card
         item {
             InspectorCard {
