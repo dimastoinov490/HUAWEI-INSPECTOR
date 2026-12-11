@@ -1,0 +1,73 @@
+name: Build & Verify Web App (archive)
+
+# Temporary migration mode: run the archived web verification only on demand.
+# This PR already contains web/** changes, so PR path filters would run on every PR update.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Typecheck, Build & Smoke Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Run TypeScript typecheck
+        working-directory: web
+        run: npm run lint
+
+      - name: Build production bundle
+        working-directory: web
+        run: npm run build
+
+      - name: Smoke test production server
+        working-directory: web
+        run: |
+          NODE_ENV=production PORT=3000 npx tsx server.ts &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3000/api/health && curl -fsS -o /dev/null http://127.0.0.1:3000/; then
+              echo "Production server healthy"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "Server failed health check"
+          exit 1
+
+      - name: Upload production build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: huawei-router-inspector-web
+          path: |
+            web/dist/
+            web/server.ts
+            web/package.json
+            web/package-lock.json
+          retention-days: 14

@@ -1,0 +1,299 @@
+Huawei HiLink 9.0.1.323 — реверс авторизации для Huawei Router Inspector
+
+Цель: Huawei E5576 (EMUI WebUI 6.0, вход только по паролю), режим диагностики и чтения. Источник: com_huawei_mw_9_0_1_323_2130000181.apk (3 DEX: classes, classes2, classes3).
+
+0. Резюме
+
+- CONFIRMED IN DEX. В APK две независимые семьи авторизации, выбираются по типу устройства entity.a$a = MBB | HOME. Семьи не смешивать: разные URL, формат тела (MBB — XML, Home — JSON), разный способ выбора SCRAM.
+- CONFIRMED IN DEX. MBB: приложение сначала вызывает GET /api/user/state-login и выбирает режим по полю ответа extern_password_type. Если оно равно 1 — SCRAM (challenge_login + authentication_login). Иначе — legacy POST /api/user/login, где password_type 4 (SHA-256 с токеном) или 3 (base64).
+- CONFIRMED IN DEX. Home: выбор по homeCap.getSupportScarmLoginSwitch() из кэшированного device-info. True — user_login_nonce + user_login_proof (JSON). False — /api/system/user_login.
+- HYPOTHESIS. E5576 — MBB-устройство, значит путь /api/user/*. Подтвердить можно только запросом state-login к вашему роутеру (CONFIRMED ON ROUTER пока нет, роутера у меня нет).
+- Криптография SCRAM восстановлена полностью (раздел 4), включая формулу ClientProof, ServerSignature и проверку RSA-подписи.
+- NOT ESTABLISHED. В APK нет API для RSRP, RSRQ, SINR, EARFCN, PCI, Cell ID и текущей скорости. Строк rsrp, sinr, pci, earfcn, CurrentDownloadRate нет ни в одном DEX. Эти данные надо искать на самом роутере (раздел 9).
+
+1. Метод и ограничения
+
+- Написан парсер DEX и дизассемблер Dalvik (без jadx/apktool, сеть отключена). Методы разобраны по байткоду; ниже «код» — реконструкция из дизассемблера, не оригинальные исходники.
+- Имена классов обфусцированы (c/b, lib/d/a, ...). Сопоставление с вашими именами сделано по тегам логов ("LoginManager", "ExHttpClient", "RestfulService") и по URL-константам.
+- Не исследовано: native-библиотеки (lib/*), классы RsaEncryptor и UserProofBuilder как отдельные имена не найдены (см. раздел 2), тело getSupportScarmLoginSwitch() и isNeedSalt() разобрано только по вызовам.
+- Ничего не запускалось против реального роутера. Метки CONFIRMED ON ROUTER в отчёте отсутствуют намеренно.
+
+2. Карта классов (префикс пакета com.huawei.app.common.)
+
+| Роль | Класс (обфусц.) | Основание |
+| LoginManager | c.b | тег логов LoginManager, статика b/c/d/e хранит nonce, proof, serverSig, serverKey |
+| ExHttpClient | lib.d.a | тег ExHttpClient, заголовки, Set-Cookie |
+| RestfulService | d.a | тег RestfulService, getToken, повторная отправка |
+| Тип устройства | entity.a$a | enum: a=MBB, b=HOME (порядок <clinit>) |
+| Реализация MBB API | entity.a.c | вызывает t.* и v.* |
+| Реализация Home API | entity.a.b | вызывает r.* |
+| UserChallengeLoginBuilder (MBB) | entity.b.b.t.b | /api/user/challenge_login |
+| UserAuthenticationLoginBuilder (MBB) | entity.b.b.t.a | /api/user/authentication_login |
+| UserManagerLoginBuilder (MBB legacy) | entity.b.b.t.d | /api/user/login |
+| state-login (MBB) | entity.b.b.t.e | /api/user/state-login |
+| logout / password / session (MBB) | t.c / t.f,t.g / t.h | /api/user/logout, /api/user/password, /api/user/session |
+| WebserverGetSesTokInfoBuilder | entity.b.b.v.b | /api/webserver/SesTokInfo |
+| WebserverGetPublicKeyBuilder | entity.b.b.v.a | /api/webserver/publickey |
+| Token builder | entity.b.b.v.c | /api/webserver/token |
+| UserNonceBuilder (Home) | entity.b.a.r.e | /api/system/user_login_nonce |
+| UserProofBuilder (Home) | entity.b.a.r.f | /api/system/user_login_proof |
+| Home legacy login | entity.b.a.r.h | /api/system/user_login, user_login_smallsys; вызывает isNeedSalt |
+| Крипто-утилиты | lib.utils.j | PBKDF2, HMAC, SHA-256, hex, random nonce |
+| Сборка RSA PublicKey | lib.utils.v.a(String,String) | вызывается из c.b$4 |
+| XML-кодек (MBB) | lib.m.a | корневой элемент request, ошибки error/code |
+| JSON-кодек (Home) | lib.e.a | поля csrf_param, csrf_token, csrf |
+| Модели ответов | entity.model.UserChallengeLoginOEntityModel, UserAuthLoginOEntityModel, LoginStatusOEntityModel, WebServerSesTokInfoOEntityModel | поля см. ниже |
+
+RsaEncryptor: как отдельный класс не найден. RSA-ключ собирается в lib.utils.v.a(n, e) и хранится через utils.b.a(PublicKey). Где ключ потом шифрует данные — NOT ESTABLISHED.
+
+3. Какой вариант авторизации нужен вашему роутеру
+
+3.1 Диспетчер (CONFIRMED IN DEX, c.b.a(entity, Context, LoginIEntityModel, callback))
+
+if (type == MBB)  c.b.a(...)   // entity.aj(...) = state-login, ответ в c.b$1
+if (type == HOME) c.b.b(...)   // см. 3.3
+else loginFail "Device type is error"
+
+Перед этим проверяются mbb_need_jumpto_guide, is_need_show_guide, is_allow_auto_login: если нужен мастер настройки или автовход выключен, возвращается loginFail и вход ручной.
+
+3.2 MBB (ваш вероятный случай) — c.b$1.onResponse по ответу state-login
+
+Поля LoginStatusOEntityModel (CONFIRMED IN DEX): errorCode, state, extern_password_type, password_type, firstLogin, rsapadingtype, wifipwdsamewithwebpwd, userName, userList.
+
+onResponse(r):
+  if r.errorCode != 0 -> fail
+  c.b.firstLogin   = r.firstLogin
+  j.rsapadingtype  = r.rsapadingtype
+  t.d.passwordType = (r.password_type == 4) ? 4 : 3
+  c.b.externFlag   = (r.extern_password_type == 1)
+  c.b.wifiSame     = r.wifipwdsamewithwebpwd
+  model = savedLogin ?: LoginIEntityModel(name="admin", password="admin")   // "autoLogin default"
+  if r.state != 0:                       // не залогинен
+      if r.extern_password_type == 1: g(...)   // SCRAM MBB
+      else:                           f(...)   // legacy /api/user/login
+  else: "hasLogin" -> успех без входа
+
+Константа 1 в сравнении extern_password_type выведена по регистрам (в смотровом проходе v2 не менялся между проверками). Перед реализацией её стоит перепроверить по smali (c/b$1.smali, смещение 0x00aa).
+
+Вывод для E5576 (HYPOTHESIS, не проверено на роутере): сначала GET /api/user/state-login, затем:
+
+- extern_password_type == 1 → SCRAM (раздел 4);
+- иначе password_type == 4 → legacy type 4, а 3 → legacy type 3 (раздел 5).
+
+Поле имени пользователя в WebUI отсутствует, а в приложении имя по умолчанию admin. Подставляйте admin (HYPOTHESIS), возможно, state-login.userName содержит точное имя — проверить.
+
+3.3 Home (для сравнения, не для E5576)
+
+c.b.b(...): читает кэш device-info → DeviceInfoOEntityModel.homeCap (GlobalModuleSwitchOEntityModel). Если getSupportScarmLoginSwitch() → c.b.i (nonce/proof, JSON), иначе (в том числе при capability == null или deviceInfoEntity == null) → c.b.k (/api/system/user_login). Для Home предварительно подставляются name=c.b.i(), password=c.b.a(Context).
+
+3.4 Что осталось неясным
+
+- getSupportScarmLoginSwitch(): места вызова подтверждены (c.b.b, entity.a.b для password_scram и *_scram настроек Wi-Fi, LoginActivity.e, DiagnoseActivity.b). Из какого JSON-ключа заполняется флаг — NOT ESTABLISHED (смотреть парсер GlobalModuleSwitchOEntityModel и /api/global/module-switch).
+- isNeedSalt(): вызывается из entity.b.a.r.h.a() и DeviceInfoOEntityModel$OtherInfo.<init>. Логика не разобрана — NOT ESTABLISHED. Касается Home legacy.
+- Как приложение определяет MBB или HOME (кто задаёт entity.a$a) — NOT ESTABLISHED.
+- Для WebUI 6.0 в HTML есть csrf_token; в APK MBB-путь использует заголовок __RequestVerificationToken и SesTokInfo, а csrf_token в теле встречается в JSON-кодеке Home (lib.e.a). Совпадение вашего WebUI с MBB или с Home по CSRF-схеме нельзя утверждать без снимка реальных запросов.
+
+4. MBB SCRAM-SHA256 (CONFIRMED IN DEX)
+
+4.1 Запросы
+
+Все тела MBB — XML: lib.m.a.a(Map, String[]) строит документ с корнем <request>, кодировка UTF-8. Порядок полей — LinkedHashMap. HTTP-метод POST: HYPOTHESIS (у билдеров есть тело, прямой трассы до Request.post() я не делал). Ответ: <response>...</response>; ошибка: <error><code>N</code><message/></error> (lib.m.a.f).
+
+| Шаг | URL | Тело (XML) | Ответ |
+| 0 | GET /api/user/state-login | — | state, extern_password_type, password_type, firstLogin, rsapadingtype, ... |
+| 1 | /api/webserver/SesTokInfo | — | SesInfo, TokInfo |
+| 2 | POST /api/user/challenge_login | username, firstnonce, mode=1 | salt, iterations, servernonce, modeselected (при ошибке count, waitTime) |
+| 3 | POST /api/user/authentication_login | clientproof, finalnonce | serversignature, rsapubkeysignature, rsan, rsae, ishilink?, count, waitTime, isFirst, isWizard, level |
+
+Порядок шагов 0 и 1: state-login вызывается первым из LoginManager; SesTokInfo запрашивается слоем RestfulService (d.a.d, d.a.k, c.a.v создают v.b) перед POST, если токена ещё нет (post need getToken). Как именно SesInfo/TokInfo попадают в Cookie и заголовок — NOT ESTABLISHED (см. раздел 7).
+
+4.2 Параметры и формулы (c.b.a(String,String,String,String,int), lib.utils.j)
+
+firstnonce  = 64 случайных hex-символов [0-9a-f]   // j.d(64), SecureRandom
+mode        = 1
+finalnonce  = servernonce
+AuthMsg     = firstnonce + "," + servernonce + "," + servernonce
+saltBytes   = hexDecode(salt)                       // j.x: lowercase, пары символов
+Salted      = PBKDF2-HMAC-SHA256(utf8(password), saltBytes, iterations, dkLen = 32)
+
+// ВАЖНО: j.a(message, key) — это HmacSHA256(message, key), т.е. порядок аргументов
+// ОБРАТЕН RFC 5802. PBKDF2 не инвертируется (там key = password, msg = block).
+ClientKey   = HMAC-SHA256(key="Client Key", msg=Salted)
+ServerKey   = HMAC-SHA256(key="Server Key", msg=Salted)
+StoredKey   = SHA-256(ClientKey)
+ClientSig   = HMAC-SHA256(key=AuthMsg, msg=StoredKey)
+ClientProof = ClientKey XOR ClientSig   → hex в нижнем регистре (BigInteger.toString(16) + нули до 64 символов)
+ServerSig   = HMAC-SHA256(key=AuthMsg, msg=ServerKey) → hex в нижнем регистре
+
+- Итерации берутся из ответа сервера (iterations), длина ключа 32 байта: CONFIRMED IN DEX. Соль — hex-строка из ответа.
+- Оговорка по PBKDF2: реализация j.a([B,[B,int,int) считает число блоков как max(dkLen, 32) (а не ceil(dkLen/32)), но возвращает первые 32 байта. Для dkLen=32 результат совпадает со стандартным PBKDF2-HMAC-SHA256. В Kotlin используйте стандартный PBKDF2WithHmacSHA256 (на Android 26+) или собственную реализацию (ниже).
+- StoredKey: приложение получает его через j.v(hex(ClientKey)) = SHA-256 от hex-раскодированных байт, так что это обычный SHA-256(ClientKey).
+- Проверки на servernonce.startsWith(firstnonce) в c.b$3 нет. В Kotlin стоит добавить такую проверку: это ваше усиление, а не поведение приложения.
+
+4.3 Проверка ответа сервера (c.b$4.onResponse)
+
+if errorCode != 0                         -> loginFail(errorCode)
+if serversignature != ServerSig           -> loginFail   // "serversignature exame fail"
+rsaHash = hex(HMAC-SHA256(key=hexDecode(rsan), data=ServerKey))   // порядок не подтверждён ответом
+RSA.publicKey = RSAPublicKey(n=rsan(hex), e=rsae(hex))  // lib.utils.v.a(n,e); utils.b.a(PublicKey)
+loginSuccess
+
+Сравнение подписей — String.equals (регистр важен). В APK расхождение rsapubkeysignature даёт
+loginFail, но точный порядок аргументов этого HMAC снятым ответом не подтверждён, поэтому
+в HuaweiRsaVerifier подпись сверяется с ОБОИМИ порядками и вход не блокирует: обязательны
+rsan/rsae и верная serversignature, а несовпадение rsapubkeysignature — диагностический флаг
+(Verified.rsaPubKeySignatureVerified). Успех — errorCode == 0 и верная serversignature.
+
+Где RSA-ключ применяется дальше (например, при смене пароля): NOT ESTABLISHED. Для режима «только чтение» ключ достаточно проверить и сохранить. WebserverGetPublicKeyBuilder (/api/webserver/publickey) относится к несcram-пути с шифрованием; детали NOT ESTABLISHED.
+
+4.4 Контрольный вектор (синтетический, посчитан независимо от Kotlin-кода, НЕ с роутера)
+
+пароль TestPassw0rd, соль 0011223344556677 8899aabbccddeeff×2 (32 байта, без пробела), iterations=100, firstnonce=a×64, servernonce=a×64+b×32:
+
+- Salted: 532d5b175093d22db1f90e7c5ed4df57501e6043677576bae011e144540c20ab
+- ClientProof: 1df552ccbad5d43b8665a0ee8d52c5a8be872c70f20a85d7099a2674e4085443
+- ServerSignature: e32f2cf8b2f4600625b6faddf92558d30a1f7399f8a74e913e30cc90f812a700
+
+Вектор пересчитан с инвертированным порядком HMAC (Python: hmac.new(key=AuthMsg/метка, msg=Salted/ключ))
+и проверяет внутреннюю согласованность с реализацией. Старые значения c9ba73…/bb476a… соответствуют
+порядку RFC 5802 и больше не должны воспроизводиться. С роутером вектор сравнить нельзя.
+
+5. MBB legacy /api/user/login (CONFIRMED IN DEX, entity.b.b.t.d.a())
+
+Тело: <request><Username>..</Username><password_type>N</password_type><Password>..</Password></request>.
+
+f(s)  = base64( lowercaseHex( SHA256(utf8(s)) ) )      // j.f = j.e(j.g(s)); base64 без переводов строки
+type 4: Password = f( username + f(password) + csrfToken )   // csrfToken = lib.d.a.a()
+type 3: Password = base64(utf8(password))                    // j.e(password)
+
+Тип берётся из state-login.password_type (4 → 4, иначе 3). csrfToken — текущий токен __RequestVerificationToken (раздел 7). Это типичная схема WebUI старых E5xxx; для WebUI 6.0 вероятнее SCRAM, но решает state-login.
+
+6. Home-семья (JSON), только для сравнения
+
+| Шаг | URL | Тело | Ответ |
+| nonce | /api/system/user_login_nonce | JSON username, firstnonce (без mode) | salt, iterations, servernonce |
+| proof | /api/system/user_login_proof | JSON clientproof, finalnonce | serversignature, rsapubkeysignature, rsan, rsae, ishilink, level, errorCategory, IsFirst, IsWizard, count, waitTime |
+| legacy | /api/system/user_login | JSON, ветка isNeedSalt | не разобрано |
+| logout | /api/system/user_logout | — | — |
+
+Формулы SCRAM те же (c.b$5 вызывает ту же c.b.a(...)). Различия с MBB: JSON вместо XML, нет mode, другие URL, парсер lib.e.a (с csrf_param/csrf_token/csrf в теле) вместо lib.m.a.
+
+7. HTTP, cookie, CSRF
+
+Заголовки запроса (lib.d.a.a(b, token), CONFIRMED IN DEX): Connection: close, Accept-Language, Cookie: <значение Set-Cookie без разбора>, User-Agent: MobileControl, timeout: <int>, Authorization и X_DeviceId (только если заданы; похоже на облачный/удалённый режим — HYPOTHESIS), __RequestVerificationToken: <token> (пустая строка, если токена нет). Content-Type тела: text/plain;charset=UTF-8 (есть варианты с суффиксами ;enc/;enp для шифрованного режима, NOT ESTABLISHED).
+
+Ответ (lib.d.a.d(Headers)): перебираются заголовки. Set-Cookie → значение (trim()) сохраняется целиком в статическое поле и в следующих запросах уходит как Cookie. Последнее значение перезаписывает предыдущее. Заголовок __RequestVerificationToken → lib.d.a.c(String) кладёт токен в список. c(Headers): если в ответе пришёл Set-Cookie, список токенов очищается. Разделитель # в c(String) указывает, что токены могут приходить списком — детали NOT ESTABLISHED.
+
+RestfulService (d.a): перед POST проверяет наличие токена (post need getToken → запрос SesTokInfo → повторная отправка исходного запроса, getSesTokInfoAndResend). Исключения для /api/user/logout и /api/system/user_login обрабатываются отдельно. Очередь mBaseRepetatBuilderList держит запросы, ждущие токен.
+
+Выход: /api/user/logout (MBB) и /api/system/user_logout (Home); lib.d.a.f очищает Cookie и токены.
+
+Повторный вход: отдельной логики «перелогиниться при истёкшей сессии» я не нашёл. Есть коды 125001/125002/125003 в d.a (HYPOTHESIS: ошибка токена/сессии) и повтор через SesTokInfo. Автоперелогин в диагностическом приложении лучше реализовать самостоятельно.
+
+TLS: lib.d.a.e(Z) подгружает root_v1.pem и router_ca.bks для HTTPS к роутеру. База URL (http:// или https:// + IP) выбирается в d.a.a(Z); IP по умолчанию в этом проходе не извлекался (NOT ESTABLISHED; 192.168.8.1 — общеизвестное значение, но не подтверждено здесь).
+
+8. Ошибки
+
+Константы в коде (CONFIRMED IN DEX): LoginActivity.a — 108002, 108003, 108006, 108007, 108009; RestfulService/d.a — 125001, 125002, 125003, 100003; d.a$8 — 110001. Тексты UI я не сопоставлял, поэтому смыслы ниже — HYPOTHESIS по общеизвестным кодам Huawei WebUI:
+
+| Код | Предполагаемый смысл |
+| 108006 | неверный пароль (в ответе count и waitTime) |
+| 108007 | вход временно заблокирован после неудач |
+| 108003, 108002, 108009 | пользователь уже вошёл / неверный пользователь / иное, уточнить на роутере |
+| 125001–125003 | токен/сессия недействительны |
+| 100003 | нет прав |
+
+«Неподдерживаемый метод» кодом не подтверждён. Практичный признак — 404 или error code на challenge_login при extern_password_type != 1.
+
+9. API роутера
+
+Подтверждено только присутствие пути и/или модели ответа в DEX. Реальный вызов по цепочке прослежен лишь для авторизации.
+
+Подтверждённые (CONFIRMED IN DEX: URL + модель ответа)
+
+| API | Поля |
+| /api/user/state-login | state, extern_password_type, password_type, firstLogin, rsapadingtype, wifipwdsamewithwebpwd, userName, userList |
+| /api/webserver/SesTokInfo | SesInfo, TokInfo |
+| /api/user/challenge_login, /api/user/authentication_login | см. раздел 4 |
+| /api/monitoring/status (MonitoringStatusOEntityModel) | connectionStatus, signalIcon, signalStrength, maxSignal, currentNetworkType, currentNetworkTypeEx, currentServiceDomain, currentSysmode, simStatus, simlockStatus, roamingStatus, flyMode, currentWifiUser, totalWifiUser, uptime, batteryLevel, batteryPercent, batteryStatus, wanIPAddress, wanIPv6Address, defaultGateway, dnsServers, primaryDns, secondaryDns, msisdn, wanAccessType |
+
+Предположительные (путь есть, цепочка/модель не подтверждены)
+
+- Устройство: /api/device/information, /api/device/basic_information, /api/system/deviceinfo (модель DeviceInfoOEntityModel с полями deviceName, serialNumber, hardWareVersion, softWareVersion, webUIVersion, imei, imsi, iccid, macAddress1/2, upTime, wanIPAddress, supportMode, ...; какой URL её заполняет — не прослежено, /api/system/deviceinfo в коде связан с Home).
+- Оператор и сеть: /api/net/current-plmn, /api/net/net-mode, /api/net/network, /api/net/plmn-list (модели NetPlmnListOEntityModel: FullName, ShortName, Numeric).
+- Трафик: /api/monitoring/traffic-statistics, /api/monitoring/month_statistics, /api/monitoring/start_date, /api/monitoring/statistics_3days, /api/monitoring/get-statistic-by-day.
+- Wi-Fi и клиенты: /api/wlan/host-list, /api/wlan/station-information, /api/lan/HostInfo, /api/ntwk/lan_host, /api/wlan/basic-settings, /api/wlan/multi-basic-settings.
+- SIM: /api/pin/status, /api/pin/simlock; /api/dialup/connection; /api/global/module-switch.
+
+Непроверенные / отсутствуют в APK
+
+- RSRP, RSRQ, SINR, RSSI сотовой сети, EARFCN, PCI, Cell ID: строк нет, API device/signal не найден — NOT ESTABLISHED. В некоторых прошивках Huawei такие данные отдаёт /api/device/signal (это сведения не из этого APK) — проверить на роутере.
+- Текущая скорость загрузки/отдачи: поля CurrentUploadRate/CurrentDownloadRate в DEX не найдены; проверить ответ /api/monitoring/traffic-statistics на роутере.
+- Тип сети 2G/3G/4G: в APK — числовые currentNetworkType/currentNetworkTypeEx из monitoring/status; таблицу значений не извлекал (NOT ESTABLISHED).
+
+10. Спецификация для Kotlin (Huawei Router Inspector)
+
+10.1 Последовательность входа (MBB)
+
+1. GET /api/user/state-login (без токена). Сохранить Set-Cookie. Разобрать XML.
+2. Если state == 0 — сессия уже есть, вход не нужен.
+3. Взять SesInfo/TokInfo (GET /api/webserver/SesTokInfo), как в 7: Cookie = SesInfo, токен = TokInfo (HYPOTHESIS, проверить на роутере).
+4. Выбор: extern_password_type == 1 → шаги 5–8. Иначе legacy по разделу 5.
+5. firstnonce = 64 hex, POST challenge_login {username="admin", firstnonce, mode=1}.
+6. Посчитать SCRAM по 4.2.
+7. POST authentication_login {clientproof, finalnonce=servernonce}.
+8. Проверить serversignature (обязательно) и rsapubkeysignature (диагностика, 4.3): несовпадение RSA-подписи вход не блокирует.
+9. Для следующих запросов: обновлять cookie и токен из заголовков каждого ответа.
+
+10.2 Заголовки и формат
+
+Cookie, __RequestVerificationToken, Content-Type: text/plain;charset=UTF-8, User-Agent любой, Connection: close не обязателен. Тела: XML <?xml version="1.0" encoding="UTF-8"?><request>...</request>. Для cookie используйте нормальный cookie jar (name=value), а не «весь Set-Cookie», как в APK: как роутер реагирует на каждый вариант — проверить.
+
+10.3 Криптография (Kotlin)
+
+object HuaweiScramSha256 {
+  fun hmac(key: ByteArray, data: ByteArray) =
+    javax.crypto.Mac.getInstance("HmacSHA256").run { init(javax.crypto.spec.SecretKeySpec(key,"HmacSHA256")); doFinal(data) }
+  fun pbkdf2(pw: ByteArray, salt: ByteArray, iter: Int): ByteArray {   // dkLen = 32, один блок
+    var u = hmac(pw, salt + byteArrayOf(0,0,0,1)); val t = u.copyOf()
+    repeat(iter - 1) { u = hmac(pw, u); for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte() }
+    return t
+  }
+  fun proof(password: String, saltHex: String, iter: Int, first: String, server: String): Pair<String,String> {
+    val auth = "$first,$server,$server".toByteArray()
+    val salted = pbkdf2(password.toByteArray(Charsets.UTF_8), hex(saltHex), iter)
+    // Huawei order: key = метка/AuthMsg, msg = Salted/StoredKey/ServerKey (обратно RFC 5802)
+    val ck = hmac("Client Key".toByteArray(), salted); val sk = hmac("Server Key".toByteArray(), salted)
+    val stored = java.security.MessageDigest.getInstance("SHA-256").digest(ck)
+    val sig = hmac(auth, stored)
+    val proof = ByteArray(32) { (ck[it].toInt() xor sig[it].toInt()).toByte() }
+    return proof.toHex() to hmac(auth, sk).toHex()   // clientproof, expectedServerSignature (lowercase hex)
+  }
+}
+
+На первом блоке hmac(pw, salt||INT(1)) — это U1; цикл даёт остальные U. Пароль хранить в CharArray/ByteArray и обнулять; в логи не писать пароль, cookies, токены, nonce, proof.
+
+10.4 Классы (ваша архитектура подходит)
+
+HuaweiHiLinkClient (OkHttp, один cookie jar), HuaweiSessionManager (cookie + токены, перелогин по 125002/125003), HuaweiTokenManager (__RequestVerificationToken, SesTokInfo), HuaweiAuthRepository (login(), logout()), HuaweiScramSha256, HuaweiRsaVerifier (проверка rsapubkeysignature, сборка ключа из rsan/rsae), HuaweiRouterDetector (state-login, потом при необходимости deviceinfo), HuaweiErrorMapper, HuaweiModels, HuaweiXmlCodec (добавить: нужен для MBB), HuaweiApiRepository → HuaweiDeviceRepository, HuaweiNetworkRepository.
+
+interface HuaweiAuthRepository { suspend fun login(password: String): LoginResult; suspend fun logout() }
+interface HuaweiRouterDetector { suspend fun detect(): AuthMode }   // SCRAM_MBB | LEGACY_MBB_T3 | LEGACY_MBB_T4 | UNKNOWN
+interface HuaweiDeviceRepository { suspend fun deviceInfo(): DeviceInfo }
+interface HuaweiNetworkRepository { suspend fun status(): MonitoringStatus; suspend fun trafficStats(): TrafficStats? }
+
+10.5 Порядок проверки на роутере
+
+1. Только GET /api/user/state-login, записать (без секретов) extern_password_type, password_type, state. Это закрывает вопрос выбора механизма.
+2. GET /api/webserver/SesTokInfo, проверить формат SesInfo/TokInfo и как они ложатся в Cookie/заголовок.
+3. Одна попытка challenge_login с username=admin: сверить формат XML и тип salt/iterations.
+4. Одна попытка authentication_login; при неверном пароле смотреть count/waitTime (есть блокировка, не делать серии попыток).
+5. После успеха GET /api/monitoring/status, потом кандидаты из раздела 9. Для сигнала RSRP/SINR и скоростей снять сетевой дамп штатного WebUI (DevTools → Network) и взять реальные URL оттуда.
+
+11. Что исследовать дальше (если нужно закрыть NOT ESTABLISHED)
+
+- entity/model/GlobalModuleSwitchOEntityModel (парсер, поле getSupportScarmLoginSwitch) и entity/b/a/r/h.a() (isNeedSalt).
+- Установка SesInfo/TokInfo в cookie и токен: d/a.d(d/a$a), d/a.k(), c/a.v() и их колбэки (d/a$*).
+- lib/d/a.c(String) (разделитель #, использование списка токенов) и lib/d/a.a() (выбор токена).
+- Кто присваивает entity.a$a (MBB/HOME): поиск записей в статику типа устройства в entity/a.
+- Native-библиотеки lib/*/*.so: нет ли в них своей логики входа.

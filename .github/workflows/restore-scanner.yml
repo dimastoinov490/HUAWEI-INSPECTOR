@@ -1,0 +1,94 @@
+
+name: Restore WebUiResearchScanner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  restore-file:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch source history
+        run: |
+          git fetch origin copilot/review-exporter
+
+          COMMIT="c6c51207a24d9a97c27e83df1a7010496d4ffd65"
+
+          if ! git cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+            git fetch origin "$COMMIT"
+          fi
+
+          git cat-file -e "${COMMIT}^{commit}"
+
+      - name: Restore and verify source file
+        run: |
+          set -euo pipefail
+
+          FILE="app/src/main/java/com/huawei/routerinspector/scanner/WebUiResearchScanner.kt"
+          COMMIT="c6c51207a24d9a97c27e83df1a7010496d4ffd65"
+          EXPECTED="bd4008d515f9fdd438295f805358be877e171887"
+          BRANCH="restore/webui-scanner-c6c5120"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "Branch already exists. Stopping."
+            exit 1
+          fi
+
+          SOURCE_BLOB=$(git rev-parse "$COMMIT:$FILE")
+
+          if [ "$SOURCE_BLOB" != "$EXPECTED" ]; then
+            echo "Source blob SHA mismatch."
+            exit 1
+          fi
+
+          git switch -c "$BRANCH"
+
+          git cat-file -p "$EXPECTED" > "$FILE"
+
+          ACTUAL=$(git hash-object "$FILE")
+          LINES=$(wc -l < "$FILE" | tr -d ' ')
+
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "Restored file SHA mismatch."
+            exit 1
+          fi
+
+          if [ "$LINES" -ne 1069 ]; then
+            echo "Unexpected line count: $LINES"
+            exit 1
+          fi
+
+          git add -- "$FILE"
+
+          if [ "$(git diff --cached --name-only | wc -l)" -ne 1 ]; then
+            echo "Unexpected number of changed files."
+            exit 1
+          fi
+
+          git diff --cached
+
+          echo "## Restoration verification" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Blob SHA: $ACTUAL" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Lines: $LINES" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Changed file: $FILE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit and push recovery branch
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit -m "Restore WebUiResearchScanner.kt from c6c51207"
+
+          git push origin HEAD:refs/heads/restore/webui-scanner-c6c5120
