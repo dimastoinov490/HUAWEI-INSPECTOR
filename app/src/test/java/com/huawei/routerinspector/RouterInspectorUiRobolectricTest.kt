@@ -1,7 +1,7 @@
 package com.huawei.routerinspector
 
 import androidx.activity.compose.setContent
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -26,6 +26,7 @@ import com.huawei.routerinspector.ui.diagnostics.DiagnosticsScreen
 import com.huawei.routerinspector.ui.diagnostics.RouterToolsScreen
 import com.huawei.routerinspector.ui.theme.HuaweiRouterInspectorTheme
 import com.huawei.routerinspector.ui.wifi.WifiScreen
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -482,4 +483,10 @@ class RouterInspectorUiRobolectricTest {
         composeTestRule.waitForIdle()
         assertFalse(firewallEnabled ?: true)
     }
+}
+
+/** Assert that a matching semantics node exists, even when it is outside the viewport. */
+private fun SemanticsNodeInteraction.assertExists(): SemanticsNodeInteraction {
+    fetchSemanticsNode()
+    return this
 }
