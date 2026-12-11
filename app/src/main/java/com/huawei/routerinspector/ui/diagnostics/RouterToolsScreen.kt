@@ -95,6 +95,7 @@ fun RouterToolsScreen(
     val palette = LocalInspectorPalette.current
     val isAuthenticated = snapshot.sessionInfo.state == AuthSessionState.AUTHENTICATED
     val sec = controlState.securityAndDhcp
+    val systemLog = controlState.systemLog
 
     var hostInput by remember { mutableStateOf("8.8.8.8") }
     var dmzIpInput by remember(sec.dmzIpAddress) { mutableStateOf(sec.dmzIpAddress ?: "192.168.8.100") }
@@ -515,11 +516,11 @@ fun RouterToolsScreen(
             }
         }
 
-        if (!controlState.systemLog.isNullOrBlank()) {
+        if (!systemLog.isNullOrBlank()) {
             item {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = controlState.systemLog,
+                    text = systemLog,
                     color = TextSecondary,
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 120,
